@@ -1,5 +1,8 @@
 """Provider task-group failure cannot abandon an SDK-selected durable report."""
 
+from provider_core.interpreter_settings import InterpreterSettings
+from secs_inference.provider.interpreter_config import interpreter_policy
+
 import asyncio
 import base64
 from datetime import datetime, timezone
@@ -19,16 +22,16 @@ from provider_core.analysis import AnalysisFailure, AnalysisSuccess, PreparedAna
 from provider_core.api import ProviderAPI
 from provider_core.api_config import api_settings_with_material
 from provider_core.attempt_record import ProtectedEvidence, RecoveryScope, StartPending, TerminalOperation
-from provider_core.attempt_request import start_body
+from provider_core.adapters.nmr.v1.attempt_request import start_body
 from provider_core.controller import AttemptController, ControllerFailed, LiveStartPolicy
 from provider_core.delivery_client import DeliveryClient, DeliveryEndpoint
 from provider_core.delivery_ipc import DeliveryInbox
 from provider_core.delivery_store import DeliveryFull, DeliveryQueue, QueueLimits
 from provider_core.execution import ExecutionStopRequested
-from provider_core.job_feed import DiscoveredJob, JobPage
-from provider_core.job_input import FeedInputFacts, VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.job_feed import DiscoveredJob, JobPage
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, VerifiedJobInput
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
-from provider_core.signing import SigningIdentity
+from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from provider_core.shared_delivery_client import SharedDeliveryClient
 from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliverySocket
 from provider_core.transport import HttpResponse
@@ -356,8 +359,14 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
             async def request(command, *, deadline, require_execution):
                 return await exchange._exchange(command, monotonic() - 1, require_execution)
             worker.request = request
-            session = SecsSession(worker=worker, sources=sources, endpoint_factories=(lambda **_: Carrier(events, [choice()]),),
-                                  work_seconds=3, interpretation_seconds=1, startup_seconds=1, context_bytes=1000000)
+            session = SecsSession(
+            worker=worker,
+            sources=sources,
+            work_seconds=3,
+            interpretation_seconds=1,
+            startup_seconds=1,
+            interpreter_settings=InterpreterSettings((lambda **_: Carrier(events, [choice()]),), policy=interpreter_policy(timeout_seconds=1, context_bytes=1000000), secrets=()),
+        )
             claims = AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152))
             scope = RecoveryScope(ORIGIN, PROVIDER, "secs", "runtime-one")
             pending = StartPending(scope, ANALYSIS_KIND_REF, FACTS, start_body(FACTS.job_ref, "request-deadline"))
@@ -431,8 +440,14 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
                         await release.wait()
                     return await super()._exchange(command, deadline, require_execution)
             worker = PausedWorker(worker_endpoint, startup_seconds=10, retirement_seconds=10)
-            session = SecsSession(worker=worker, sources=Sources(events), endpoint_factories=(lambda **_: Carrier(events, [choice()]),),
-                                  work_seconds=3, interpretation_seconds=1, startup_seconds=10, context_bytes=1000000)
+            session = SecsSession(
+            worker=worker,
+            sources=Sources(events),
+            work_seconds=3,
+            interpretation_seconds=1,
+            startup_seconds=10,
+            interpreter_settings=InterpreterSettings((lambda **_: Carrier(events, [choice()]),), policy=interpreter_policy(timeout_seconds=1, context_bytes=1000000), secrets=()),
+        )
             claims = AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152))
             scope = RecoveryScope(ORIGIN, PROVIDER, "secs", "runtime-one")
             pending = StartPending(scope, ANALYSIS_KIND_REF, FACTS, start_body(FACTS.job_ref, "request-stop"))
@@ -508,10 +523,14 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
             worker = WorkerClient(worker_endpoint, startup_seconds=10, retirement_seconds=10)
             turn = ([choice()] if phase == "execute" else [call("inspect_source", {
                 "source": {"upload_ref": "upload:chosen", "member": None}}, "inspect")])
-            session = SecsSession(worker=worker, sources=Sources(events), endpoint_factories=(lambda **_: Carrier(events, turn),),
-                                  work_seconds=1 if phase == "execute" else 3,
-                                  interpretation_seconds=1 if phase == "execute" else 0.2,
-                                  startup_seconds=10, context_bytes=1000000)
+            session = SecsSession(
+            worker=worker,
+            sources=Sources(events),
+            work_seconds=1 if phase == "execute" else 3,
+            interpretation_seconds=1 if phase == "execute" else 0.2,
+            startup_seconds=10,
+            interpreter_settings=InterpreterSettings((lambda **_: Carrier(events, turn),), policy=interpreter_policy(timeout_seconds=1 if phase == "execute" else 0.2, context_bytes=1000000), secrets=()),
+        )
             claims = AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152))
             scope = RecoveryScope(ORIGIN, PROVIDER, "secs", "runtime-one")
             pending = StartPending(scope, ANALYSIS_KIND_REF, FACTS, start_body(FACTS.job_ref, "request-held"))
@@ -598,8 +617,14 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
             cleanup = RuntimeError("fixture retirement failed")
             if fail_retirement:
                 worker.stopping_failure = cleanup
-            session = SecsSession(worker=worker, sources=Sources(events), endpoint_factories=(lambda **_: Carrier(events, [choice()]),),
-                                  work_seconds=3, interpretation_seconds=1, startup_seconds=1, context_bytes=1000000)
+            session = SecsSession(
+            worker=worker,
+            sources=Sources(events),
+            work_seconds=3,
+            interpretation_seconds=1,
+            startup_seconds=1,
+            interpreter_settings=InterpreterSettings((lambda **_: Carrier(events, [choice()]),), policy=interpreter_policy(timeout_seconds=1, context_bytes=1000000), secrets=()),
+        )
             claims = AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152))
             scope = RecoveryScope(ORIGIN, PROVIDER, "secs", "runtime-one")
             pending = StartPending(scope, ANALYSIS_KIND_REF, FACTS, start_body(FACTS.job_ref, "request-held"))

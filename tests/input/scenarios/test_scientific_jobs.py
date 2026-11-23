@@ -1,5 +1,8 @@
 """Recognizable multi-input Jobs at the scientific-worker boundary."""
 
+from provider_core.interpreter_settings import InterpreterSettings
+from secs_inference.provider.interpreter_config import interpreter_policy
+
 from dataclasses import asdict
 import json
 import unittest
@@ -39,8 +42,13 @@ class ScientificJobScenarios(WorkerCase, unittest.IsolatedAsyncioTestCase):
         chat = Mock(identity='{}', retirement_confirmed=True)
         chat.retire = AsyncMock()
         chat.complete = AsyncMock(side_effect=[turn(base, 'select-1'), turn(corrected, 'select-2')])
-        session = InterpretationSession((lambda **_: chat,), 'Formula C22H36O7.', [], Mock(),
-                                        deadline=monotonic() + 30, timeout_seconds=30, context_bytes=1000000)
+        session = InterpretationSession(
+            InterpreterSettings((lambda **_: chat,), policy=interpreter_policy(timeout_seconds=30, context_bytes=1000000), secrets=()),
+            'Formula C22H36O7.',
+            [],
+            Mock(),
+            deadline=monotonic() + 30,
+        )
         async def prepare(choice):
             response = self.request('prepare', selection=asdict(choice))
             if response['outcome'] == 'input_rejected':
@@ -64,8 +72,13 @@ class ScientificJobScenarios(WorkerCase, unittest.IsolatedAsyncioTestCase):
         chat = Mock(identity='{}', retirement_confirmed=True)
         chat.retire = AsyncMock()
         chat.complete = AsyncMock(side_effect=turns)
-        session = InterpretationSession((lambda **_: chat,), 'Formula C22H36O7.', [], Mock(),
-                                        deadline=monotonic() + 30, timeout_seconds=30, context_bytes=1000000)
+        session = InterpretationSession(
+            InterpreterSettings((lambda **_: chat,), policy=interpreter_policy(timeout_seconds=30, context_bytes=1000000), secrets=()),
+            'Formula C22H36O7.',
+            [],
+            Mock(),
+            deadline=monotonic() + 30,
+        )
         async def prepare(action):
             response = self.request('prepare', selection=asdict(action))
             if response['outcome'] == 'input_rejected':
@@ -101,9 +114,13 @@ class ScientificJobScenarios(WorkerCase, unittest.IsolatedAsyncioTestCase):
                 chat.complete = AsyncMock()
                 chat.complete.return_value = {'role': 'assistant', 'tool_calls': [{'id': 'selection', 'type': 'function',
                     'function': {'name': 'select_representation', 'arguments': json.dumps(choice)}}]}
-                session = InterpretationSession((lambda **_: chat,),
-                    f'Molecular formula: {quote}.', [], Mock(),
-                    deadline=monotonic() + 10, timeout_seconds=10, context_bytes=1000000)
+                session = InterpretationSession(
+                    InterpreterSettings((lambda **_: chat,), policy=interpreter_policy(timeout_seconds=10, context_bytes=1000000), secrets=()),
+                    f'Molecular formula: {quote}.',
+                    [],
+                    Mock(),
+                    deadline=monotonic() + 10,
+                )
                 decision = asdict(await session.run(_accept_selection))
                 self.assertEqual(decision, choice)
                 response = self.search(selection=decision)

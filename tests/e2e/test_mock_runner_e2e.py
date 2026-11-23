@@ -22,7 +22,7 @@ from provider_core.delivery_store import DeliveryQueue, QueueLimits
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 from provider_core.shared_delivery_client import SharedDeliveryClient
 from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliverySocket
-from provider_core.signing import SigningIdentity
+from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from provider_core.transport import HttpTransport
 from secs_inference.provider.config import ExecutionConfig, HelloPolicy, ProviderConfig
 from secs_inference.provider.mock_runner_session import MockRunnerSession

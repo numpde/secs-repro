@@ -135,7 +135,7 @@ provider/wheelhouse/tool:
 		acquire /wheelhouse "$(WHEELHOUSE_TOOL_NAME)" "$(WHEELHOUSE_TOOL_SHA256)" "$(WHEELHOUSE_TOOL_URL)")
 	secs_acquire "$(PROVIDER_PYTHON_BASE)" grants application
 
-# Both install profiles are exact issuer locks from the selected SDK release.
+# Both profiles select target-compatible hashes from the SDK release locks.
 provider/wheelhouse provider/native-wheelhouse: requirements/provider.lock requirements/native.lock
 	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"

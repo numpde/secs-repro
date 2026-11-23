@@ -17,7 +17,7 @@ from provider_core.lifetime import ProviderLifetime
 from provider_core.api import ApiFailure
 from provider_core.diagnostics import DiagnosticOutputRefused
 from provider_core.api_config import ApiSettings, HttpsSettings
-from provider_core.signing import SigningIdentity
+from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from secs_inference.provider import main
 from secs_inference.provider.config import ExecutionConfig, HelloPolicy, ProviderConfig

@@ -1,5 +1,8 @@
 """Uncertain close never retries a descriptor number that the kernel may reuse."""
 
+from provider_core.interpreter_settings import InterpreterSettings
+from secs_inference.provider.interpreter_config import interpreter_policy
+
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,8 +32,14 @@ class SourceRetirementTests(unittest.IsolatedAsyncioTestCase):
         failure = BaseExceptionGroup("contained fixture exit", [SystemExit("private fixture detail")])
         chat = SimpleNamespace(retire=AsyncMock(side_effect=failure))
         sources = SimpleNamespace(retire=AsyncMock())
-        session = SecsSession(worker=object(), sources=sources, endpoint_factories=(), work_seconds=1,
-                              interpretation_seconds=1, startup_seconds=1, context_bytes=1000000)
+        session = SecsSession(
+            worker=object(),
+            sources=sources,
+            work_seconds=1,
+            interpretation_seconds=1,
+            startup_seconds=1,
+            interpreter_settings=InterpreterSettings((lambda **_: None,), policy=interpreter_policy(timeout_seconds=1, context_bytes=1000000), secrets=()),
+        )
         session._conversation = chat
         with self.assertRaises(BaseExceptionGroup) as caught:
             await session.retire()

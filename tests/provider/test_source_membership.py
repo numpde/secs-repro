@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 from provider_core.api import ApiFailure
 from provider_core.transport import HttpResponse
-from provider_core.upload_response import UploadMember
+from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember
 from secs_inference.provider.sources import AttemptSources, SourceSetChanged
 
 

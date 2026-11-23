@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpcore
 from provider_core.transport import HttpTransport
-from provider_core.upload_response import ReadGrant, UploadMember, UploadSet
+from provider_core.validation.upstream.nmr.v1.upload_response import ReadGrant, UploadMember, UploadSet
 from secs_inference.provider.sources import AttemptSources, SourceDeadlineBeforeDispatch
 
 

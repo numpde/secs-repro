@@ -31,8 +31,12 @@ new provider validates model URLs, key contents and TLS trust when it starts,
 after the old deployment has drained. Check those settings before an update.
 The launcher borrows the independently managed API proxy and outbox sockets.
 `network.toml` separately controls interpreter and upload-store egress.
-The API and scientific images install the same SDK wheel using its issued API
-and native installation locks; the scientific image retains its own dependency pins.
+The API and scientific images install the same SDK wheel using target-compatible
+hashes projected from its API and native release locks; the scientific image
+retains its own dependency pins. The SDK captures interpreter endpoint material
+at startup and settles each conversation before its source resources close.
+SECS owns the prompt in `provider/prompts/interpreter.md` and the explicit limits
+in `provider/interpreter_policy.toml`, relative to `src/secs_inference`.
 Select a shared package cache with `WHEELHOUSE=/path/to/wheelhouse` for dependency
 acquisition and image builds. Unattended commands require an explicit path;
 interactive commands can prompt. Builds stage the locked inputs and install offline.

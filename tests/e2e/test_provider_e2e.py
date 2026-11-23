@@ -5,6 +5,9 @@ full-index quality or live interpreter behavior. A dropped local acknowledgement
 after SQLite acceptance must replay the same report without repeating science.
 """
 
+from provider_core.interpreter_settings import InterpreterSettings
+from secs_inference.provider.interpreter_config import interpreter_policy
+
 import asyncio
 from base64 import b64encode, b64decode
 from hashlib import sha256
@@ -32,7 +35,7 @@ from provider_core.shared_delivery_client import SharedDeliveryClient
 from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliverySocket
 from provider_core.delivery_store import DeliveryQueue, QueueLimits
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
-from provider_core.signing import SigningIdentity
+from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from provider_core.transport import HttpTransport
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from secs_inference.provider.config import ExecutionConfig, HelloPolicy, ProviderConfig
@@ -127,9 +130,15 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                                             api_key="model-key", reasoning_effort=None)
                     def factory(*, exchange_seconds, connect_seconds):
                         return ChatEndpoint(spec, transport=transport(), request_bytes=2097152, response_bytes=262144)
-                    science = SecsSession(worker=worker, sources=sources, endpoint_factories=(factory,), work_seconds=120,
-                                          interpretation_seconds=60, startup_seconds=300, context_bytes=1000000,
-                                          secrets=("model-key",), mock_index=True)
+                    science = SecsSession(
+            worker=worker,
+            sources=sources,
+            work_seconds=120,
+            interpretation_seconds=60,
+            startup_seconds=300,
+            mock_index=True,
+            interpreter_settings=InterpreterSettings((factory,), policy=interpreter_policy(timeout_seconds=60, context_bytes=1000000), secrets=("model-key",)),
+        )
                     client = SharedDeliveryClient(endpoint, publication, exchange_seconds=2, retirement_seconds=2)
                     controller = AttemptController.live(
                         new_api(), claims, science, scope=scope, stopping=science_stop, admission_stopping=stop,

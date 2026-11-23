@@ -1,0 +1,7 @@
+# SECS retains the limits previously supplied by SDK 0.6.19.
+end_model_visit_after_turns = 12
+end_model_visit_after_rejections = 3
+total_http_attempts_per_turn = 2
+connection_timeout_seconds = 10
+retain_history_up_to_bytes = 1048576
+retain_history_up_to_records = 48

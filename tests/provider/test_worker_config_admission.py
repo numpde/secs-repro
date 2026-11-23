@@ -21,8 +21,8 @@ class WorkerConfigAdmissionTests(unittest.TestCase):
                 status = worker_model.main(["--session-fd", "-1", "--lease-fd", "-1", "--operation", "test"])
             evidence = json.loads(error.getvalue().splitlines()[1])
             self.assertEqual(status, 1)
-            self.assertEqual(evidence["cause"]["read_cause"]["errno"], errno.ENOENT)
-            self.assertNotIn("context", evidence["cause"])
+            self.assertEqual(evidence["read_cause"]["errno"], errno.ENOENT)
+            self.assertNotIn("context", evidence)
             self.assertNotIn("private-worker-path.toml", json.dumps(evidence))
 
     def test_valid_configuration_reaches_session_admission(self):

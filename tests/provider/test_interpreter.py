@@ -1,5 +1,8 @@
 """Retain SECS scientific selection and correction policy over an async carrier."""
 
+from provider_core.interpreter_settings import InterpreterSettings
+from secs_inference.provider.interpreter_config import interpreter_policy
+
 from copy import deepcopy
 import json
 from itertools import count
@@ -7,7 +10,7 @@ from time import monotonic
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from provider_core.upload_response import UploadMember
+from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember
 from secs_inference.provider.input_operations import SelectedRepresentation, SourceRef
 from secs_inference.provider.interpreter import InterpretationFailed, InterpretationSession, PreparationRejected
 
@@ -50,10 +53,12 @@ class InterpreterTests(unittest.IsolatedAsyncioTestCase):
         async def inspect_with_deadline(source, _deadline):
             return inspect(source)
         return InterpretationSession(
-            (lambda **_: chat,), "Find C2H6O",
+            InterpreterSettings((lambda **_: chat,), policy=interpreter_policy(timeout_seconds=3, context_bytes=1000000), secrets=()),
+            "Find C2H6O",
             (UploadMember("upload:first", "carbon distractor", 4, None),
              UploadMember("upload:second", "proton choices", 10, None)),
-            inspect_with_deadline, deadline=monotonic() + 3, timeout_seconds=3, context_bytes=1000000,
+            inspect_with_deadline,
+            deadline=monotonic() + 3,
         )
 
     async def test_inspection_selects_among_distractors_and_preserves_every_description(self):
@@ -110,7 +115,7 @@ class InterpreterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_repair_feedback_distinguishes_unknown_tools_and_text_constraints(self):
         valid = {'representation_id': 'opaque-spectrum', 'formula': 'C2H6O', 'formula_evidence': {'kind': 'job_specification', 'quote': 'C2H6O'}, 'processing': 'as_stored', 'explanation': 'Proton spectrum.'}
-        cases = [(tool('invent_reader', {}), 'Choose a tool from the supplied definitions')]
+        cases = [(tool('invent_reader', {}), 'available provider tool')]
         for value, reason in ((5, 'formula field must be text'), ('', 'formula field must not be empty'), ('\x00', 'formula field contains control characters'), ('x' * 65537, '65536-character limit')):
             cases.append((tool('select_representation', valid | {'formula': value}), reason))
         for call, reason in cases:
@@ -126,7 +131,7 @@ class InterpreterTests(unittest.IsolatedAsyncioTestCase):
         chat = ScriptedChat(malformed, tool('report_interpretation_problem', {'explanation': 'No supported source established.'}))
         with self.assertRaises(InterpretationFailed):
             await self._session(chat).run(_accept_selection)
-        self.assertIn('JSON object', chat.requests[1][-2]['content'])
+        self.assertIn('encode JSON', chat.requests[1][-2]['content'])
 
     async def test_broken_selection_construction_is_not_sent_to_the_model_for_repair(self):
         chat = ScriptedChat(selection())

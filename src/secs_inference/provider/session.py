@@ -41,13 +41,12 @@ class SecsSession:
     Healthy completed searches leave the resident worker available for reuse.
     """
 
-    def __init__(self, *, worker, sources, endpoint_factories, work_seconds, interpretation_seconds,
-                 startup_seconds, context_bytes, secrets=(), mock_index=False):
-        self.worker, self.sources, self.endpoint_factories = worker, sources, endpoint_factories
+    def __init__(self, *, worker, sources, interpreter_settings, work_seconds, interpretation_seconds,
+                 startup_seconds, mock_index=False):
+        self.worker, self.sources, self.interpreter_settings = worker, sources, interpreter_settings
         self.work_seconds, self.interpretation_seconds = work_seconds, interpretation_seconds
         self.startup_seconds = startup_seconds
-        self.context_bytes = context_bytes
-        self._secrets, self._diagnostic = secrets, None
+        self._secrets, self._diagnostic = interpreter_settings.diagnostic_secrets, None
         self._mock_index = mock_index
         self._acknowledged = self._conversation = self._prepared = None
         self._handle = self._deadline = None
@@ -120,10 +119,9 @@ class SecsSession:
         await self.sources.open(deadline=self._deadline, readers_quiescent=self._quiescent)
         interpretation_deadline = min(self._deadline, monotonic() + self.interpretation_seconds)
         self._conversation = InterpretationSession(
-            self.endpoint_factories, instructions.specification_text, self.sources.members,
+            self.interpreter_settings, instructions.specification_text, self.sources.members,
             lambda source, deadline: self._inspect(source, deadline, require_execution),
-            deadline=interpretation_deadline, timeout_seconds=self.interpretation_seconds,
-            context_bytes=self.context_bytes, secrets=self._secrets,
+            deadline=interpretation_deadline,
         )
         return await self._prepare_choice(require_execution)
 

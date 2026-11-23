@@ -9,7 +9,7 @@ from time import monotonic
 
 from provider_core.api import ApiFailure
 from provider_core.attempt_record import StartPending
-from provider_core.attempt_request import start_body
+from provider_core.adapters.nmr.v1.attempt_request import start_body
 from provider_core.execution import AttemptExecutor, ExecutionRefused
 from provider_core.diagnostics import failure_evidence
 

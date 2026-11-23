@@ -1,5 +1,8 @@
 """The Chat Completions adapter carries the omni-parser selection contract."""
 
+from provider_core.interpreter_settings import InterpreterSettings
+from secs_inference.provider.interpreter_config import interpreter_policy
+
 from copy import deepcopy
 from dataclasses import asdict
 import json
@@ -10,7 +13,7 @@ from unittest.mock import AsyncMock, Mock
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from secs_inference.provider.interpreter import InterpretationFailed, InterpretationSession
-from provider_core.upload_response import UploadMember as JobUpload
+from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember as JobUpload
 from support_evidence import qualification_evidence
 
 
@@ -47,8 +50,13 @@ class InterpreterContextTests(unittest.IsolatedAsyncioTestCase):
             self.requests.append((deepcopy(messages), deepcopy(tools)))
             return next(replies)
         self.chat.complete.side_effect = complete
-        return InterpretationSession((lambda **_: self.chat,), self.specification, self.uploads, self.inspect,
-                                     deadline=monotonic() + 10, timeout_seconds=10, context_bytes=1000000)
+        return InterpretationSession(
+            InterpreterSettings((lambda **_: self.chat,), policy=interpreter_policy(timeout_seconds=10, context_bytes=1000000), secrets=()),
+            self.specification,
+            self.uploads,
+            self.inspect,
+            deadline=monotonic() + 10,
+        )
 
     async def first_request(self):
         session = self.session([tool('report_interpretation_problem', {'explanation': 'Scripted transport test; no scientific judgment is being made.'})])

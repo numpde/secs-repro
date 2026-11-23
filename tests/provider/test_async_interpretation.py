@@ -1,5 +1,8 @@
 """Scientific selection yields while shared carriers and source readers work."""
 
+from provider_core.interpreter_settings import InterpreterSettings
+from secs_inference.provider.interpreter_config import interpreter_policy
+
 import asyncio
 from copy import deepcopy
 import json
@@ -81,8 +84,13 @@ class AsyncInterpretationTests(unittest.IsolatedAsyncioTestCase):
     def session(self, chat, inspect, turns=3):
         async def inspect_with_deadline(source, _deadline):
             return await inspect(source)
-        return InterpretationSession((lambda **_: chat,), "Find C2H6O", (), inspect_with_deadline,
-                                     deadline=monotonic() + 3, timeout_seconds=3, context_bytes=1000000)
+        return InterpretationSession(
+            InterpreterSettings((lambda **_: chat,), policy=interpreter_policy(timeout_seconds=3, context_bytes=1000000), secrets=()),
+            "Find C2H6O",
+            (),
+            inspect_with_deadline,
+            deadline=monotonic() + 3,
+        )
 
     async def test_inspection_yields_and_rejection_keeps_the_original_conversation_budget(self):
         entered, release = asyncio.Event(), asyncio.Event()

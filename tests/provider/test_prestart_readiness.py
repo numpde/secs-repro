@@ -16,7 +16,7 @@ import unittest
 from unittest.mock import patch
 
 from provider_core.attempt_record import RecoveryScope
-from provider_core.job_input import FeedInputFacts
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 from secs_inference.provider.runtime import run_execution
 from secs_inference.provider.main import _report_idle_exit_diagnostic

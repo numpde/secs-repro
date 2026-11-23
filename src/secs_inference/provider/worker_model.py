@@ -219,10 +219,7 @@ def main(arguments=None) -> int:
     path = Path("/tmp/native-config/worker.toml")
     operation = f"reading scientific worker configuration from {path}"
     try:
-        try:
-            raw = read_startup_file(path, maximum_bytes=65536, label="Scientific worker configuration")
-        except StartupFileRejected as error:
-            raise ConfigurationError(str(error)) from error
+        raw = read_startup_file(path, maximum_bytes=65536)
         operation = f"parsing scientific worker configuration from {path}"
         try:
             document = tomllib.loads(raw.decode("utf-8"))
@@ -256,7 +253,7 @@ def main(arguments=None) -> int:
         # and library exception text can instead echo arbitrary supplied values.
         def owned_details(cause):
             if type(cause) is StartupFileRejected:
-                details = {}
+                details = {"message": "Worker configuration must be a readable regular file within 65536 bytes"}
                 if cause.cause is not None:
                     details["read_cause"] = exception_evidence(cause.cause)
                 if cause.cleanup_failures:

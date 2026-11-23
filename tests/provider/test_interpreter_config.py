@@ -5,6 +5,8 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from provider_core.startup_file import read_startup_file
+
 from secs_inference.provider.configuration_error import ConfigurationError
 from secs_inference.provider.interpreter_config import decode_endpoint, read_endpoints
 
@@ -18,7 +20,7 @@ class InterpreterConfigTests(TestCase):
                     'url = "https://model.example/v1/chat/completions"\n'
                     'model = "model"\nkey_file = "/run/secrets/provider/interpreters/model.key"\n')
             (root / 'ignored.toml.example').write_text('not TOML')
-            endpoints = read_endpoints(root, lambda path, **_: path.read_bytes())
+            endpoints = read_endpoints(root, read_startup_file)
             self.assertEqual([endpoint.name for endpoint in endpoints], ['00-fast', '10-strong'])
 
     def test_key_must_be_an_installed_interpreter_secret(self):
@@ -36,13 +38,21 @@ class InterpreterConfigTests(TestCase):
     def test_ordered_endpoints_capture_distinct_keys_and_fresh_carriers(self):
         from secs_inference.provider.main import _read_chat_settings
 
-        endpoints = tuple(decode_endpoint(name, (f'url = "https://{name}.example/v1/chat/completions"\n'
-            f'model = "{name}"\nkey_file = "/run/secrets/provider/interpreters/{name}.key"\n').encode())
-            for name in ('fast', 'strong'))
-        keys = {'fast.key': b'fast-key', 'strong.key': b'strong-key'}
-        with patch('secs_inference.provider.main.read_endpoints', return_value=endpoints), \
-                patch('secs_inference.provider.main.read_startup_file', side_effect=lambda path, **_: keys[path.name]):
-            services, secrets = _read_chat_settings(30, 2)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            keys = root / 'keys'
+            keys.mkdir(mode=0o700)
+            for name in ('fast', 'strong'):
+                key = keys / (name + '.key')
+                key.write_text(name + '-key')
+                key.chmod(0o600)
+                (root / (name + '.toml')).write_text(
+                    f'url = "https://{name}.example/v1/chat/completions"\n'
+                    f'model = "{name}"\nkey_file = "{key}"\n')
+            with patch('secs_inference.provider.main.INTERPRETER_DIRECTORY', root), \
+                    patch('secs_inference.provider.interpreter_config.KEY_DIRECTORY', keys):
+                settings = _read_chat_settings(30, 2)
+        services, secrets = settings.services, settings.diagnostic_secrets
         self.assertEqual(secrets, ('fast-key', 'strong-key'))
         carriers = [service(exchange_seconds=5, connect_seconds=2) for service in services]
         self.assertEqual([carrier.spec.model for carrier in carriers], ['fast', 'strong'])

@@ -12,7 +12,7 @@ SNAPSHOT = Path("/tmp/native-config/worker.toml")
 
 
 def capture(source, destination, expected_device, expected_mock_index=False, expected_mock_runner=False):
-    raw = read_startup_file(source, maximum_bytes=65536, label="Scientific worker configuration")
+    raw = read_startup_file(source, maximum_bytes=65536)
     try:
         document = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeError, tomllib.TOMLDecodeError) as error:

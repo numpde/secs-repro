@@ -4,7 +4,7 @@ import asyncio
 import logging
 
 from provider_core.api import ApiFailure
-from provider_core.hello import AnalysisOffering
+from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF, analysis_offering_description
 

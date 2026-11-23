@@ -51,5 +51,13 @@ def read_endpoints(directory: Path, read_file) -> tuple[InterpreterEndpoint, ...
         raise ConfigurationError('Cannot list the interpreter endpoint directory.') from error
     if not files:
         raise ConfigurationError('Configure at least one interpreter endpoint in interpreter.d.')
-    return tuple(decode_endpoint(path.stem, read_file(path, maximum_bytes=65536,
-                                                      label='interpreter endpoint')) for path in files)
+    return tuple(decode_endpoint(path.stem, read_file(path, maximum_bytes=65536)) for path in files)
+
+
+def interpreter_policy(*, timeout_seconds, context_bytes):
+    """Select SECS interpretation limits, preserving its previous SDK allowances."""
+    policy_path = Path(__file__).with_name("interpreter_policy.toml")
+    return tomllib.loads(policy_path.read_text(encoding="utf-8")) | {
+        "interpretation_budget_seconds": timeout_seconds,
+        "reject_combined_messages_and_tools_over_bytes": context_bytes,
+    }

@@ -1,5 +1,8 @@
 """Attempt retirement preserves prepared ownership and the resident worker."""
 
+from provider_core.interpreter_settings import InterpreterSettings
+from secs_inference.provider.interpreter_config import interpreter_policy
+
 import asyncio
 import errno
 import json
@@ -15,11 +18,11 @@ from unittest.mock import Mock
 
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, AnalysisSuccess, PreparedAnalysis
 from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
-from provider_core.attempt_request import fail_body, start_body
+from provider_core.adapters.nmr.v1.attempt_request import fail_body, start_body
 from provider_core.execution import ConditionRecoveryExpired, ObservationGapExpired
 from provider_core.interpreter import InterpretationFailed as ModelsExhausted, ModelReportedInterpretationProblem, ModelWindowExpired
-from provider_core.attempt_response import AttemptAdmission
-from provider_core.job_input import FeedInputFacts, VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.attempt_response import AttemptAdmission
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, VerifiedJobInput
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from secs_inference.provider.input_operations import SourceRef
@@ -486,9 +489,14 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         events = []
         worker = Worker(events, *responses)
         chat = Carrier(events, *(turns or [[choice()]]))
-        session = SecsSession(worker=worker, sources=Sources(events), endpoint_factories=(lambda **_: chat,),
-                              work_seconds=3, interpretation_seconds=1,
-                              startup_seconds=1, context_bytes=1000000)
+        session = SecsSession(
+            worker=worker,
+            sources=Sources(events),
+            work_seconds=3,
+            interpretation_seconds=1,
+            startup_seconds=1,
+            interpreter_settings=InterpreterSettings((lambda **_: chat,), policy=interpreter_policy(timeout_seconds=1, context_bytes=1000000), secrets=()),
+        )
         return session, worker, chat, events
 
     async def prepare(self, session):
@@ -639,3 +647,34 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(type(caught.exception.__cause__), WorkerError)
         await session.retire()
         self.assertLess(events.index("worker-stop"), events.index(("sources-retire", True)))
+
+    async def test_retirement_keeps_sources_until_cancelled_preparation_has_settled(self):
+        session, worker, _, events = self.make_session([])
+        entered, cancelling, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        async def request(command, *, deadline, require_execution=None):
+            require_execution()
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelling.set()
+                await release.wait()
+                events.append("preparation-settled")
+        worker.request = request
+        preparing = asyncio.create_task(self.prepare(session))
+        retiring = None
+        try:
+            await asyncio.wait_for(entered.wait(), 1)
+            retiring = asyncio.create_task(session.retire())
+            await asyncio.wait_for(cancelling.wait(), 1)
+            self.assertFalse(retiring.done())
+            self.assertNotIn(("sources-retire", True), events)
+            release.set()
+            await retiring
+            with self.assertRaises(asyncio.CancelledError):
+                await preparing
+            self.assertLess(events.index("preparation-settled"), events.index(("sources-retire", True)))
+            self.assertLess(events.index("worker-stop"), events.index(("sources-retire", True)))
+        finally:
+            release.set()
+            await asyncio.gather(preparing, *(() if retiring is None else (retiring,)), return_exceptions=True)

@@ -12,7 +12,7 @@ import unittest
 from secs_inference.provider.config import CONFIG_PATH, decode_provider_config
 from secs_inference.provider.input_operations import SelectedRepresentation
 from secs_inference.provider.interpreter import InterpretationFailed, InterpretationSession, PreparationRejected
-from provider_core.upload_response import UploadMember as JobUpload
+from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember as JobUpload
 from provider_core.startup_file import read_startup_file
 from secs_inference.provider.main import _read_chat_settings
 from secs_inference.provider.source_access import InputReadError
@@ -25,11 +25,11 @@ async def _accept_selection(action):
 class LiveInterpreterTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         config = decode_provider_config(read_startup_file(
-            CONFIG_PATH, maximum_bytes=65536, label="SECS provider configuration"))
+            CONFIG_PATH, maximum_bytes=65536))
         if config.execution is None:
             raise ValueError("Live interpreter tests require an execution configuration.")
         self.timeout = config.interpretation_seconds
-        self.factories, self.secrets = _read_chat_settings(self.timeout, 10)
+        self.interpreter_settings = _read_chat_settings(self.timeout, 10)
         self.representations = {}
         self.catalog = {
             "upload:fixture": (
@@ -54,9 +54,13 @@ class LiveInterpreterTests(unittest.IsolatedAsyncioTestCase):
 
     def session(self, text, uploads):
         """Keep each observation within the deployment's own turn and time limits."""
-        session = InterpretationSession(self.factories, text, uploads, self.inspect,
-            deadline=monotonic() + self.timeout, timeout_seconds=self.timeout, context_bytes=min(factory.context_bytes for factory in self.factories),
-            secrets=self.secrets)
+        session = InterpretationSession(
+            self.interpreter_settings,
+            text,
+            uploads,
+            self.inspect,
+            deadline=monotonic() + self.timeout,
+        )
         self.addAsyncCleanup(session.retire)
         return session
 

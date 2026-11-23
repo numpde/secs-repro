@@ -20,8 +20,8 @@ from unittest.mock import AsyncMock, patch
 from provider_core.attempt_record import RecoveryScope
 from provider_core.conversation import ToolFinished
 from provider_core.diagnostics import failure_evidence
-from provider_core.interpreter import InterpretationFailed, Interpreter
-from provider_core.job_input import FeedInputFacts
+from provider_core.interpreter import InterpretationFailed
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 from secs_inference.provider.interpreter_config import decode_endpoint
 from secs_inference.provider.main import _read_chat_settings
@@ -77,7 +77,8 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                 with patch('secs_inference.provider.main.read_endpoints', return_value=(endpoint,)), \
                         patch('secs_inference.provider.main.read_startup_file', side_effect=lambda path, **_: (
                             b'local-test-key' if Path(path).suffix == '.key' else (root / 'ca.pem').read_bytes())):
-                    services, secrets = _read_chat_settings(1, 1)
+                    settings = _read_chat_settings(1.5, 1)
+                services, secrets = settings.services, settings.diagnostic_secrets
                 postpone = services[0]._postpone
 
                 def observe_postponement(failure, delay):
@@ -109,7 +110,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                         starts.append((pending.input.job_ref, monotonic()))
                         # Reach the real HTTPS child while keeping the model window
                         # below Retry-After 2, which must defer the next Job.
-                        owner = Interpreter(services, timeout_seconds=1.5, context_bytes=16384, secrets=secrets)
+                        owner = settings.new_interpreter()
                         dispatch = AsyncMock(return_value=ToolFinished('prepared'))
                         try:
                             result = await owner.run(
@@ -130,8 +131,6 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                                 raise AssertionError('The recovered Job must prepare exactly once')
                             dispatch.assert_awaited_once()
                             stop.set()
-                        finally:
-                            await owner.retire()
 
                 task = asyncio.create_task(run_execution(
                     api=Discovery(), scope=RecoveryScope('https://api.test', 'provider:secs-test', 'secs', 'http'),
