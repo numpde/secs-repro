@@ -6,29 +6,30 @@ The scientific worker uses this adapter for discovery and execution. Missing
 behavior must fail; do not add skips or reintroduce format-specific request
 contracts in test helpers.
 
-`make test/input` runs the direct package tests in `tests/input_core` first, then
-this SECS worker acceptance suite, in an offline test image derived from the CPU image.
-The test image installs the provider API dependency profile for interpreter
-scenarios; the production scientific image retains only the native SDK profile.
-`make test/input/core` checks `nmr_input` independently, without importing SECS
-or loading a model cache. Scientific discovery, archive/resource failures, and
-JCAMP/Bruker decoder contracts live in that suite. SECS preparation and refusal
-checks run separately with `make test/input/normative` and
-`make test/input/adversarial`. The tests in `tests/integration/*_reference.py`
-compare the final SECS-normalized grid with the pinned frontend.
-`make test/input/scenarios` checks multi-input interactions at the scientific
-worker: an explicit formula alongside an unrelated structure, and correction
-followed by execution from a partial inventory. These are not API/GUI flows.
-Selection tests observe the prepared Float32 spectrum at the worker's inference
-port. One representative case continues through the real inference adapter to
-the model call, while a focused integration test owns normalization, training
-order and Torch conversion. There is no checkpoint or index;
-the current scientific package's eager imports require the existing verified
-MolFormer configuration/tokenizer cache. No model weights are loaded. This is
-a temporary import dependency, not a reason to mock scientific input handling.
-Prepare missing prerequisites with
+`make test/input` runs SECS worker acceptance tests against the installed
+`nmr-input` wheel. Decoder-only tests and specimen generators live in the
+standalone `nmr-input` repository. The support catalog binds public claims to
+these consumer tests; the package qualifies its own decoding behavior.
+
+The test image installs the provider API profile for interpreter scenarios;
+the production scientific image retains the native SDK profile. Use
+`make test/input/normative`, `test/input/adversarial` and `test/input/scenarios`
+for the corresponding consumer lanes. `tests/integration/*_reference.py`
+compares the final SECS-normalized grid with the pinned frontend.
+
+Selection tests observe the prepared Float32 spectrum at the inference port.
+The input suite loads no model weights or retrieval index, but the current
+scientific imports require the verified MolFormer configuration/tokenizer
+cache. Prepare missing prerequisites with
 `make packages/base-images/pull packages/cpu/wheelhouse molformer/cache`;
-this preparation may use network access. No checkpoint is required.
+that preparation may use network access. No checkpoint is required.
+
+The local standalone package candidate must be in the selected wheel pool as
+`nmr_input-0.1.0-py3-none-any.whl`, matching the source SHA-256 in each
+`builds/<profile>/pyproject.toml`. Build it with `make package/build` in
+`nmr-input`; admit a replacement by updating the declaration and lock together.
+After publication, use the package's immutable release listing in Wheelhouse.
+
 
 ## Consumer contract
 
@@ -131,7 +132,7 @@ Reference vectors retain their parents' recorded rights declarations. Their
 per-file provenance, hashes, derivations and reference settings are recorded in
 `tests/fixtures/input/provenance.json`. Runtime archive wrappers and mutations
 retain their parent fixture's licence; the test describes the transformation.
-`tools/generate_input_fixtures.mjs` and `generate_nmrium_fixtures.mjs` create
+The standalone `nmr-input` generators create
 scientific specimens without model normalization.
 `tools/generate_secs_input_references.mjs` owns the SECS-normalized reference
 vectors and refresh orchestration.

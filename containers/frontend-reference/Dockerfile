@@ -16,7 +16,7 @@ RUN npm ci --ignore-scripts --omit=dev \
 
 COPY --from=frontend src/ ./src/
 COPY tools/generate_frontend_reference.ts /opt/reference/generate.ts
-COPY tools/generate_input_fixtures.mjs tools/generate_nmrium_fixtures.mjs tools/generate_secs_input_references.mjs /opt/reference/
+COPY tools/generate_secs_input_references.mjs /opt/reference/
 COPY contracts/upstream/frontend_reference.json /opt/reference/frontend_reference.json
 
 USER node

@@ -2,8 +2,6 @@
 !tools/
 tools/**
 !tools/generate_frontend_reference.ts
-!tools/generate_input_fixtures.mjs
-!tools/generate_nmrium_fixtures.mjs
 !tools/generate_secs_input_references.mjs
 !contracts/
 contracts/**

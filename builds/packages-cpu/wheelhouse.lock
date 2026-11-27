@@ -8,6 +8,7 @@
     "22e58ca3b1ae3b98993b762d7338367ae64fe50252bf78d59da3bfebcdf1cedd": "3537e7b9982e7c24c535067af50a7d7ecb2ca4abba8aac40616793f2956d6482",
     "237b8f63a2a0fcfb1ffc06e21dad23add44e6d354b2b014364a1d41e419a4dee": "c09b864a32b9501a18e6c0e88cf5ee34c8ff304475c59e6d825812f136f3cb38",
     "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0": "8c384ba3e979480faae2859d3c5e6c1276dd2c3616e322e124d52c8cfc556f27",
+    "2aee135bab3cd9d0aafa7f055740cd37e391282bd97ff9d4eff7419164f36e2b": "f515b4a3dbe70bdfabca5d6d182983fcc68d0d91105a611ca142feaa95e016f7",
     "31a33c10c8e1e10422bfd431aeb5d351c7cf7fa671e3c4df004162264b28220c": "3a371f8b089014fdaee055edc440d448242847926ad67613621af402f9975fd9",
     "3d31298449090ab8d47b7b1b2a555ff73cac7ed438a08b7ac160980c7ebed649": "89ce6362bb7be88558f4be99a98f5d1b4da93d19cd0323e5ee0bac05cf883dfb",
     "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8": "b05084ca1d50879865178d9fff9fabeab61bdfb1f361bfbde95421ffc8f9be46",
@@ -52,7 +53,7 @@
     "fa0238a9e31df3373b35b0bfb672c34cc92718d21f81311d8996a16de1141d8b": "399046cbf9ae7ebab8dfd009e2b4f748212c710a0e75ca501a72bbb2d456e2e7",
     "fd6f3f93c9a0a7cc2788ee63fb763353d4bd2e89b0751bc78fcf7dda00bea774": "645be7b8d55e91534f991d144dc9e279581ea8dbea1a8c5b0be14e529d01e345"
   },
-  "project-sha256": "731bbee65ce38abe749c345fc773e32d04cea6352f3d5611b5457f792c004cf7",
+  "project-sha256": "6c08a171f6ec9f3037a02f71f0387f589583a1fc91502db03bc8cc381a24fa1e",
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
@@ -390,6 +391,19 @@
             },
             "name": "networkx-3.6.1-py3-none-any.whl",
             "url": "https://files.pythonhosted.org/packages/9e/c9/b2622292ea83fbb4ec318f5b9ab867d0a28ab43c5717bb85b0a5f6b3b0a4/networkx-3.6.1-py3-none-any.whl"
+          }
+        ]
+      },
+      {
+        "name": "nmr-input",
+        "version": "0.1.0",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "2aee135bab3cd9d0aafa7f055740cd37e391282bd97ff9d4eff7419164f36e2b"
+            },
+            "name": "nmr_input-0.1.0-py3-none-any.whl",
+            "path": "/pool/nmr_input-0.1.0-py3-none-any.whl"
           }
         ]
       },

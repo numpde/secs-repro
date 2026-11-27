@@ -46,8 +46,8 @@ SUPPORT_CLAIMS = (
             "For a folder, use one ZIP with relative paths intact; separate uploads are not joined.",
         ),
         (
-            "input.bruker.processed.companion-relationships.v1",
-            "input.vendor-fids.companion-relationships.v1",
+            "input.bruker.processed.inference-input.v1",
+            "input.vendor-fids.inference-input.v1",
         ),
     ),
     SupportClaim(
@@ -57,7 +57,6 @@ SUPPORT_CLAIMS = (
         "Provide dense 1D proton data",
         ("Peak tables may be reported but cannot replace a spectrum.",),
         (
-            "input.peak-tables.discovery.v1",
             "input.peak-tables.non-executable.v1",
         ),
     ),
@@ -111,7 +110,6 @@ SUPPORT_CLAIMS = (
         ),
         (
             "input.vendor-fids.inference-input.v1",
-            "input.vendor-fids.profile-limits.v1",
             _FIXTURE_PROVENANCE,
         ),
     ),
@@ -126,7 +124,6 @@ SUPPORT_CLAIMS = (
         ),
         (
             "input.vendor-fids.inference-input.v1",
-            "input.vendor-fids.profile-limits.v1",
             _FIXTURE_PROVENANCE,
         ),
     ),
@@ -187,7 +184,6 @@ SUPPORT_CLAIMS = (
             "Assignments are preserved as supplied context; they do not change the spectrum sent to SECS.",
         ),
         (
-            "input.nmredata.relationships.v1",
             "input.nmredata.resource-limits.v1",
             "input.nmredata.annotations-no-spectrum-change.v1",
             _FIXTURE_PROVENANCE,

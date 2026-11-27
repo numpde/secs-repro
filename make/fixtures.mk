@@ -34,6 +34,7 @@ fixtures/input/write:
 		--pids-limit 64 --cpus 2 --memory 2g --memory-swap 2g \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
 		--mount "type=bind,src=$$stage,dst=/output" \
+		--mount "type=bind,src=$$output_directory,dst=/input,readonly" \
 		--entrypoint node "$$image" /opt/reference/generate_secs_input_references.mjs
 	secs_engine_active=0
 	# A failed reference read must not publish a partly generated corpus.
@@ -55,8 +56,6 @@ fixtures/frontend-reference/image:
 	install -D -m 0644 containers/frontend-reference/Dockerfile "$$build_context/containers/frontend-reference/Dockerfile"
 	install -D -m 0644 containers/frontend-reference/Dockerfile.dockerignore "$$build_context/containers/frontend-reference/Dockerfile.dockerignore"
 	install -D -m 0644 tools/generate_frontend_reference.ts "$$build_context/tools/generate_frontend_reference.ts"
-	install -D -m 0644 tools/generate_input_fixtures.mjs "$$build_context/tools/generate_input_fixtures.mjs"
-	install -D -m 0644 tools/generate_nmrium_fixtures.mjs "$$build_context/tools/generate_nmrium_fixtures.mjs"
 	install -D -m 0644 tools/generate_secs_input_references.mjs "$$build_context/tools/generate_secs_input_references.mjs"
 	reference_output=$$(python3 tools/frontend_reference_lock.py values "$$build_context/contracts/upstream/frontend_reference.json")
 	mapfile -t reference_values <<< "$$reference_output"

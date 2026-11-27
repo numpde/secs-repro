@@ -7,10 +7,9 @@ name = "secs-inference"
 version = "0.1.0"
 requires-python = ">=3.11, <3.13"
 dependencies = [
-  "nmrglue==0.11",
+  "nmr-input[scientific]==0.1.0",
   "numpy",
   "omegaconf",
-  "rdkit==2025.9.6",
   "safetensors",
   "secs",
   "torch",

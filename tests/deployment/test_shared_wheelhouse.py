@@ -103,8 +103,7 @@ class SharedWheelhouseTests(unittest.TestCase):
             stage.mkdir()
             (stage / 'manifest.json').write_text('[]')
             (stage / 'provider.lock').write_text('lock')
-            for name in ('src/nmr_input/__init__.py', 'src/nmr_input/refs.py', 'src/nmr_input/errors.py',
-                         'src/secs_inference/__init__.py', 'src/secs_inference/model_failure.py',
+            for name in ('src/secs_inference/__init__.py', 'src/secs_inference/model_failure.py',
                          'src/secs_inference/provider/main.py'):
                 path = repo / name
                 path.parent.mkdir(parents=True, exist_ok=True)

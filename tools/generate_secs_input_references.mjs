@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Refresh specimens and SECS-normalized reference vectors in the pinned image.
+// Read admitted specimens and refresh only SECS-normalized reference vectors.
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { readSpectrum } from '/opt/frontend/src/spectrum/readSpectrum.ts';
 import { normalizeSpectrum } from '/opt/frontend/src/spectrum/normalize.ts';
 import { NMRiumCore } from '/opt/frontend/node_modules/@zakodium/nmrium-core/dist/nmrium-core.js';
 import * as plugins from '/opt/frontend/node_modules/@zakodium/nmrium-core-plugins/dist/nmrium-core-plugins.js';
-import { generateInputFixtures } from './generate_input_fixtures.mjs';
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const referenceLockBytes = await readFile('/opt/reference/frontend_reference.json');
@@ -21,7 +20,12 @@ if (!referenceBuildId?.match(/^sha256:[0-9a-f]{64}$/)) {
 }
 const exporter = JSON.parse(await readFile('/opt/frontend/node_modules/convert-to-jcamp/package.json'));
 if (exporter.version !== '7.0.1') throw Error('Fixture exporter must be convert-to-jcamp 7.0.1');
-const files = [];
+const prior = JSON.parse(await readFile('/input/provenance.json'));
+const files = prior.files.filter((item) => !item.path.endsWith('.reference.json'));
+for (const item of files) {
+  const bytes = await readFile(`/input/${item.path}`);
+  if (hash(bytes) !== item.sha256) throw Error(`Admitted specimen changed: ${item.path}`);
+}
 async function save(name, bytes, description, source = null, parent = null, members = null) {
   await writeFile(`/output/${name}`, bytes);
   files.push({ path: name, sha256: hash(bytes), description, ...(parent ? { parent } : {}), ...(members ? { members } : {}),
@@ -30,7 +34,7 @@ async function save(name, bytes, description, source = null, parent = null, memb
       licence_text: 'LICENSE', basis: 'New synthetic test data; no experimental measurements copied' } });
 }
 
-await generateInputFixtures({ save, referenceSource: referenceLock });
+
 
 const core = new NMRiumCore();
 core.registerPlugins(plugins.recommended(core, [plugins.spectrum1DProcessings(),
@@ -43,7 +47,7 @@ try {
     ['resource-embedded.nmrium.zip', 'readNMRiumArchive'],
   ]) {
     const record = files.find((item) => item.path === name);
-    const bytes = await readFile(`/output/${name}`);
+    const bytes = await readFile(`/input/${name}`);
     const data = entrypoint === 'readNMRiumObject' ? JSON.parse(bytes) : bytes;
     const loaded = await core[entrypoint](data, { onLoadProcessing: { autoProcessing: false } });
     const [spectrum] = loaded.state.data.spectra;
@@ -63,7 +67,7 @@ try {
 
 for (const record of [...files].filter((item) => item.path.endsWith('.jdx')
   && !['peaks.jdx', 'carbon.jdx', 'synthetic-2d.jdx'].includes(item.path))) {
-  const bytes = await readFile(`/output/${record.path}`);
+  const bytes = await readFile(`/input/${record.path}`);
   const loaded = await readSpectrum([new File([bytes], record.path)]);
   if (!loaded) throw Error(`Cannot generate a reference for ${record.path}: the loader returned no spectrum`);
   if (loaded.isFid) throw Error(`Cannot generate a reference for ${record.path}: processing left the data in the time domain`);
@@ -86,7 +90,5 @@ for (const record of [...files].filter((item) => item.path.endsWith('.jdx')
 await writeFile('/output/provenance.json', JSON.stringify({ reference_lock: referenceLockId,
   reference_build: referenceBuildId,
   generator_sources: {
-    'tools/generate_input_fixtures.mjs': hash(await readFile(new URL('./generate_input_fixtures.mjs', import.meta.url))),
-    'tools/generate_nmrium_fixtures.mjs': hash(await readFile(new URL('./generate_nmrium_fixtures.mjs', import.meta.url))),
     'tools/generate_secs_input_references.mjs': hash(await readFile(new URL(import.meta.url))),
   }, exporter: `${exporter.name}@${exporter.version} (${exporter.license})`, files }, null, 2) + '\n');

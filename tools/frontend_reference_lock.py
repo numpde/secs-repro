@@ -20,8 +20,6 @@ COMMON_PRODUCER_INPUTS = (
 PRODUCER_INPUTS = {
     "frontend": COMMON_PRODUCER_INPUTS + (Path("tools/generate_frontend_reference.ts"),),
     "input": COMMON_PRODUCER_INPUTS + (
-        Path("tools/generate_input_fixtures.mjs"),
-        Path("tools/generate_nmrium_fixtures.mjs"),
         Path("tools/generate_secs_input_references.mjs"),
     ),
 }

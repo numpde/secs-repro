@@ -1,6 +1,7 @@
 {
   "metadata": {
     "188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90": "66e81ac2e41775b5ebddcfbb9f4ae77158e4c5739fd52d231e14f2fffda9c8de",
+    "2aee135bab3cd9d0aafa7f055740cd37e391282bd97ff9d4eff7419164f36e2b": "f515b4a3dbe70bdfabca5d6d182983fcc68d0d91105a611ca142feaa95e016f7",
     "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55": "fe2d4fda6199128978779e0cf27f3c045c531863fcdd987eacc74f3a18d41c21",
     "3f7b347782ab7e4cf4c798496ae3a82787d9f21ec12676a9c564355eeef8daa8": "c3eb8984172bedc8e056655e1419351f4497374a91b7b709dbc4a1340f50e1e9",
     "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8": "b05084ca1d50879865178d9fff9fabeab61bdfb1f361bfbde95421ffc8f9be46",
@@ -18,7 +19,7 @@
     "e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1": "e463e38f7fe7da36a11e6d3fecc5dfa5b97be8c8022620400750d79ae7d842bc",
     "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0": "614985b278f601b8ef863f82783b991cc3ada4b89f592eb71c7c48c5f2ef2298"
   },
-  "project-sha256": "b712396cf53a033de9b8e965cd3f88b7ded28293f125c740e7fdb0276420954d",
+  "project-sha256": "8a7a5e047e2697938f7ddcd3e3bc4d6aaca671ce26b28fb0a3f298ced1c49b58",
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
@@ -160,6 +161,19 @@
             },
             "name": "idna-3.20-py3-none-any.whl",
             "url": "https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl"
+          }
+        ]
+      },
+      {
+        "name": "nmr-input",
+        "version": "0.1.0",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "2aee135bab3cd9d0aafa7f055740cd37e391282bd97ff9d4eff7419164f36e2b"
+            },
+            "name": "nmr_input-0.1.0-py3-none-any.whl",
+            "path": "/pool/nmr_input-0.1.0-py3-none-any.whl"
           }
         ]
       },
