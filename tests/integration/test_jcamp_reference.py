@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from secs_inference.spectra.jcamp import read_jcamp_spectrum
+from nmr_input.jcamp import read_jcamp_spectrum
 from secs_inference.spectra.secs import prepare_secs_spectrum
 from frontend_reference import load_frontend_reference
 

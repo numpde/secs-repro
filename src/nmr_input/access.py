@@ -12,11 +12,8 @@ import struct
 from zipfile import BadZipFile, ZipExtFile, ZipFile, ZipInfo, is_zipfile
 import zlib
 
-from secs_inference.provider.input_operations import SourceRef
-
-
-class InputReadError(ValueError):
-    """The requested source cannot be read; its safe reason may guide correction."""
+from nmr_input.refs import SourceRef
+from nmr_input.errors import InputReadError
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,10 +84,9 @@ class ScopeReader:
 
 
 class SourceAccess:
-    """Parse immutable Upload snapshots inside the scientific process.
+    """Read immutable source snapshots with bounded archive-member access.
 
-    The shared SDK verifies each whole-file snapshot before construction.
-    Scientific member limits and temporary parser workspaces remain SECS-owned.
+    The caller supplies snapshot bytes and a directory for parser scratch files.
     """
 
     def __init__(self, snapshots: dict[str, bytes], directory: Path, *,

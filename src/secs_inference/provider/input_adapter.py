@@ -18,12 +18,10 @@ from secs_inference.provider.input_formats import (
     read_declared_companions,
     safe_text,
 )
-from secs_inference.provider.input_operations import (
-    FORMULA_COMPOSITION_MISMATCH, QUOTED_FORMULA_UNPARSEABLE, SELECTED_FORMULA_UNPARSEABLE,
-    SourceRef,
-    source_document,
-)
-from secs_inference.provider.source_access import InputReadError, ReadSource, ScopeLimitError, SourceAccess
+from secs_inference.provider.input_operations import FORMULA_COMPOSITION_MISMATCH, QUOTED_FORMULA_UNPARSEABLE, SELECTED_FORMULA_UNPARSEABLE
+from nmr_input.refs import SourceRef, source_document
+from nmr_input.errors import InputReadError
+from nmr_input.access import ReadSource, ScopeLimitError, SourceAccess
 from secs_inference.provider.formula_notation import normalize_formula_notation
 
 _TOKEN_PREFIX = "secs-input-v1."

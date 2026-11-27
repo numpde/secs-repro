@@ -25,7 +25,7 @@ from provider_core.validation.upstream.nmr.v1.attempt_response import AttemptAdm
 from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, VerifiedJobInput
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
-from secs_inference.provider.input_operations import SourceRef
+from nmr_input.refs import SourceRef
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.interpreter import InterpretationFailed
 from secs_inference.provider.sources import SourceAcquisitionFailed

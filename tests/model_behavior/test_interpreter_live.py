@@ -15,7 +15,7 @@ from secs_inference.provider.interpreter import InterpretationFailed, Interpreta
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember as JobUpload
 from provider_core.startup_file import read_startup_file
 from secs_inference.provider.main import _read_chat_settings
-from secs_inference.provider.source_access import InputReadError
+from nmr_input.errors import InputReadError
 
 
 async def _accept_selection(action):

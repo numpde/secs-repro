@@ -12,8 +12,9 @@ from zipfile import ZipFile
 
 from input.helpers import ATTEMPT_REF, FIXTURES, WorkerCase
 from secs_inference.provider.input_adapter import InputAdapter
-from secs_inference.provider.input_operations import SourceRef
-from secs_inference.provider.source_access import InputReadError, SourceAccess
+from nmr_input.refs import SourceRef
+from nmr_input.errors import InputReadError
+from nmr_input.access import SourceAccess
 
 
 class NmriumResourceTests(WorkerCase):

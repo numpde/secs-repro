@@ -3,3 +3,7 @@
 
 class SpectrumReadError(ValueError):
     """An expected reading rejection, not a claim that the chemistry is invalid."""
+
+
+class InputReadError(ValueError):
+    """The requested source cannot be read; its safe reason may guide correction."""

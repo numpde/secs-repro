@@ -9,13 +9,12 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from secs_inference.provider.input_operations import SourceRef, source_document
-from secs_inference.provider.source_access import (
-    InputReadError, ReadSource, ScopeLimitError, ScopeReader, SourceAccess,
-)
-from secs_inference.spectra.bruker import read_bruker_pdata
-from secs_inference.spectra.errors import SpectrumReadError
-from secs_inference.spectra.jcamp import read_jcamp_spectrum
+from nmr_input.refs import SourceRef, source_document
+from nmr_input.errors import InputReadError
+from nmr_input.access import ReadSource, ScopeLimitError, ScopeReader, SourceAccess
+from nmr_input.bruker import read_bruker_pdata
+from nmr_input.errors import SpectrumReadError
+from nmr_input.jcamp import read_jcamp_spectrum
 from secs_inference.spectra.secs import prepare_secs_spectrum
 
 _LABEL = re.compile(r"^##([^=]+)=(.*)$")
@@ -143,7 +142,7 @@ def _discover_standalone(access: SourceAccess, read: ReadSource):
                 with TemporaryDirectory(dir=access.directory, prefix="inspect-fid-") as directory:
                     path = Path(directory) / "spectrum.jdx"
                     path.write_bytes(block)
-                    from secs_inference.spectra.fid import process_jcamp_fid
+                    from nmr_input.fid import process_jcamp_fid
                     process_jcamp_fid(path)
             except SpectrumReadError as error:
                 issues.append({
@@ -375,7 +374,7 @@ def prepare_representation(access: SourceAccess, claim: dict, current: list[Read
             path = Path(directory) / "spectrum.jdx"
             path.write_bytes(block)
             if kind == "fid":
-                from secs_inference.spectra.fid import process_jcamp_fid
+                from nmr_input.fid import process_jcamp_fid
                 spectrum, magnitude = process_jcamp_fid(path)
                 from_fid = True
             else:
@@ -410,7 +409,7 @@ def prepare_representation(access: SourceAccess, claim: dict, current: list[Read
             spectrum = read_jcamp_spectrum(path)
         shift = _nmrium_shift(by_role["state"].contents, index)
         if shift:
-            from secs_inference.spectra.source import SourceSpectrum
+            from nmr_input.source import SourceSpectrum
             spectrum = SourceSpectrum(ppm=spectrum.ppm + shift, intensities=spectrum.intensities)
         values = prepare_secs_spectrum(spectrum)
     elif locator == "jeol:processed":
@@ -570,8 +569,8 @@ def _bruker_fid_size_valid(data: bytes, parameters: bytes) -> bool:
     return values >= 4 and len(data) >= values * bytes_per_value
 
 def _process_bruker_fid(data: bytes, parameters: bytes):
-    from secs_inference.spectra.errors import SpectrumReadError
-    from secs_inference.spectra.fid import process_complex_fid
+    from nmr_input.errors import SpectrumReadError
+    from nmr_input.fid import process_complex_fid
 
     labels = _jcamp_labels(parameters)
     try:
@@ -645,8 +644,8 @@ def _varian_parameters(contents: bytes) -> dict[str, str]:
     return values
 
 def _process_varian_fid(data: bytes, parameters: bytes):
-    from secs_inference.spectra.errors import SpectrumReadError
-    from secs_inference.spectra.fid import process_complex_fid
+    from nmr_input.errors import SpectrumReadError
+    from nmr_input.fid import process_complex_fid
 
     values = _varian_parameters(parameters)
     try:
@@ -709,7 +708,7 @@ def _discover_jeol(read: ReadSource):
     return item, None
 
 def _read_jeol(contents: bytes):
-    from secs_inference.spectra.source import SourceSpectrum
+    from nmr_input.source import SourceSpectrum
 
     if not contents.startswith(b"JEOL.NMR") or len(contents) < 1296:
         raise InputReadError("Cannot execute this JEOL representation: its spectrum data are incomplete")
@@ -843,7 +842,7 @@ def _normalized_nucleus(value: object):
     return value.replace("^", "").strip()
 
 def _nmrium_spectrum(contents: bytes, index: int):
-    from secs_inference.spectra.source import SourceSpectrum
+    from nmr_input.source import SourceSpectrum
 
     state = _nmrium_state(contents)
     try:

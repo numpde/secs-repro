@@ -1,3 +1,22 @@
+.PHONY: test/input/core
+DOCKER_MAKE_TARGETS += test/input/core
+
+test/input: test/input/core
+
+test/input/core:
+	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
+	hold_image_operation_lock "$(REPOSITORY_ROOT)"
+	cpu_packages_image=$$($(DOCKER_MAKE) --no-print-directory packages/cpu/image)
+	$(DOCKER) run --rm --init --pull never --network none --read-only \
+		--cap-drop ALL --security-opt no-new-privileges:true \
+		--pids-limit 64 --cpus 2 --memory 1g --memory-swap 1g \
+		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777 \
+		--env PYTHONDONTWRITEBYTECODE=1 \
+		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/input_core",dst=/tests,readonly \
+		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/fixtures/input",dst=/fixtures/input,readonly \
+		--entrypoint python "$$cpu_packages_image" \
+		-m unittest discover -v -s /tests -p "test_*.py"
+
 .PHONY: test/integration test/integration/challenges test/support
 .PHONY: test/integration/challenges/bruker
 .PHONY: test/integration/bruker-reference test/provider test/provider/diagnostics

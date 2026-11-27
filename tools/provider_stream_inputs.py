@@ -22,6 +22,8 @@ def main(stage, repository, installer=False):
              (repository / 'tools/copy_deployment_secrets.py', 'tools/copy_deployment_secrets.py')]
     for name in ('__init__.py', 'model_failure.py'):
         files.append((repository / 'src/secs_inference' / name, f'src/secs_inference/{name}'))
+    for name in ('__init__.py', 'refs.py', 'errors.py'):
+        files.append((repository / 'src/nmr_input' / name, f'src/nmr_input/{name}'))
     directory = repository / 'src/secs_inference/provider'
     for path in sorted(directory.rglob('*')):
         if '__pycache__' in path.parts or path.suffix in ('.pyc', '.pyo'):

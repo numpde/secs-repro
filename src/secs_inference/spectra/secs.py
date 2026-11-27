@@ -3,8 +3,8 @@
 import numpy as np
 from numpy.typing import NDArray
 
-from secs_inference.spectra.source import Float64Array, SourceSpectrum
-from secs_inference.spectra.errors import SpectrumReadError
+from nmr_input.source import Float64Array, SourceSpectrum
+from nmr_input.errors import SpectrumReadError
 
 
 Float32Array = NDArray[np.float32]

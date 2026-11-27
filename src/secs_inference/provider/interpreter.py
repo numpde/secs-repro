@@ -9,17 +9,15 @@ from dataclasses import asdict
 import json
 from time import monotonic
 
-from secs_inference.provider.input_operations import (
-    FORMULA_QUOTE_NOT_IN_JOB, INPUT_OPERATIONS, InterpretationProblem, SelectedRepresentation, SourceRef,
-    interpreter_tools,
-)
+from secs_inference.provider.input_operations import FORMULA_QUOTE_NOT_IN_JOB, INPUT_OPERATIONS, InterpretationProblem, SelectedRepresentation, interpreter_tools
+from nmr_input.refs import SourceRef
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from provider_core.conversation import ToolFinished, ToolRejected, ToolReply
 from provider_core.interpreter import (
     InterpretationFailed as ModelsExhausted, InterpretationInputRejected,
     ModelReportedInterpretationProblem, ModelWindowExpired,
 )
-from secs_inference.provider.source_access import InputReadError
+from nmr_input.errors import InputReadError
 from secs_inference.provider.formula_notation import is_formula_space, normalize_formula_notation
 
 

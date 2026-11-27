@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from secs_inference.spectra.bruker import read_bruker_pdata
+from nmr_input.bruker import read_bruker_pdata
 from secs_inference.spectra.secs import prepare_secs_spectrum
 from frontend_reference import load_frontend_reference
 
@@ -23,7 +23,7 @@ class BrukerFrontendReferenceTest(unittest.TestCase):
         )
         for procs, points, evidence in cases:
             with self.subTest(evidence=evidence), patch(
-                    "secs_inference.spectra.bruker.ng.bruker.read_pdata", return_value=({"procs": procs}, points)):
+                    "nmr_input.bruker.ng.bruker.read_pdata", return_value=({"procs": procs}, points)):
                 with self.assertRaises(ValueError) as caught:
                     read_bruker_pdata("unused")
             for fact in evidence:

@@ -9,19 +9,6 @@ FORMULA_QUOTE_NOT_IN_JOB = "The quoted formula does not occur in the Job specifi
 
 
 @dataclass(frozen=True, slots=True)
-class SourceRef:
-    """An Upload, or an exact member inside its ZIP; never a host path."""
-
-    upload_ref: str
-    member: str | None = None
-
-
-def source_document(source: SourceRef) -> dict:
-    """Serialize the sole source identity shared by discovery and claims."""
-    return {"upload_ref": source.upload_ref, "member": source.member}
-
-
-@dataclass(frozen=True, slots=True)
 class SelectedRepresentation:
     representation_id: str
     formula: str

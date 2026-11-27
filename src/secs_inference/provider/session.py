@@ -13,7 +13,7 @@ from provider_core.attempt_record import ProtectedEvidence
 from secs_inference.provider.input_operations import SelectedRepresentation
 from secs_inference.provider.interpreter import InterpretationFailed, InterpretationProblemReport, InterpretationSession, PreparationRejected
 from secs_inference.provider.outcomes import AnalysisOutcome, NO_STARTING_CANDIDATES_MESSAGE
-from secs_inference.provider.source_access import InputReadError
+from nmr_input.errors import InputReadError
 from secs_inference.provider.worker import NativeWorkerExited, WorkerDeadlineBeforeDispatch
 from secs_inference.provider.worker_protocol import ScientificWorkerFailed, WorkerError, scientific_worker_failure
 from secs_inference.provider.sources import SourceDeadlineBeforeDispatch

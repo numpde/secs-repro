@@ -11,7 +11,8 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember
-from secs_inference.provider.input_operations import SelectedRepresentation, SourceRef
+from secs_inference.provider.input_operations import SelectedRepresentation
+from nmr_input.refs import SourceRef
 from secs_inference.provider.interpreter import InterpretationFailed, InterpretationSession, PreparationRejected
 
 

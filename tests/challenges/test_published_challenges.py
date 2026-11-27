@@ -16,7 +16,7 @@ from secs.elucidation.optimizers.base import OptimizerResult
 from secs.utils.elucidation import smiles_to_molecular_formula
 from secs_inference.elucidation import SecsElucidator
 from secs_inference.model import SecsInference
-from secs_inference.spectra.bruker import read_bruker_pdata
+from nmr_input.bruker import read_bruker_pdata
 from secs_inference.spectra.secs import prepare_secs_spectrum
 
 

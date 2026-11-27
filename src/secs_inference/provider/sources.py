@@ -12,7 +12,7 @@ from time import monotonic
 from provider_core.api import ApiFailure
 from provider_core.uploads import UploadFailed, UploadTransfer
 
-from secs_inference.provider.source_access import InputReadError
+from nmr_input.errors import InputReadError
 
 
 class SourceSetChanged(InputReadError):

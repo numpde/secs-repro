@@ -6,8 +6,8 @@ import warnings
 import nmrglue as ng
 import numpy as np
 
-from secs_inference.spectra.source import SourceSpectrum
-from secs_inference.spectra.errors import SpectrumReadError
+from nmr_input.source import SourceSpectrum
+from nmr_input.errors import SpectrumReadError
 
 
 def read_bruker_pdata(

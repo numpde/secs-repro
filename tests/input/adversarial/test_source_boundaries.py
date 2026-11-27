@@ -55,7 +55,7 @@ class SourceBoundaryTests(WorkerCase):
     def test_storage_fault_is_not_reported_as_bad_scientific_input(self):
         self.upload('proton.jdx')
         failure = OSError(errno.EIO, 'simulated storage failure')
-        with patch('secs_inference.provider.source_access.SourceAccess.open', side_effect=failure):
+        with patch('nmr_input.access.SourceAccess.open', side_effect=failure):
             with self.assertRaises(OSError) as caught:
                 self.request('inspect', source={'upload_ref': 'upload:sample', 'member': None})
         self.assertIs(caught.exception, failure)
@@ -63,7 +63,7 @@ class SourceBoundaryTests(WorkerCase):
 
     def test_archive_limit_does_not_claim_no_matching_spectrum_exists(self):
         self.archive([(f'note-{i}.txt', b'') for i in range(4097)])
-        with patch('secs_inference.provider.source_access.ZipFile',
+        with patch('nmr_input.access.ZipFile',
                    side_effect=AssertionError('central directory was loaded')):
             response = self.request('inspect', source={'upload_ref': 'upload:sample', 'member': None})
         self.rejected(response, '4096', 'limit')

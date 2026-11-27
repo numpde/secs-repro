@@ -93,9 +93,10 @@ class ScientificHandler:
 
     def __call__(self, command: dict) -> dict:
         from secs_inference.elucidation import FormulaError
-        from secs_inference.provider.input_operations import SourceRef
-        from secs_inference.provider.source_access import InputReadError, SourceAccess
-        from secs_inference.spectra.errors import SpectrumReadError
+        from nmr_input.refs import SourceRef
+        from nmr_input.errors import InputReadError
+        from nmr_input.access import SourceAccess
+        from nmr_input.errors import SpectrumReadError
 
         if command["operation"] == "execute":
             prepared = self._prepared

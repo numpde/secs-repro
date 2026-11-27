@@ -16,13 +16,13 @@ from zipfile import ZipFile
 import numpy as np
 
 from secs_inference.provider.input_adapter import InputAdapter
-from secs_inference.provider.input_operations import SourceRef
-from secs_inference.provider.source_access import SourceAccess
+from nmr_input.refs import SourceRef
+from nmr_input.access import SourceAccess
 from secs_inference.provider.worker_model import ScientificHandler, ScientificWorkerConfig
-from secs_inference.spectra.bruker import read_bruker_pdata
-from secs_inference.spectra.errors import SpectrumReadError
+from nmr_input.bruker import read_bruker_pdata
+from nmr_input.errors import SpectrumReadError
 from secs_inference.spectra.secs import prepare_secs_spectrum
-from secs_inference.spectra.source import SourceSpectrum
+from nmr_input.source import SourceSpectrum
 
 
 FIXTURES = Path("/fixtures")

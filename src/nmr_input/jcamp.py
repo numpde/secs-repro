@@ -1,4 +1,4 @@
-"""Decode processed one-dimensional proton JCAMP-DX spectra for SECS."""
+"""Decode processed one-dimensional JCAMP-DX spectra."""
 
 from decimal import Decimal, DecimalException
 from pathlib import Path
@@ -9,8 +9,8 @@ import warnings
 import nmrglue as ng
 import numpy as np
 
-from secs_inference.spectra.source import SourceSpectrum
-from secs_inference.spectra.errors import SpectrumReadError
+from nmr_input.source import SourceSpectrum
+from nmr_input.errors import SpectrumReadError
 
 
 _AFFN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?")
