@@ -31,7 +31,7 @@ new provider validates model URLs, key contents and TLS trust when it starts,
 after the old deployment has drained. Check those settings before an update.
 The launcher borrows the independently managed API proxy and outbox sockets.
 `network.toml` separately controls interpreter and upload-store egress.
-The API and scientific images install the same SDK wheel from separate API and
+The API and scientific images install provider-core 0.7.9 from separate API and
 native environments. The scientific image retains its own dependency pins.
 The SDK captures interpreter endpoint material at startup and settles each conversation before its source resources close.
 SECS owns the prompt in `provider/prompts/interpreter.md` and the explicit limits

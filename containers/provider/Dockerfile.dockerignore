@@ -27,6 +27,7 @@ tools/**
 tools/bootstrap/**
 !tools/bootstrap/acquisition/
 tools/bootstrap/acquisition/**
+!tools/bootstrap/acquisition/type_requirements.py
 !tools/bootstrap/acquisition/acquisition_tool/
 tools/bootstrap/acquisition/acquisition_tool/**
 !tools/bootstrap/acquisition/acquisition_tool/installer/

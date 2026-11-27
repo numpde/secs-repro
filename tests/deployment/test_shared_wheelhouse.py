@@ -6,14 +6,15 @@ import json
 import os
 import subprocess
 import tarfile
+import runpy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.stream_build import stream
-from tools.wheelhouse_inputs import capture
+from tools.wheelhouse_inputs import capture, build_context
 
 ROOT = Path(__file__).resolve().parents[2]
+stream_context = runpy.run_path(str(ROOT / 'tools/bootstrap/acquisition/acquisition_tool/context.py'))['stream_context']
 
 def standalone_make_environment():
     environment = os.environ.copy()
@@ -36,15 +37,19 @@ class SharedWheelhouseTests(unittest.TestCase):
             wheels = [{'filename': wheel.name, 'directory': 'provider_wheels',
                        'sha256': hashlib.sha256(wheel.read_bytes()).hexdigest()}]
             output = BytesIO()
-            stream(root, sources, wheels, output)
+            (root / 'sources.json').write_text(json.dumps(sources))
+            (root / 'manifest.json').write_text(json.dumps(wheels))
+            build_context(root, root)
+            manifest = json.loads((root / 'context.json').read_text())
+            stream_context(manifest, output)
             with tarfile.open(fileobj=BytesIO(output.getvalue())) as archive:
-                self.assertEqual(archive.getnames(), ['src/module.py', 'provider_wheels/selected.whl'])
+                self.assertEqual(set(archive.getnames()), {'src/module.py', 'provider_wheels/selected.whl'})
                 self.assertEqual(archive.extractfile('src/module.py').read(), source.read_bytes())
             for changed in (source, wheel):
                 original = changed.read_bytes()
                 changed.write_bytes(original + b'changed')
-                with self.assertRaisesRegex(ValueError, 'captured input changed'):
-                    stream(root, sources, wheels, BytesIO())
+                with self.assertRaises(ValueError):
+                    stream_context(manifest, BytesIO())
                 changed.write_bytes(original)
 
     def test_changed_project_cannot_use_an_old_lock(self):

@@ -69,10 +69,10 @@ packages/image:
 	select_wheels "packages-$(VARIANT)" packages "$(PYTHON_BASE)"
 	select_wheels native native "$(PYTHON_BASE)"
 	source_id=$$(python3 tools/packages_stream_inputs.py "$$stage" "$(REPOSITORY_ROOT)" "$(VARIANT)")
-	wheel_id=$$(python3 -B tools/stream_build.py identity --manifest "$$stage/manifest.json")
+	wheel_id=$$(python3 -B tools/wheelhouse_inputs.py context "$$stage" --pool "$$wheelhouse_directory")
 	id=$$(printf '%s\n' "$(PYTHON_BASE)" "$(VARIANT)" "$(WHEELHOUSE_TOOL_SHA256)" "$$source_id" "$$wheel_id" | sha256sum | cut -d' ' -f1)
 	secs_engine_active=1
-	if python3 -B tools/stream_build.py stream --pool "$$wheelhouse_directory" --sources "$$stage/sources.json" --manifest "$$stage/manifest.json" | \
+	if python3 -I -S -B tools/bootstrap/acquisition/acquisition_tool/context.py --manifest "$$stage/context.json" | \
 	$(DOCKER) build --quiet --network none --pull=false \
 		--build-arg PYTHON_BASE="$(PYTHON_BASE)" \
 		--build-arg PACKAGES_INPUT_ID="$$id" \

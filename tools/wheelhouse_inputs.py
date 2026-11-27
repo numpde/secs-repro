@@ -59,9 +59,28 @@ def map_artifacts(stage, role):
     print(json.dumps(manifest, sort_keys=True))
 
 
+def test_inputs(stage, repository):
+    sources = [(repository / 'tests/input/Dockerfile', 'tests/input/Dockerfile'),
+               (stage / 'provider.lock', 'requirements/provider.lock')]
+    entries = [{'path': str(path), 'destination': destination, 'sha256': digest(path),
+                'executable': False} for path, destination in sources]
+    (stage / 'sources.json').write_text(json.dumps(entries))
+    shutil.copyfile(stage / 'provider.json', stage / 'manifest.json')
+
+
+def build_context(stage, pool):
+    sources = json.loads((stage / 'sources.json').read_text())
+    manifest = json.loads((stage / 'manifest.json').read_text())
+    sources.extend({'path': str(pool / item['filename']),
+                    'destination': item['directory'] + '/' + item['filename'],
+                    'sha256': item['sha256'], 'executable': False} for item in manifest)
+    (stage / 'context.json').write_text(json.dumps(sources, sort_keys=True))
+    return hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('capture', 'publish', 'map'))
+    parser.add_argument('action', choices=('capture', 'publish', 'map', 'context', 'test-inputs'))
     parser.add_argument('stage', type=Path)
     parser.add_argument('--repository', type=Path)
     parser.add_argument('--pool', type=Path)
@@ -73,5 +92,9 @@ if __name__ == '__main__':
         capture(args.repository, args.pool, args.stage, args.profile, locking=args.locking)
     elif args.action == 'publish':
         publish(args.stage, args.repository / 'builds' / args.profile)
+    elif args.action == 'test-inputs':
+        test_inputs(args.stage, args.repository)
+    elif args.action == 'context':
+        print(build_context(args.stage, args.pool))
     else:
         map_artifacts(args.stage, args.role)

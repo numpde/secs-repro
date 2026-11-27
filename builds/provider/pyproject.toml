@@ -20,11 +20,11 @@ dependencies = [
     "typing-extensions==4.16.0",
     "tomli-w==1.2.0",
     "typing-inspection==0.4.5",
-    "provider-core[api]==0.7.3",
+    "provider-core[api]==0.7.9",
 ]
 
 [tool.wheelhouse]
 index = "https://pypi.org/simple"
 
 [tool.wheelhouse.sources]
-provider-core = {wheel = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.3/provider_core-0.7.3-py3-none-any.whl", sha256 = "dcd279f290d94dffed0a55a7c59d9b6ca8f77fa121a415bfd265e183fe29d33d"}
+provider-core = {wheel = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.9/provider_core-0.7.9-py3-none-any.whl", sha256 = "4a3aa87f7d00c4510721acea6f5aa724285d9a26877ab58212eb3533259653a9"}

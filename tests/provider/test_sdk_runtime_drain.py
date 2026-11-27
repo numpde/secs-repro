@@ -677,7 +677,7 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
             operation = None
             async def join(self):
                 raise RuntimeError("fixture driver already failed")
-            async def settle(self):
+            async def settle_for_shutdown(self):
                 if not release.is_set():
                     blocked.set()
                     raise RuntimeError("fixture original owner remains held")
@@ -703,7 +703,7 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
             shutdown_ready = False
             async def join(self):
                 raise failure
-            async def settle(self):
+            async def settle_for_shutdown(self):
                 self.shutdown_ready = True
         controller = Controller()
         with self.assertLogs("secs_inference.provider.runtime", level="ERROR") as captured:

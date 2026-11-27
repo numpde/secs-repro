@@ -17,6 +17,39 @@ test/input/core:
 		--entrypoint python "$$cpu_packages_image" \
 		-m unittest discover -v -s /tests -p "test_*.py"
 
+.PHONY: test/input/image
+DOCKER_MAKE_TARGETS += test/input/image
+
+test/input/image:
+	@source tools/image_operation_lock.sh
+	hold_image_operation_lock "$(REPOSITORY_ROOT)"
+	cpu_packages_image=$$($(DOCKER_MAKE) --no-print-directory packages/cpu/image)
+	cpu_packages_tag=$$($(DOCKER) image inspect --format 'secs-repro/packages-cpu:inputs-{{index .Config.Labels "io.secs-repro.packages.input-id"}}' "$$cpu_packages_image")
+	source tools/wheelhouse_selection.sh
+	select_wheelhouse
+	stage=$$(mktemp -d /tmp/secs-input-tests.XXXXXXXX)
+	source tools/retain_uncertain_stage.sh
+	secs_engine_active=0
+	trap 'retain_uncertain_stage "$$stage"' EXIT
+	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+	source tools/wheelhouse.sh
+	select_wheels provider provider "$(PYTHON_BASE)"
+	python3 -B tools/wheelhouse_inputs.py test-inputs "$$stage" --repository "$(REPOSITORY_ROOT)"
+	python3 -B tools/wheelhouse_inputs.py context "$$stage" --pool "$$wheelhouse_directory" > /dev/null
+	secs_engine_active=1
+	if python3 -I -S -B tools/bootstrap/acquisition/acquisition_tool/context.py --manifest "$$stage/context.json" | \
+	$(DOCKER) build --quiet --network none --pull=false --build-arg PACKAGES_IMAGE="$$cpu_packages_tag" \
+		--iidfile "$$stage/image-id" --file tests/input/Dockerfile - > /dev/null; then
+		secs_engine_active=0
+	else
+		retain_build_receipt "$$stage"
+		printf '%s\n' 'Input test image failed; no tests were started.' >&2
+		exit 1
+	fi
+	image=$$(cat "$$stage/image-id")
+	[[ $$image =~ ^sha256:[0-9a-f]{64}$$ ]] || { printf '%s\n' 'Docker returned an invalid test image ID.' >&2; exit 1; }
+	printf '%s\n' "$$image"
+
 .PHONY: test/integration test/integration/challenges test/support
 .PHONY: test/integration/challenges/bruker
 .PHONY: test/integration/bruker-reference test/provider test/provider/diagnostics
@@ -36,7 +69,7 @@ test/input/scenarios: private INPUT_TEST_START := /tests/input/scenarios
 test/input test/input/normative test/input/adversarial test/input/scenarios:
 	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"
-	cpu_packages_image=$$($(DOCKER_MAKE) --no-print-directory packages/cpu/image)
+	input_test_image=$$($(DOCKER_MAKE) --no-print-directory test/input/image)
 	cache_dir=$$(realpath -e "$(MOLFORMER_CACHE)")
 	input_reference_build_id=$$(python3 tools/frontend_reference_lock.py producer-id input "$(REPOSITORY_ROOT)")
 	$(DOCKER) run --rm --init --pull never --network none --read-only \
@@ -60,7 +93,7 @@ test/input test/input/normative test/input/adversarial test/input/scenarios:
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/generate_nmrium_fixtures.mjs",dst=/tools/generate_nmrium_fixtures.mjs,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/support_evidence.py",dst=/tools/support_evidence.py,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/support_coverage.py",dst=/tools/support_coverage.py,readonly \
-		--entrypoint /bin/sh "$$cpu_packages_image" \
+		--entrypoint /bin/sh "$$input_test_image" \
 		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && $(if $(filter test/input,$@),python -P /tools/support_coverage.py --tests /tests --start /tests/input,python -m unittest discover -v -t /tests -s "$(INPUT_TEST_START)" -p "test_*.py")'
 
 test/reference-decoder-spike:

@@ -4,18 +4,26 @@ import hashlib
 import json
 import runpy
 import stat
+import sys
 
 
 def capture_installer_inputs(stage, repository, dockerfile):
     """Capture the verified SDK installer and Dockerfile before wheel selection."""
     bundle = repository / 'tools/bootstrap/acquisition'
-    verify = runpy.run_path(str(bundle / 'acquisition_tool/source_update.py'))['verify']
+    previous_verifier_bytecode = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(bundle))
+    try:
+        verify = runpy.run_path(str(bundle / 'acquisition_tool/source_update.py'))['verify']
+    finally:
+        sys.path.pop(0)
+        sys.dont_write_bytecode = previous_verifier_bytecode
     entries = verify(bundle)['payload_files']
     captured = stage / 'installer-inputs'
     captured.mkdir()
     sources = [(repository / dockerfile, dockerfile, None)]
     for name, entry in entries.items():
-        if name.startswith('acquisition_tool/installer/'):
+        if name.startswith('acquisition_tool/installer/') or name == 'type_requirements.py':
             sources.append((bundle / name, f'tools/bootstrap/acquisition/{name}', entry))
     result = []
     for source, destination, entry in sources:

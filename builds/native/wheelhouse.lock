@@ -2,12 +2,12 @@
   "metadata": {
     "3f7b347782ab7e4cf4c798496ae3a82787d9f21ec12676a9c564355eeef8daa8": "c3eb8984172bedc8e056655e1419351f4497374a91b7b709dbc4a1340f50e1e9",
     "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8": "b05084ca1d50879865178d9fff9fabeab61bdfb1f361bfbde95421ffc8f9be46",
+    "4a3aa87f7d00c4510721acea6f5aa724285d9a26877ab58212eb3533259653a9": "a5c43bc28b8a8c6fd4d3c1944e718f150233084097d056c80751af1f94c61903",
     "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39": "7306933907768b0098784e56dfd678242f52383ff3e35c10a4c150539393d6ec",
     "c81d98e27d9d9261909dcccab1ba5d6ea1c98b0bb9470e368604614fd1d36ddd": "bb1956097beb504f190f8ea20c859b5dfea567679a247ce252d7813dd73f361d",
-    "dcd279f290d94dffed0a55a7c59d9b6ca8f77fa121a415bfd265e183fe29d33d": "d58690e95b616c6b3a6e2fa0ae4fb128ebcf99765dc190fd7baf49f2b97a154f",
     "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0": "614985b278f601b8ef863f82783b991cc3ada4b89f592eb71c7c48c5f2ef2298"
   },
-  "project-sha256": "6c308dced60420079dfc62675d2582ce88a35dbe1bff2c5cda7de2705d026e2b",
+  "project-sha256": "712f646b674f61fc613fc65f684853cce5b2392fac043519823f2e5a28c7bd5f",
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
@@ -27,16 +27,16 @@
         ]
       },
       {
-        "index": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.3/provider_core-0.7.3-py3-none-any.whl",
+        "index": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.9/provider_core-0.7.9-py3-none-any.whl",
         "name": "provider-core",
-        "version": "0.7.3",
+        "version": "0.7.9",
         "wheels": [
           {
             "hashes": {
-              "sha256": "dcd279f290d94dffed0a55a7c59d9b6ca8f77fa121a415bfd265e183fe29d33d"
+              "sha256": "4a3aa87f7d00c4510721acea6f5aa724285d9a26877ab58212eb3533259653a9"
             },
-            "name": "provider_core-0.7.3-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.3/provider_core-0.7.3-py3-none-any.whl"
+            "name": "provider_core-0.7.9-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.9/provider_core-0.7.9-py3-none-any.whl"
           }
         ]
       },

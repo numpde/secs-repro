@@ -158,10 +158,10 @@ provider/image:
 	select_wheels provider provider "$(PROVIDER_PYTHON_BASE)"
 	cp "$$stage/provider.json" "$$stage/manifest.json"
 	source_id=$$(python3 tools/provider_stream_inputs.py "$$stage" "$(REPOSITORY_ROOT)")
-	wheel_id=$$(python3 -B tools/stream_build.py identity --manifest "$$stage/manifest.json")
+	wheel_id=$$(python3 -B tools/wheelhouse_inputs.py context "$$stage" --pool "$$wheelhouse_directory")
 	id=$$(printf '%s\n' "$(PROVIDER_PYTHON_BASE)" "$(WHEELHOUSE_TOOL_SHA256)" "$$source_id" "$$wheel_id" | sha256sum | cut -d' ' -f1)
 	secs_engine_active=1
-	if python3 -B tools/stream_build.py stream --pool "$$wheelhouse_directory" --sources "$$stage/sources.json" --manifest "$$stage/manifest.json" | \
+	if python3 -I -S -B tools/bootstrap/acquisition/acquisition_tool/context.py --manifest "$$stage/context.json" | \
 	$(DOCKER) build --quiet --network none --pull=false \
 		--build-arg PYTHON_BASE="$(PROVIDER_PYTHON_BASE)" \
 		--build-arg PROVIDER_INPUT_ID="$$id" \
@@ -182,12 +182,12 @@ provider/image:
 # Source maintenance uses the trusted checked-in updater, without Docker or a wheelhouse.
 .PHONY: provider-tools/verify-checked-in-source-hashes provider-tools/update-checked-in-source-from-pinned-release provider-tools/import-checked-in-source
 provider-tools/verify-checked-in-source-hashes:
-	@python3 -I -S -B tools/bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir tools/bootstrap/acquisition
+	@bash tools/bootstrap/acquisition/acquisition_tool/maintain_source.sh verify --source-dir tools/bootstrap/acquisition
 
 provider-tools/update-checked-in-source-from-pinned-release:
-	@python3 -I -S -B tools/bootstrap/acquisition/acquisition_tool/source_update.py update --source-dir tools/bootstrap/acquisition --pin-file requirements/provider-tools-source.json
+	@bash tools/bootstrap/acquisition/acquisition_tool/maintain_source.sh update --source-dir tools/bootstrap/acquisition --pin-file requirements/provider-tools-source.json
 
 provider-tools/import-checked-in-source: private export SOURCE_ARCHIVE_INPUT := $(if $(filter command line,$(origin INPUT_RELEASE_ARCHIVE)),$(value INPUT_RELEASE_ARCHIVE))
 provider-tools/import-checked-in-source:
 	@test -n "$${SOURCE_ARCHIVE_INPUT}" || { printf '%s\n' 'Set INPUT_RELEASE_ARCHIVE=<archive path> on the Make command line.' >&2; exit 2; }
-	@python3 -I -S -B tools/bootstrap/acquisition/acquisition_tool/source_update.py import --source-dir tools/bootstrap/acquisition --pin-file requirements/provider-tools-source.json --archive "$${SOURCE_ARCHIVE_INPUT}"
+	@bash tools/bootstrap/acquisition/acquisition_tool/maintain_source.sh import --source-dir tools/bootstrap/acquisition --pin-file requirements/provider-tools-source.json --archive "$${SOURCE_ARCHIVE_INPUT}"

@@ -1,13 +1,16 @@
 """Project identities through one retired probe on the selected local engine."""
 
 import argparse
+import reprlib
 import signal
 import sys
+import pathlib
 from dataclasses import replace
-from pathlib import Path
 
 from linux_idmap import Identifier
-from linux_idmap.probe import ProbeFailure, ProbeRequest, ProbeResources, ResourceState, StepError, probe_identity
+from linux_idmap.probe import ProbeFailure, ProbeRequest, ProbeResources, StepError, probe_identity
+
+from acquisition_tool.validation.upstream.linux_idmap import probe_failure_retirement_confirmed
 
 
 class Cancellation:
@@ -23,51 +26,100 @@ class Cancellation:
 
 
 def _inputs(args):
-    policy = (args.interpreter, args.user_uid, args.user_gid,
-              args.memory_bytes, args.pids_limit, args.nano_cpus)
+    policy = {
+        "interpreter": args.interpreter,
+        "user_uid": args.user_uid,
+        "user_gid": args.user_gid,
+        "memory_bytes": args.memory_bytes,
+        "pids_limit": args.pids_limit,
+        "nano_cpus": args.nano_cpus,
+    }
+
     if args.maps is None:
-        if (args.host_uid is None or args.host_gid is None or args.userns is not None
-                or any(value is not None for value in policy)):
-            raise ValueError("Supply both host-owner IDs, or use --map with explicit probe policy.")
-        request = ProbeRequest(args.endpoint, args.image, "/usr/local/bin/python3", 0, 0)
-        return request, (("uid", "inverse", Identifier(args.host_uid)),
-                         ("gid", "inverse", Identifier(args.host_gid)))
-    if args.host_uid is not None or args.host_gid is not None:
-        raise ValueError("Do not combine host-owner IDs with --map projections.")
-    if any(value is None for value in policy):
-        raise ValueError("Mapping projections require an explicit interpreter, probe UID/GID and all three resource ceilings.")
-    if not (len(args.maps) <= 512):
-        raise ValueError("Request at most 512 identity projections.")
+        supplied_policy_fields = [policy_name for (policy_name, policy_setting) in policy.items() if policy_setting is not None]
+
+        if (
+            (args.host_uid is None) or
+            (args.host_gid is None) or
+            (args.userns is not None) or
+            supplied_policy_fields
+        ):
+            raise ValueError(
+                f"{args.host_uid=} and {args.host_gid=} should be set; "
+                f"{args.userns=} should be None; {supplied_policy_fields=} should be empty"
+            )
+
+        probe_request = ProbeRequest(args.endpoint, args.image, "/usr/local/bin/python3", 0, 0)
+
+        return (
+            probe_request,
+            (
+                ("uid", "inverse", Identifier(args.host_uid)),
+                ("gid", "inverse", Identifier(args.host_gid))
+            )
+        )
+
+    if (args.host_uid is not None) or (args.host_gid is not None):
+        raise ValueError(f"{args.host_uid=} and {args.host_gid=} should both be None with --map")
+
+    missing_policy_fields = [policy_name for (policy_name, policy_setting) in policy.items() if policy_setting is None]
+
+    if missing_policy_fields:
+        raise ValueError(f"{missing_policy_fields=} should be empty with --map")
+
+    max_projections = 512
+
+    if not (len(args.maps) <= max_projections):
+        raise ValueError(f"{len(args.maps)=} should be at most {max_projections=}")
+
     projections = []
+    expected_axes = ("uid", "gid")
+    expected_directions = ("forward", "inverse")
+
     for (axis, direction, identifier) in args.maps:
-        if axis not in ("uid", "gid") or direction not in ("forward", "inverse"):
-            raise ValueError("Each --map selects uid or gid, forward or inverse, and one Linux ID.")
+        if not (axis in expected_axes):
+            raise ValueError(f"{reprlib.repr(axis)=} should be one of {expected_axes=}")
+
+        if not (direction in expected_directions):
+            raise ValueError(f"{reprlib.repr(direction)=} should be one of {expected_directions=}")
+
         projections.append((axis, direction, Identifier.of(identifier)))
-    request = ProbeRequest(
-        args.endpoint, args.image, args.interpreter, args.user_uid, args.user_gid,
+
+    probe_request = ProbeRequest(
+        args.endpoint,
+        args.image,
+        args.interpreter,
+        args.user_uid,
+        args.user_gid,
         resources=ProbeResources(args.memory_bytes, args.pids_limit, args.nano_cpus),
     )
+
     if args.userns is not None:
-        request = replace(request, userns_mode=args.userns)
-    return request, projections
+        probe_request = replace(probe_request, userns_mode=args.userns)
+
+    return (probe_request, projections)
 
 
 def _project(observation, projections):
-    values = []
+    translated_ids = []
+
     for (axis, direction, identifier) in projections:
         if axis == "uid":
             mapping = observation.uid_map
         else:
             mapping = observation.gid_map
+
         if direction == "forward":
-            values.append(mapping.translate(identifier))
+            translated_ids.append(mapping.translate(identifier))
         else:
-            values.append(mapping.translate_inverse(identifier))
-    return values
+            translated_ids.append(mapping.translate_inverse(identifier))
+
+    return translated_ids
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+
     parser.add_argument("--endpoint", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--host-uid", type=int)
@@ -80,50 +132,57 @@ def main(argv=None):
     parser.add_argument("--memory-bytes", type=int)
     parser.add_argument("--pids-limit", type=int)
     parser.add_argument("--nano-cpus", type=int)
-    parser.add_argument("--retired-receipt", required=True, type=Path)
+    parser.add_argument("--retired-receipt", required=True, type=pathlib.Path)
     args = parser.parse_args(argv)
     cancellation = Cancellation()
     previous = {number: signal.signal(number, cancellation.request) for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
     retired = False
     status = 0
+
     try:
         retired = True
-        request, projections = _inputs(args)
+        (probe_request, projections) = _inputs(args)
         retired = False
-        observation = probe_identity(request, cancel=cancellation)
+        observation = probe_identity(probe_request, cancel=cancellation)
         retired = True
-        values = _project(observation, projections)
+        translated_ids = _project(observation, projections)
     except ProbeFailure as failure:
-        problems = (failure.problem, *failure.retirement.problems)
-        # Container retirement does not erase an unresolved native Docker client.
-        retired = failure.retirement.state in (ResourceState.NOT_CREATED, ResourceState.RETIRED) and all(
-            problem.category != "client_cleanup" for problem in problems
-        )
-        sys.stderr.write(f"Cannot map engine identity: {failure.problem.message}\n")
+        retired = probe_failure_retirement_confirmed(failure)
+
+        print(f"Cannot map engine identity: {failure.problem.message=}", file=sys.stderr)
+
         for problem in failure.retirement.problems:
-            sys.stderr.write(f"Probe cleanup: {problem.message}\n")
+            print(f"Probe cleanup: {problem.message=}", file=sys.stderr)
+
         if failure.handle is not None:
             container_id = failure.handle.container_id
+
             if not container_id:
                 container_id = "not confirmed"
-            sys.stderr.write(
-                f"Probe operation {failure.handle.operation_token}; "
-                f"container {container_id}; "
-                f"retirement {failure.retirement.state}.\n"
+
+            print(
+                f"{failure.handle.operation_token=}; "
+                f"{container_id=}; "
+                f"{failure.retirement.state=}",
+                file=sys.stderr,
             )
+
         status = 2
     except (ValueError, StepError) as failure:
-        sys.stderr.write(f"Cannot map engine identity: {failure}\n")
+        print(f"Cannot map engine identity: {failure=!s}", file=sys.stderr)
         status = 2
     finally:
-        for number, handler in previous.items():
+        for (number, handler) in previous.items():
             signal.signal(number, handler)
+
         if retired:
             with args.retired_receipt.open("x", encoding="ascii") as receipt:
                 receipt.write("retired\n")
+
     # Receipt and restored caller handlers precede any usable projection output.
-    if status == 0 and not cancellation.is_set():
-        sys.stdout.write(" ".join(map(str, values)) + "\n")
+    if (status == 0) and (not cancellation.is_set()):
+        sys.stdout.write(" ".join(map(str, translated_ids)) + "\n")
+
     return 128 + cancellation.signal if cancellation.is_set() else status
 
 

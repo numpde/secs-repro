@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import runpy
 import shutil
+import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
@@ -12,7 +13,11 @@ from tools import installer_inputs
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = ROOT / 'tools/bootstrap/acquisition'
-UPDATER = runpy.run_path(str(BUNDLE / 'acquisition_tool/source_update.py'))
+sys.path.insert(0, str(BUNDLE))
+try:
+    UPDATER = runpy.run_path(str(BUNDLE / 'acquisition_tool/source_update.py'))
+finally:
+    sys.path.pop(0)
 
 
 class AcquisitionBootstrapTests(TestCase):

@@ -9,7 +9,7 @@ _acq_container_id_matches_receipt() {
     # the private receipt can precede stdout assignment and still owns cleanup.
     # Nonempty disagreeing identities never authorize removal.
     # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/selected-image-build.py#L343-L370
-    [[ "$identifier" =~ ^[0-9a-f]{64}$ && -f "$receipt" && ! -L "$receipt" ]] && {
+    docker_full_container_id "$identifier" && [[ -f "$receipt" && ! -L "$receipt" ]] && {
         # Compare bytes: shell substitution discards NULs and trailing newlines.
         cmp -s "$receipt" <(printf '%s' "$identifier") ||
             cmp -s "$receipt" <(printf '%s\n' "$identifier")
@@ -296,19 +296,20 @@ _acq_ready() {
     local _acq_ready_directory=$_acq_scratch/$1
     _acq_capture "$_acq_ready_directory/start" start "$_acq_ready_cid" || return "$?"
     _acq_native "acquisition $_acq_ready_role readiness" 30 stdio bash -eu -c '
-        ready=$1 directory=$2 cid=$3; shift 3; umask 077; ulimit -f 4
+        ready=$1 directory=$2 cid=$3 bundle=$4; shift 4; umask 077; ulimit -f 4
+        source "$bundle/acquisition_tool/adapters/docker_container.sh"
         for _ in {1..100}; do
             if [[ -f "$ready" && ! -L "$ready" && -s "$ready" ]]; then exit 0; fi
-            if "$@" inspect --format "{{.State.Running}}" "$cid" > "$directory/state" 2> "$directory/state.stderr"; then :; else
+            if _acq_inspect_container_running "$cid" "$@" > "$directory/state" 2> "$directory/state.stderr"; then :; else
                 status=$?
                 printf "inspect-failed %s\n" "$status" > "$directory/readiness-reason"
                 exit 2
             fi
-            if cmp -s "$directory/state" <(printf "false\n"); then
+            if cmp -s "$directory/state" <(printf "%s\n" false); then
                 printf "stopped\n" > "$directory/readiness-reason"
                 exit 2
             fi
-            if ! cmp -s "$directory/state" <(printf "true\n"); then
+            if ! cmp -s "$directory/state" <(printf "%s\n" true); then
                 printf "invalid-state\n" > "$directory/readiness-reason"
                 exit 2
             fi
@@ -316,7 +317,7 @@ _acq_ready() {
         done
         printf "checks-exhausted\n" > "$directory/readiness-reason"
         exit 2
-    ' bash "$_acq_ready_file" "$_acq_ready_directory" "$_acq_ready_cid" "${_acq_engine[@]}" || _acq_ready_status=$?
+    ' bash "$_acq_ready_file" "$_acq_ready_directory" "$_acq_ready_cid" "$_acq_bundle" "${_acq_engine[@]}" || _acq_ready_status=$?
     if [[ $_acq_ready_status != 0 ]]; then
         _acq_retain_diagnostics=true
         # Publish only the authored reason, never raw engine output.
@@ -363,6 +364,16 @@ _acq_scope_identity() {
     acquisition_map_owner _acq_scope_uid _acq_scope_gid "$_acq_bootstrap_image"
 }
 
+_acq_capture_resolver() {
+    # Proxy transport owns DNS selection; interface DNS capture does not apply.
+    if [[ $_acq_route == *://* ]]; then
+        : > "$1"
+    else
+        _acq_native 'acquisition resolver capture' 10 stdio python3 -I -S -B "$_acq_bundle/acquisition_tool/dns.py" \
+            --interface "$_acq_route" --output "$1"
+    fi
+}
+
 _acq_start_route() {
     if [[ -v '_acq_cids[relay]' ]]; then
         [[ -n ${_acq_cids[relay]} ]] || return 2
@@ -374,19 +385,18 @@ _acq_start_route() {
     fi
     [[ -n $_acq_route ]] || { _acq_fail 'Select an explicit acquisition route before online work.'; return 2; }
     _acq_scope_identity || { _acq_failed=true; return 2; }
-    _acq_native 'acquisition resolver capture' 10 stdio python3 -I -S -B "$_acq_bundle/acquisition_tool/dns.py" \
-        --interface "$_acq_route" --output "$_acq_scratch/resolv.conf" || { _acq_failed=true; return 2; }
+    _acq_capture_resolver "$_acq_scratch/resolv.conf" || { _acq_failed=true; return 2; }
     mkdir -m 700 -- "$_acq_scratch/gateway-socket" "$_acq_scratch/gateway-ready" "$_acq_scratch/relay-ready" || return 2
     local -a _acq_base_options=(--pull never --read-only --user "$_acq_scope_uid:$_acq_scope_gid"
         --cap-drop ALL --security-opt no-new-privileges:true --cpus 1 --memory 128m --memory-swap 128m --pids-limit 64
         --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --env PROVIDER_CORE_IN_CONTAINER=1
         --env PYTHONDONTWRITEBYTECODE=1 --env PYTHONPATH=/bootstrap
-        --mount "type=bind,src=$_acq_bundle/provider_core,dst=/bootstrap/provider_core,readonly" --entrypoint python3)
+        --mount "type=bind,src=$_acq_bundle,dst=/bootstrap,readonly" --entrypoint python3)
     local -a _acq_gateway_options=("${_acq_base_options[@]}" --network host
         --mount "type=bind,src=$_acq_scratch/gateway-socket,dst=/gateway"
         --mount "type=bind,src=$_acq_scratch/gateway-ready,dst=/ready")
     _acq_gateway_options+=(--mount "type=bind,src=$_acq_scratch/resolv.conf,dst=/gateway-resolv.conf,readonly")
-    local -a _acq_gateway_args=(-P -B -m provider_core.bound_http_proxy --interface "$_acq_route"
+    local -a _acq_gateway_args=(-P -B -m acquisition_tool.gateway --route "$_acq_route"
         --resolver-file /gateway-resolv.conf
         --unix-socket /gateway/proxy.sock --ready-file /ready/socket)
     _acq_create gateway "$_acq_bootstrap_image" _acq_gateway_options _acq_gateway_args || return "$?"
@@ -403,8 +413,8 @@ _acq_start_route() {
     [[ $_acq_candidate_port =~ ^[1-9][0-9]{0,4}$ && $_acq_candidate_port -le 65535 ]] \
         && cmp -s "$_acq_scratch/relay-ready/port" <(printf '%s\n' "$_acq_candidate_port") \
         || { _acq_fail 'Relay readiness is not one port.'; return 2; }
-    _acq_capture "$_acq_scratch/relay/mode" inspect --format '{{.HostConfig.NetworkMode}} {{.State.Running}}' "${_acq_cids[relay]}" || return "$?"
-    cmp -s "$_acq_scratch/relay/mode" <(printf 'none true\n') || {
+    _acq_inspect_container_network_running "$_acq_scratch/relay/mode" "${_acq_cids[relay]}" || return "$?"
+    cmp -s "$_acq_scratch/relay/mode" <(printf '%s %s\n' none true) || {
         _acq_retain_diagnostics=true
         _acq_fail 'Cannot start acquisition: relay network and running state could not be verified.'
         return 2
@@ -448,15 +458,15 @@ acquisition_worker() {
     _acq_sequence=$((_acq_sequence + 1))
     local _acq_worker_role=worker-$_acq_sequence
     _acq_create "$_acq_worker_role" "$_acq_image" _acq_worker_options "$_acq_app_name" || { _acq_failed=true; return 2; }
-    _acq_capture "$_acq_scratch/$_acq_worker_role/mode" inspect --format '{{.HostConfig.NetworkMode}}' "${_acq_cids[$_acq_worker_role]}" || { _acq_failed=true; return 2; }
+    _acq_inspect_container_network "$_acq_scratch/$_acq_worker_role/mode" "${_acq_cids[$_acq_worker_role]}" || { _acq_failed=true; return 2; }
     local _acq_expected_mode=none
     [[ $_acq_mode != online ]] || _acq_expected_mode=container:${_acq_cids[relay]}
     cmp -s "$_acq_scratch/$_acq_worker_role/mode" <(printf '%s\n' "$_acq_expected_mode") || { _acq_failed=true; return 2; }
     _acq_native 'acquisition worker attachment' "$_acq_budget" stdio "${_acq_engine[@]}" start --attach "${_acq_cids[$_acq_worker_role]}" || _acq_attach_status=$?
     "$_acq_native_retired" || { _acq_failed=true; return 2; }
-    _acq_capture "$_acq_scratch/$_acq_worker_role/state" inspect --format '{{.State.Running}} {{.State.ExitCode}}' "${_acq_cids[$_acq_worker_role]}" || { _acq_failed=true; return 2; }
+    _acq_inspect_container_state "$_acq_scratch/$_acq_worker_role/state" "${_acq_cids[$_acq_worker_role]}" || { _acq_failed=true; return 2; }
     read -r _acq_running _acq_exit _acq_extra < "$_acq_scratch/$_acq_worker_role/state" || return 2
-    if [[ $_acq_running != false || ! $_acq_exit =~ ^[0-9]+$ || -n $_acq_extra || $_acq_exit != "$_acq_attach_status" ]]; then
+    if ! _acq_docker_state_matches "$_acq_running" "$_acq_exit" "$_acq_extra" false "$_acq_attach_status"; then
         _acq_failed=true; return 2
     fi
     cmp -s "$_acq_scratch/$_acq_worker_role/state" <(printf '%s %s\n' "$_acq_running" "$_acq_exit") \
@@ -682,6 +692,9 @@ acquisition_scope() {
     declare -ga _acq_compose=()
     _acq_bundle=$(_acq_bundle_path) || return 2
     source "$_acq_bundle/acquisition_tool/compose.sh"
+    source "$_acq_bundle/acquisition_tool/adapters/docker_container.sh" || return 2
+    source "$_acq_bundle/acquisition_tool/validation/upstream/container_ids.sh" || return 2
+    source "$_acq_bundle/acquisition_tool/validation/upstream/docker_container.sh" || return 2
     _acq_compose_topology=$_acq_bundle/compose/acquisition.yml
     [[ -f $_acq_compose_topology ]] || _acq_compose_topology=$_acq_bundle/../compose/acquisition.yml
     source "$_acq_bundle/tools/inference_native.sh"

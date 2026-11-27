@@ -26,7 +26,14 @@ def _mode(permissions: str) -> int:
 def _identity_owner(bundle: Path):
     """Load the verified shared owner without accepting another installed package."""
     global _IDENTITY_MANIFEST
-    verifier = runpy.run_path(str(bundle / "acquisition_tool/source_update.py"))["verify"]
+    previous_verifier_bytecode = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(bundle))
+    try:
+        verifier = runpy.run_path(str(bundle / "acquisition_tool/source_update.py"))["verify"]
+    finally:
+        sys.path.pop(0)
+        sys.dont_write_bytecode = previous_verifier_bytecode
     manifest = verifier(bundle)
     if _IDENTITY_MANIFEST is not None and manifest != _IDENTITY_MANIFEST:
         raise RuntimeError("Cannot map deployment identity: verified acquisition source changed during this process.")

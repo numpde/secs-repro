@@ -10,7 +10,6 @@ from time import monotonic
 from provider_core.api import ApiFailure
 from provider_core.attempt_record import StartPending
 from provider_core.adapters.nmr.v1.attempt_request import start_body
-from provider_core.execution import AttemptExecutor, ExecutionRefused
 from provider_core.diagnostics import failure_evidence
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
@@ -44,19 +43,11 @@ async def _drain_controller(controller, *, poll_seconds):
             break
     while not controller.shutdown_ready:
         try:
-            await controller.settle()
+            await controller.settle_for_shutdown()
         except (Exception, BaseExceptionGroup, asyncio.CancelledError) as cause:
             if (isinstance(cause, BaseExceptionGroup) and not isinstance(cause, Exception)
                     and all(cause is not retained for retained in fatal_failures)):
                 fatal_failures.append(cause)
-            operation = controller.operation
-            if isinstance(operation, AttemptExecutor) and operation.work_settled and not operation.shutdown_ready:
-                try:
-                    await operation.retain_suppressed_disposition()
-                except ExecutionRefused:
-                    # A selected report cannot acquire a suppression disposition.
-                    # Its unchanged handoff stays owned until delivery accepts it.
-                    pass
             if not controller.shutdown_ready:
                 _LOG.error("Provider drain is blocked by retained Attempt work or reporting; lifetime ownership remains held")
                 try:

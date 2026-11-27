@@ -1,6 +1,7 @@
 ARG PYTHON_BASE
 FROM ${PYTHON_BASE} AS installer
 ENV NMR_PROVIDER_TOOLS_IN_CONTAINER=1
+COPY tools/bootstrap/acquisition/type_requirements.py /opt/provider-tools/installer/type_requirements.py
 COPY tools/bootstrap/acquisition/acquisition_tool/installer/tools/ /opt/provider-tools/installer/tools/
 COPY tools/bootstrap/acquisition/acquisition_tool/installer/requirements/installer-release.json /opt/provider-tools/installer/release.json
 COPY tools/bootstrap/acquisition/acquisition_tool/installer/wheels/ /opt/provider-tools/installer/wheels/

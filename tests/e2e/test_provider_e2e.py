@@ -88,7 +88,7 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                               "provider_ref": "provider:test", "credential_file": "/credential", "ca_file": "/ca",
                               "exchange_seconds": 10, "retirement_seconds": 2}
                 _, _, publication = api_settings_with_material(api_fields,
-                    lambda _path, **options: credential if options["label"] == "API signing credential" else ca_bytes)
+                    lambda path, **_options: {"/credential": credential, "/ca": ca_bytes}[path])
                 apis = []
                 def new_api():
                     api = ProviderAPI(identity, transport(), expected_topology="dev-local")
@@ -150,7 +150,8 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                     return controller
                 with patch.object(inbox, "_respond", side_effect=lose_first_ack):
                     await run_services(hello_api=new_api(), discovery_api=new_api(), provider_ref="provider:test",
-                                       config=config, scope=scope, claims=claims, stop=stop, assemble=assemble, worker=worker)
+                                       config=config, scope=scope, claims=claims, stop=stop, assemble=assemble, worker=worker,
+                                       prose_services=())
                 self.assertEqual(len(controllers), 1)
                 self.assertTrue(controllers[0].shutdown_ready)
                 self.assertFalse(claims.live_owners())
@@ -271,10 +272,12 @@ class WireScenario:
                 name, arguments = "inspect_source", {"source": {"upload_ref": UPLOAD, "member": None}}
             else:
                 if self.turns == 3:
-                    assert "13C" in prompt["messages"][-1]["content"]
-                    assert "requires 1H" in prompt["messages"][-1]["content"]
+                    feedback = next(message["content"] for message in reversed(prompt["messages"])
+                                    if message["role"] == "tool")
+                    assert "13C" in feedback, feedback
+                    assert "requires 1H" in feedback, feedback
                 member = "experiment1/carbon.jdx" if self.turns == 2 else "experiment2/proton.jdx"
-                inspection = next(json.loads(message["content"])["representations"]
+                inspection = next(json.loads(message["content"])["value"]["representations"]
                                   for message in prompt["messages"] if message["role"] == "tool"
                                   and "representations" in message["content"])
                 identity = next(item["id"] for item in inspection
