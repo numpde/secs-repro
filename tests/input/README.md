@@ -131,6 +131,10 @@ Reference vectors retain their parents' recorded rights declarations. Their
 per-file provenance, hashes, derivations and reference settings are recorded in
 `tests/fixtures/input/provenance.json`. Runtime archive wrappers and mutations
 retain their parent fixture's licence; the test describes the transformation.
+`tools/generate_input_fixtures.mjs` and `generate_nmrium_fixtures.mjs` create
+scientific specimens without model normalization.
+`tools/generate_secs_input_references.mjs` owns the SECS-normalized reference
+vectors and refresh orchestration.
 `make fixtures/input/write` builds the pinned reference image, generates into
 private staging without runtime network, and publishes only after generation
 succeeds. It requires the pinned commit in `FRONTEND_REFERENCE_REPOSITORY`

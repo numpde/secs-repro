@@ -50,7 +50,7 @@ class FixtureProvenanceTests(unittest.TestCase):
 
     def test_generator_is_the_one_that_produced_the_corpus(self):
         sources = self.document['generator_sources']
-        self.assertEqual(set(sources), {'tools/generate_input_fixtures.mjs', 'tools/generate_nmrium_fixtures.mjs'})
+        self.assertEqual(set(sources), {'tools/generate_input_fixtures.mjs', 'tools/generate_nmrium_fixtures.mjs', 'tools/generate_secs_input_references.mjs'})
         for path, digest in sources.items():
             self.assertEqual(sha256((Path('/') / path).read_bytes()).hexdigest(), digest,
                              'Explicitly regenerate after changing a fixture producer')

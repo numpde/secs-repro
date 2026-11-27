@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import { NMRiumCore } from '/opt/frontend/node_modules/@zakodium/nmrium-core/dist/nmrium-core.js';
 import * as plugins from '/opt/frontend/node_modules/@zakodium/nmrium-core-plugins/dist/nmrium-core-plugins.js';
 import { ZipReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '/opt/frontend/node_modules/@zip.js/zip.js/index.js';
-import { normalizeSpectrum } from '/opt/frontend/src/spectrum/normalize.ts';
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const json = (value) => JSON.stringify(value, (_, item) => ArrayBuffer.isView(item) ? Array.from(item) : item, 2) + '\n';
@@ -57,22 +56,10 @@ function shiftedSpectrum(result, originalValues, label) {
   return spectra[0];
 }
 
-async function saveReference(save, referenceLock, referenceBuild, name, bytes, spectrum, entrypoint) {
-  const normalized = normalizeSpectrum({ x: spectrum.data.x, y: spectrum.data.re });
-  const reference = { reference_lock: referenceLock, reference_build: referenceBuild,
-    input_sha256: hash(bytes), nucleus: spectrum.info.nucleus, dimension: spectrum.info.dimension,
-    points: spectrum.data.re.length, first_ppm: spectrum.data.x[0], last_ppm: spectrum.data.x.at(-1),
-    entrypoint, auto_processing: false, normalization: 'normalizeSpectrum', float32_cast: false,
-    stored_processings: spectrum.processings,
-    intensities: Array.from(normalized.spectrum.y) };
-  await save(`${name}.reference.json`, json(reference), `Pinned ${entrypoint} then normalization of stored processing`,
-    { ...origin, basis: `Reference decoding and normalization of ${name}` }, name);
-}
-
-/** Emit states and reference artifacts through save. Run serially: this replaces
+/** Emit scientific states and archives through save. Run serially: this replaces
  * process-global fetch while constructing the authored resource, then restores
  * it in finally, including when decoding or publication to staging fails. */
-export async function generateNmriumFixtures({ protonBytes, referenceLock, referenceBuild, save }) {
+export async function generateNmriumFixtures({ protonBytes, save }) {
   const core = new NMRiumCore();
   core.registerPlugins(plugins.recommended(core, [plugins.spectrum1DProcessings(),
     plugins.filtersToProcessingsMigrator(), plugins.autoProcessingsPipeline()]));
@@ -109,18 +96,14 @@ export async function generateNmriumFixtures({ protonBytes, referenceLock, refer
       'Native NMRium archive with a stored +1 ppm shift and its actual embedded resource; canonical UUIDs and 1980 ZIP timestamps',
       origin, 'proton.jdx', members);
     globalThis.fetch = async () => { throw Error('NMRium fixture admission attempted a network fetch'); };
-    const restored = shiftedSpectrum(await core.readNMRiumObject(JSON.parse(stored),
+    shiftedSpectrum(await core.readNMRiumObject(JSON.parse(stored),
       { onLoadProcessing: { autoProcessing: false } }), originalValues, 'stored-shift.nmrium');
-    await saveReference(save, referenceLock, referenceBuild,
-      'stored-shift.nmrium', stored, restored, 'readNMRiumObject');
     const embedded = shiftedSpectrum(await core.readNMRiumArchive(archive.bytes,
       { onLoadProcessing: { autoProcessing: false } }), originalValues, 'resource-embedded.nmrium.zip');
     if (embedded.selector?.root !== 'authored-proton'
         || JSON.stringify(embedded.selector?.files) !== JSON.stringify(['proton.jdx'])) {
       throw Error(`Cannot admit the NMRium archive: embedded resource identity changed; observed ${JSON.stringify(embedded.selector)}`);
     }
-    await saveReference(save, referenceLock, referenceBuild,
-      'resource-embedded.nmrium.zip', archive.bytes, embedded, 'readNMRiumArchive');
   } finally {
     globalThis.fetch = previousFetch;
   }

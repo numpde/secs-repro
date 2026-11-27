@@ -93,6 +93,7 @@ test/input test/input/normative test/input/adversarial test/input/scenarios:
 		--mount type=bind,src="$(FRONTEND_REFERENCE_LOCK)",dst=/contracts/upstream/frontend_reference.json,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/generate_input_fixtures.mjs",dst=/tools/generate_input_fixtures.mjs,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/generate_nmrium_fixtures.mjs",dst=/tools/generate_nmrium_fixtures.mjs,readonly \
+		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/generate_secs_input_references.mjs",dst=/tools/generate_secs_input_references.mjs,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/support_evidence.py",dst=/tools/support_evidence.py,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/support_coverage.py",dst=/tools/support_coverage.py,readonly \
 		--entrypoint /bin/sh "$$input_test_image" \

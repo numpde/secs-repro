@@ -22,6 +22,7 @@ PRODUCER_INPUTS = {
     "input": COMMON_PRODUCER_INPUTS + (
         Path("tools/generate_input_fixtures.mjs"),
         Path("tools/generate_nmrium_fixtures.mjs"),
+        Path("tools/generate_secs_input_references.mjs"),
     ),
 }
 IMAGE_INPUTS = COMMON_PRODUCER_INPUTS + tuple(

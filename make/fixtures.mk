@@ -11,7 +11,7 @@ override FRONTEND_REFERENCE_IMAGE_TAG := secs-repro/frontend-reference
 .PHONY: fixtures/frontend-reference/base-image/pull
 .PHONY: fixtures/frontend-reference/image fixtures/frontend-reference/write
 .PHONY: fixtures/input/write
-DOCKER_MAKE_TARGETS += fixtures/frontend-reference/base-image/pull \
+DOCKER_MAKE_TARGETS += fixtures/input/write fixtures/frontend-reference/base-image/pull \
 	fixtures/frontend-reference/image fixtures/frontend-reference/write
 
 fixtures/input/write:
@@ -26,14 +26,15 @@ fixtures/input/write:
 	trap 'retain_uncertain_stage "$$stage"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 	image=$$($(DOCKER_MAKE) --no-print-directory fixtures/frontend-reference/image)
+	runtime_user=$$(python3 -B -m deployment.rootless_access "$(PROVIDER_PYTHON_BASE)")
 	secs_engine_active=1
 	$(DOCKER) run --rm --init --pull never --network none --read-only \
-		--user "$(HOST_UID):$(HOST_GID)" \
+		--user "$$runtime_user" \
 		--cap-drop ALL --security-opt no-new-privileges:true \
 		--pids-limit 64 --cpus 2 --memory 2g --memory-swap 2g \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
 		--mount "type=bind,src=$$stage,dst=/output" \
-		--entrypoint node "$$image" /opt/reference/generate_input_fixtures.mjs
+		--entrypoint node "$$image" /opt/reference/generate_secs_input_references.mjs
 	secs_engine_active=0
 	# A failed reference read must not publish a partly generated corpus.
 	for artifact in "$$stage"/*; do mv -f -- "$$artifact" "$$output_directory/"; done
@@ -56,6 +57,7 @@ fixtures/frontend-reference/image:
 	install -D -m 0644 tools/generate_frontend_reference.ts "$$build_context/tools/generate_frontend_reference.ts"
 	install -D -m 0644 tools/generate_input_fixtures.mjs "$$build_context/tools/generate_input_fixtures.mjs"
 	install -D -m 0644 tools/generate_nmrium_fixtures.mjs "$$build_context/tools/generate_nmrium_fixtures.mjs"
+	install -D -m 0644 tools/generate_secs_input_references.mjs "$$build_context/tools/generate_secs_input_references.mjs"
 	reference_output=$$(python3 tools/frontend_reference_lock.py values "$$build_context/contracts/upstream/frontend_reference.json")
 	mapfile -t reference_values <<< "$$reference_output"
 	node_image=$${reference_values[0]}
@@ -92,8 +94,9 @@ fixtures/frontend-reference/write:
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 	stage=$$(realpath -e -- "$$stage")
 	image=$$($(DOCKER_MAKE) --no-print-directory fixtures/frontend-reference/image)
+	runtime_user=$$(python3 -B -m deployment.rootless_access "$(PROVIDER_PYTHON_BASE)")
 	reference_container=(--rm --init --pull never --network none --read-only \
-		--user "$(HOST_UID):$(HOST_GID)" \
+		--user "$$runtime_user" \
 		--cap-drop ALL --security-opt no-new-privileges:true \
 		--pids-limit 64 --cpus 2 --memory 2g --memory-swap 2g \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \

@@ -1,9 +1,10 @@
 {
   "reference_lock": "sha256:085b45042918fa94cd8ecba26688f5113e3f2f16a8338d5b2cf5be2867286b28",
-  "reference_build": "sha256:883f3bb634d7e52cd0bfa8d853d08d103339eda022d0a26f9c06428e6c654999",
+  "reference_build": "sha256:18c0e19c6fb53d4338bf0ddde7055a8b096fa81e2d62480db072bf4644f1dac8",
   "generator_sources": {
-    "tools/generate_input_fixtures.mjs": "ef20777c309330b88d2dc805b4353078588ea523a2b95e88555a0f5d8824b71f",
-    "tools/generate_nmrium_fixtures.mjs": "ac1205c6a338a60cd9ed58d86244a010ac85173769a4631a460648e48eb0b888"
+    "tools/generate_input_fixtures.mjs": "82ce78cfd82529a68103d685f4024bcc24dce68d800c96d799b561234b2c210e",
+    "tools/generate_nmrium_fixtures.mjs": "34efe5cc940cbfe3049a0d3eb81e5c9c7996fa03c6e1a2819f0978048c1d67be",
+    "tools/generate_secs_input_references.mjs": "a5b511fc830c4ba9000466fb073fa4db5b9a9d2fa421d786fec0655051e8fe4a"
   },
   "exporter": "convert-to-jcamp@7.0.1 (MIT)",
   "files": [
@@ -387,32 +388,6 @@
       }
     },
     {
-      "path": "stored-shift.nmrium.reference.json",
-      "sha256": "feeef083caf86e9b41e98710dfbc00b6b6be20e2ae50fd4e6672289af32d5443",
-      "description": "Pinned readNMRiumObject then normalization of stored processing",
-      "parent": "stored-shift.nmrium",
-      "origin": {
-        "generator": "tools/generate_nmrium_fixtures.mjs",
-        "author": "secs-repro contributors",
-        "licence": "AGPL-3.0-only",
-        "licence_text": "LICENSE",
-        "basis": "Reference decoding and normalization of stored-shift.nmrium"
-      }
-    },
-    {
-      "path": "resource-embedded.nmrium.zip.reference.json",
-      "sha256": "c73e9d83e5ba04e6f474c065b0cc8175342bb972872b117595955765e34765bd",
-      "description": "Pinned readNMRiumArchive then normalization of stored processing",
-      "parent": "resource-embedded.nmrium.zip",
-      "origin": {
-        "generator": "tools/generate_nmrium_fixtures.mjs",
-        "author": "secs-repro contributors",
-        "licence": "AGPL-3.0-only",
-        "licence_text": "LICENSE",
-        "basis": "Reference decoding and normalization of resource-embedded.nmrium.zip"
-      }
-    },
-    {
       "path": "synthetic-2d.jdx",
       "sha256": "5e36484e753255065345919afd87cc956599ef37f7972be1ca70fc663279c8e5",
       "description": "Authored 4x8 1H/1H matrix z[row][column]=10*row+column+1; exporter scalar NUC1/NUC2 records removed, NTUPLES/end terminators appended",
@@ -509,12 +484,38 @@
       }
     },
     {
+      "path": "stored-shift.nmrium.reference.json",
+      "sha256": "a3c44637b8a68c0445f1a4bf3b5746a6eb140f7b4d16c1499b6e5ec598255a42",
+      "description": "Pinned readNMRiumObject then normalization of stored processing",
+      "parent": "stored-shift.nmrium",
+      "origin": {
+        "generator": "tools/generate_secs_input_references.mjs",
+        "author": "secs-repro contributors",
+        "licence": "AGPL-3.0-only",
+        "licence_text": "LICENSE",
+        "basis": "Reference decoding and normalization of stored-shift.nmrium"
+      }
+    },
+    {
+      "path": "resource-embedded.nmrium.zip.reference.json",
+      "sha256": "e9fea8115e5e34b4968dab70a8fc65f9c8c5e664c3270365883f17c7d4d9c5ab",
+      "description": "Pinned readNMRiumArchive then normalization of stored processing",
+      "parent": "resource-embedded.nmrium.zip",
+      "origin": {
+        "generator": "tools/generate_secs_input_references.mjs",
+        "author": "secs-repro contributors",
+        "licence": "AGPL-3.0-only",
+        "licence_text": "LICENSE",
+        "basis": "Reference decoding and normalization of resource-embedded.nmrium.zip"
+      }
+    },
+    {
       "path": "upstream-4-chlorobenzylamine.jdx.reference.json",
-      "sha256": "228075eeb747cf6b5db2028253769312e304bae3e30e4aebf2f29368439c9da6",
+      "sha256": "2bcc8390aca19096dabc24dff4c9df572c1c7d232c5ca04bc6386e91db2c9850",
       "description": "Pinned reference normalization of upstream-4-chlorobenzylamine.jdx",
       "parent": "upstream-4-chlorobenzylamine.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": null,
         "source_repository": "https://github.com/numpde/fork-of-elucidation.cheminfo.org",
         "source_revision": "5ab78f61e9fb679f3f0b9823be5217ae250e213f",
@@ -527,11 +528,11 @@
     },
     {
       "path": "proton.jdx.reference.json",
-      "sha256": "69e97f5712e52659eeef5694f2b7818d02b499c8ff15f2ef8139626270b4bd2d",
+      "sha256": "a22ab048c049d8211a838fd2e5e397443a2e8b1a6999fdcd9d7c3cd18d970833",
       "description": "Pinned reference normalization of proton.jdx",
       "parent": "proton.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -540,11 +541,11 @@
     },
     {
       "path": "alternate.jdx.reference.json",
-      "sha256": "6c2519a6e5e7fdb13c0b45be8b91231e784c6133b7d48c608cf5ab9436a8b9d3",
+      "sha256": "c4f5c3b350b0b76d02dd197c8606e348cbbbff47fc974c802fec622ad4385514",
       "description": "Pinned reference normalization of alternate.jdx",
       "parent": "alternate.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -553,11 +554,11 @@
     },
     {
       "path": "ascending.jdx.reference.json",
-      "sha256": "dd22a0cfe2671c691dbdc516756156d282b4967743a9dd2f2c225e6267660b9e",
+      "sha256": "162fbc4702e93247ddedae2f29b3ef4ed79d480d100af46eafc89e6a58374dae",
       "description": "Pinned reference normalization of ascending.jdx",
       "parent": "ascending.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -566,11 +567,11 @@
     },
     {
       "path": "linked.jdx.reference.json",
-      "sha256": "05fb874842b74313811f28d4025d02852744227ba7f37c99d892aa20f60dd399",
+      "sha256": "97462d305d7de7c759cbfc3c51cc56a2c93a0a3a5134cb7b3a3da98a85b82109",
       "description": "Pinned reference normalization of linked.jdx",
       "parent": "linked.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -579,11 +580,11 @@
     },
     {
       "path": "encoded-fix.jdx.reference.json",
-      "sha256": "1fe495dfac2f2bd1f9590ab41679f3a04515a73d61372755b6f39321fba70b94",
+      "sha256": "8322c37a34ea8ab8f3bd4ad63e7bd8f62a26fda565e2aa972362a3eceb582889",
       "description": "Pinned reference normalization of encoded-fix.jdx",
       "parent": "encoded-fix.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -592,11 +593,11 @@
     },
     {
       "path": "encoded-sqz.jdx.reference.json",
-      "sha256": "b0dd1f60258a6c1997cd9acf8aaad452f8ffd7b3a217d6c9888f4a275130f31e",
+      "sha256": "7859dda00944c486e1085346a6b44b070b594a37d4a10bb8df88473e6fcd25b7",
       "description": "Pinned reference normalization of encoded-sqz.jdx",
       "parent": "encoded-sqz.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -605,11 +606,11 @@
     },
     {
       "path": "encoded-dif.jdx.reference.json",
-      "sha256": "9498f5e1aac01d67791bece6c33a1bfd8b328b8dad4c8776d42082e81a03c1b5",
+      "sha256": "b353ebb9cbb5a1630c285252526802b7049f0ea43788262bc99185be1fe794f2",
       "description": "Pinned reference normalization of encoded-dif.jdx",
       "parent": "encoded-dif.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -618,11 +619,11 @@
     },
     {
       "path": "encoded-difdup.jdx.reference.json",
-      "sha256": "4345a329955c10e80136c68c030fd2ac3cf510229339dae0d73b4b72c6c2e706",
+      "sha256": "b5c99699338e27b697f242f500b4ee9fcf5cc14997a729254359e5b7efac57f1",
       "description": "Pinned reference normalization of encoded-difdup.jdx",
       "parent": "encoded-difdup.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -631,11 +632,11 @@
     },
     {
       "path": "encoded-pac.jdx.reference.json",
-      "sha256": "9809877e63977a4eef9af2914a0293b4764e46fa329dce6aa8cffd08d847ae0c",
+      "sha256": "987a3c328043ce90e5c4bad90e0d12d69a66ccb3da8104c86f1dd691d1f045bb",
       "description": "Pinned reference normalization of encoded-pac.jdx",
       "parent": "encoded-pac.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -644,11 +645,11 @@
     },
     {
       "path": "complex.jdx.reference.json",
-      "sha256": "f9a5fb6e22235138f7343766580c7e838db8d091054aaf005cb464a00e3901a4",
+      "sha256": "851ed2dfbe153a5f896d9efa0d12b347fcd1624ca4510a5782eee8de94182362",
       "description": "Pinned reference normalization of complex.jdx",
       "parent": "complex.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -657,11 +658,11 @@
     },
     {
       "path": "fid.jdx.reference.json",
-      "sha256": "5d82f7043bf00605613c5e44a3211f5c2ee665410cc024eafd80b700a5b30c17",
+      "sha256": "651b7832f365067364dbc749c7510481767de16fb2191133b224b032db8c9f41",
       "description": "Pinned reference normalization of fid.jdx",
       "parent": "fid.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
@@ -670,11 +671,11 @@
     },
     {
       "path": "fid-magnitude.jdx.reference.json",
-      "sha256": "4eb88519a352b1a04833b05356cb389fd3b9e312382425ac90b765c56ae51e32",
+      "sha256": "67676ec67ffd8b9a63ab3e9a20bf84f5d82fa3acb407e4cbbeb790bc4b564714",
       "description": "Pinned reference normalization of fid-magnitude.jdx",
       "parent": "fid-magnitude.jdx",
       "origin": {
-        "generator": "tools/generate_input_fixtures.mjs",
+        "generator": "tools/generate_secs_input_references.mjs",
         "author": "secs-repro contributors",
         "licence": "AGPL-3.0-only",
         "licence_text": "LICENSE",
