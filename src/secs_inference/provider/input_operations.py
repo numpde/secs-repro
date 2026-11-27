@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from nmr_input.operations import INSPECT_SOURCE, SELECTION_PROPERTIES, InputOperation
+
 SELECTED_FORMULA_UNPARSEABLE = "Cannot execute this selection: the selected formula cannot be parsed."
 QUOTED_FORMULA_UNPARSEABLE = "Cannot execute this selection: the quoted formula cannot be parsed; quote only the complete formula."
 FORMULA_COMPOSITION_MISMATCH = "Cannot execute this selection: the quoted and selected formulas have different elemental compositions."
@@ -22,19 +24,7 @@ class InterpretationProblem:
     explanation: str
 
 
-@dataclass(frozen=True, slots=True)
-class InputOperation:
-    name: str
-    description: str
-    parameters: dict
-
-
 _TEXT = {"type": "string", "minLength": 1}
-_SOURCE = {
-    "type": "object", "additionalProperties": False,
-    "properties": {"upload_ref": _TEXT, "member": {"type": ["string", "null"]}},
-    "required": ["upload_ref", "member"],
-}
 _EXPLANATION = {"type": "string", "minLength": 1, "maxLength": 2048}
 _FORMULA_EVIDENCE = {"anyOf": [
     {
@@ -64,12 +54,7 @@ def _arguments(properties: dict) -> dict:
 
 
 INPUT_OPERATIONS = (
-    InputOperation(
-        "inspect_source",
-        "Discover every recognized representation in an Upload or exact ZIP-member scope. "
-        "The result preserves source identities, relationships, scientific metadata and partial-discovery issues.",
-        _arguments({"source": _SOURCE}),
-    ),
+    INSPECT_SOURCE,
     InputOperation(
         "select_representation",
         "Select one discovered representation for this analysis. Use its opaque identity exactly, "
@@ -78,10 +63,9 @@ INPUT_OPERATIONS = (
         "may differ between formula and quote; preserve the original quote, without surrounding prose or punctuation. "
         "Choose stored data or automatic FID processing, and explain the choice.",
         _arguments({
-            "representation_id": _TEXT,
+            **SELECTION_PROPERTIES,
             "formula": _TEXT,
             "formula_evidence": _FORMULA_EVIDENCE,
-            "processing": {"type": "string", "enum": ["as_stored", "auto"]},
             "explanation": _EXPLANATION,
         }),
     ),

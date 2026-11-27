@@ -17,7 +17,8 @@ from provider_core.interpreter import (
     InterpretationFailed as ModelsExhausted, InterpretationInputRejected,
     ModelReportedInterpretationProblem, ModelWindowExpired,
 )
-from nmr_input.errors import InputReadError
+from nmr_input.errors import InputArgumentsError, InputReadError
+from nmr_input.operations import PROCESSING_MODES, decode_source
 from secs_inference.provider.formula_notation import is_formula_space, normalize_formula_notation
 
 
@@ -26,10 +27,6 @@ class InterpretationFailed(RuntimeError):
 
     def __init__(self, phase: str, reason: str):
         super().__init__(f"Cannot interpret SECS input while {phase}: {reason}.")
-
-
-class _InvalidArguments(ValueError):
-    """Only malformed model arguments may request conversational repair."""
 
 
 class PreparationRejected(ToolRejected):
@@ -72,8 +69,8 @@ class InterpretationSession:
                     if evidence.get("kind") == "job_specification":
                         quote = evidence["quote"]
                         if not _contains_formula_quote(self.specification_text, quote):
-                            raise _InvalidArguments(FORMULA_QUOTE_NOT_IN_JOB)
-            except _InvalidArguments as error:
+                            raise InputArgumentsError(FORMULA_QUOTE_NOT_IN_JOB)
+            except InputArgumentsError as error:
                 raise _ScientificRejection("tool_call", str(error), f"{error}. Correct this call.") from error
             if isinstance(action, SourceRef):
                 try:
@@ -115,61 +112,61 @@ def _decode_action(name: str, arguments: dict):
     """Admit scientific tool arguments after the conversation owns JSON parsing."""
     operation = next((item for item in INPUT_OPERATIONS if item.name == name), None)
     if operation is None:
-        raise _InvalidArguments("The requested tool is not available; choose one of the advertised tools")
+        raise InputArgumentsError("The requested tool is not available; choose one of the advertised tools")
     if set(arguments) != set(operation.parameters["required"]):
-        raise _InvalidArguments(f"The {operation.name} operation requires exactly these arguments: {', '.join(operation.parameters['required'])}")
+        raise InputArgumentsError(f"The {operation.name} operation requires exactly these arguments: {', '.join(operation.parameters['required'])}")
     for key in ("representation_id", "formula", "processing", "explanation"):
         if key in arguments:
             value = arguments[key]
             schema = operation.parameters["properties"][key]
             if type(value) is not str:
-                raise _InvalidArguments(f"The {key} field must be text")
+                raise InputArgumentsError(f"The {key} field must be text")
             if not (normalize_formula_notation(value) if key == "formula" else value).isprintable():
-                raise _InvalidArguments(f"The {key} field contains control characters")
+                raise InputArgumentsError(f"The {key} field contains control characters")
             maximum = schema.get("maxLength", 65536)
             if len(value) > maximum:
-                raise _InvalidArguments(f"The {key} field exceeds its {maximum}-character limit")
+                raise InputArgumentsError(f"The {key} field exceeds its {maximum}-character limit")
             if schema.get("minLength", 0) > 0 and not value.strip():
-                raise _InvalidArguments(f"The {key} field must not be empty or whitespace-only")
+                raise InputArgumentsError(f"The {key} field must not be empty or whitespace-only")
             try:
                 value.encode("utf-8")
             except UnicodeError as error:
-                raise _InvalidArguments(f"The {key} field is not valid Unicode") from error
+                raise InputArgumentsError(f"The {key} field is not valid Unicode") from error
     if name == "report_interpretation_problem":
         return InterpretationProblem(arguments["explanation"])
     if name == "inspect_source":
-        return _decode_source(arguments["source"])
+        return decode_source(arguments["source"])
     if name == "select_representation":
         evidence = arguments["formula_evidence"]
         if type(evidence) is not dict:
-            raise _InvalidArguments("The formula_evidence field must be an object")
+            raise InputArgumentsError("The formula_evidence field must be an object")
         kind = evidence.get("kind")
         if kind == "job_specification":
             if set(evidence) != {"kind", "quote"}:
-                raise _InvalidArguments("Job formula evidence requires exactly kind and quote")
+                raise InputArgumentsError("Job formula evidence requires exactly kind and quote")
             quote = evidence["quote"]
             if type(quote) is not str:
-                raise _InvalidArguments("The formula_evidence quote must be text")
+                raise InputArgumentsError("The formula_evidence quote must be text")
             if not 0 < len(quote) <= 512:
-                raise _InvalidArguments("The formula_evidence quote must contain 1 to 512 characters")
+                raise InputArgumentsError("The formula_evidence quote must contain 1 to 512 characters")
             if not normalize_formula_notation(quote).isprintable():
-                raise _InvalidArguments("The formula_evidence quote contains control characters or is empty after normalization")
+                raise InputArgumentsError("The formula_evidence quote contains control characters or is empty after normalization")
         elif kind == "representations":
             if set(evidence) != {"kind", "representation_ids"}:
-                raise _InvalidArguments("Representation formula evidence requires exactly kind and representation_ids")
+                raise InputArgumentsError("Representation formula evidence requires exactly kind and representation_ids")
             identities = evidence["representation_ids"]
             if type(identities) is not list:
-                raise _InvalidArguments("The formula_evidence representation_ids must be a list")
+                raise InputArgumentsError("The formula_evidence representation_ids must be a list")
             if not 1 <= len(identities) <= 16:
-                raise _InvalidArguments("The formula_evidence representation_ids must contain 1 to 16 entries")
+                raise InputArgumentsError("The formula_evidence representation_ids must contain 1 to 16 entries")
             if any(type(identity) is not str or not identity.strip() for identity in identities):
-                raise _InvalidArguments("Each formula_evidence representation identity must be nonempty text")
+                raise InputArgumentsError("Each formula_evidence representation identity must be nonempty text")
             if len(set(identities)) != len(identities):
-                raise _InvalidArguments("The formula_evidence representation identities must be unique")
+                raise InputArgumentsError("The formula_evidence representation identities must be unique")
         else:
-            raise _InvalidArguments("The formula_evidence kind must be job_specification or representations")
-        if arguments["processing"] not in {"as_stored", "auto"}:
-            raise _InvalidArguments("The processing field must be as_stored or auto")
+            raise InputArgumentsError("The formula_evidence kind must be job_specification or representations")
+        if arguments["processing"] not in PROCESSING_MODES:
+            raise InputArgumentsError("The processing field must be as_stored or auto")
         return SelectedRepresentation(**arguments)
     raise AssertionError("No input handler is bound to the advertised operation")
 
@@ -194,18 +191,3 @@ def _contains_formula_quote(specification: str, quote: str) -> bool:
             return True
         offset = index + 1
     return False
-
-
-def _decode_source(source: object) -> SourceRef:
-    """Admit an exact source identity that the worker can receive as UTF-8."""
-    if type(source) is not dict or set(source) != {"upload_ref", "member"}:
-        raise _InvalidArguments("Source does not identify an Upload or ZIP member")
-    if type(source["upload_ref"]) is not str or type(source["member"]) not in {str, type(None)}:
-        raise _InvalidArguments("Source references must be text")
-    try:
-        for value in source.values():
-            if value is not None:
-                value.encode("utf-8")
-    except UnicodeError as error:
-        raise _InvalidArguments("Source references are not valid Unicode") from error
-    return SourceRef(**source)

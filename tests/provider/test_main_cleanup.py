@@ -31,7 +31,7 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
         from secs_inference.provider.input_operations import FORMULA_COMPOSITION_MISMATCH, FORMULA_QUOTE_NOT_IN_JOB
         safe = main.PreparationRejected(FORMULA_COMPOSITION_MISMATCH)
         private = main.PreparationRejected("private model payload")
-        safe.__cause__ = main._InvalidArguments(FORMULA_QUOTE_NOT_IN_JOB)
+        safe.__cause__ = main.InputArgumentsError(FORMULA_QUOTE_NOT_IN_JOB)
         diagnostic = json.dumps(failure_evidence(ExceptionGroup("fixture", [safe, private]), secrets=(),
                                                  describe_owner=main._diagnostic_details))
         self.assertIn(FORMULA_COMPOSITION_MISMATCH, diagnostic)
@@ -59,12 +59,12 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
         ]
         for evidence, expected in cases:
             with self.subTest(expected=expected):
-                with self.assertRaises(main._InvalidArguments) as caught:
+                with self.assertRaises(main.InputArgumentsError) as caught:
                     _decode_action("select_representation", base | {"formula_evidence": evidence})
                 rendered = json.dumps(failure_evidence(caught.exception, secrets=(), describe_owner=main._diagnostic_details))
                 self.assertIn(expected, rendered)
                 self.assertNotIn("PRIVATE_MARKER", rendered)
-        with self.assertRaises(main._InvalidArguments) as caught:
+        with self.assertRaises(main.InputArgumentsError) as caught:
             _decode_action("PRIVATE_MARKER", base)
         rendered = json.dumps(failure_evidence(caught.exception, secrets=(), describe_owner=main._diagnostic_details))
         self.assertNotIn("PRIVATE_MARKER", rendered)
@@ -75,7 +75,7 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
             ("inspect_source", {"source": {"upload_ref": "PRIVATE_MARKER\ud800", "member": None}}),
         ):
             with self.subTest(name=name):
-                with self.assertRaises(main._InvalidArguments) as caught:
+                with self.assertRaises(main.InputArgumentsError) as caught:
                     _decode_action(name, arguments)
                 rendered = json.dumps(failure_evidence(caught.exception, secrets=(), describe_owner=main._diagnostic_details))
                 self.assertNotIn("PRIVATE_MARKER", rendered)

@@ -26,7 +26,7 @@ RUN --mount=type=bind,from=provider_wheels,target=/provider_wheels \
     && rm /opt/provider/requirements.lock
 
 COPY tools/copy_deployment_secrets.py /opt/provider/copy_deployment_secrets.py
-COPY src/nmr_input/__init__.py src/nmr_input/refs.py src/nmr_input/errors.py /opt/nmr_input/
+COPY src/nmr_input/__init__.py src/nmr_input/refs.py src/nmr_input/errors.py src/nmr_input/operations.py /opt/nmr_input/
 COPY src/secs_inference/__init__.py /opt/secs_inference/__init__.py
 COPY src/secs_inference/model_failure.py /opt/secs_inference/model_failure.py
 COPY src/secs_inference/provider/ /opt/secs_inference/provider/
