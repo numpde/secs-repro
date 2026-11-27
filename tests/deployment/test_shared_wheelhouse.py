@@ -1,16 +1,19 @@
 """A shared wheel pool is selected explicitly and never replaced wholesale."""
 
-import fcntl
 import hashlib
+from io import BytesIO
 import json
 import os
 import subprocess
+import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
+from tools.stream_build import stream
+from tools.wheelhouse_inputs import capture
 
+ROOT = Path(__file__).resolve().parents[2]
 
 def standalone_make_environment():
     environment = os.environ.copy()
@@ -18,20 +21,49 @@ def standalone_make_environment():
     environment.pop("MAKEFLAGS", None)
     return environment
 
-
 class SharedWheelhouseTests(unittest.TestCase):
-    def test_pylock_output_does_not_follow_a_dangling_symlink(self):
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            output, target = root / 'pylock.toml', root / 'missing.toml'
-            output.symlink_to(target)
-            result = subprocess.run(['make', '--no-print-directory', 'packages/pylock/locate', 'VARIANT=cpu',
-                                     f'OUTPUT={output}', f'WHEELHOUSE={root}', 'DOCKER_CONTEXT=generic'],
-                                    cwd=ROOT, env=standalone_make_environment(), capture_output=True, timeout=10)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b'Projected lock already exists', result.stderr)
-            self.assertTrue(output.is_symlink())
-            self.assertFalse(target.exists())
+
+    def test_stream_contains_only_selected_bytes_and_rejects_changed_input(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'module.py'
+            source.write_bytes(b'value = 1\n')
+            wheel = root / 'selected.whl'
+            wheel.write_bytes(b'wheel bytes')
+            (root / 'private.key').write_bytes(b'not a build input')
+            sources = [{'path': str(source), 'destination': 'src/module.py',
+                        'sha256': hashlib.sha256(source.read_bytes()).hexdigest(), 'executable': False}]
+            wheels = [{'filename': wheel.name, 'directory': 'provider_wheels',
+                       'sha256': hashlib.sha256(wheel.read_bytes()).hexdigest()}]
+            output = BytesIO()
+            stream(root, sources, wheels, output)
+            with tarfile.open(fileobj=BytesIO(output.getvalue())) as archive:
+                self.assertEqual(archive.getnames(), ['src/module.py', 'provider_wheels/selected.whl'])
+                self.assertEqual(archive.extractfile('src/module.py').read(), source.read_bytes())
+            for changed in (source, wheel):
+                original = changed.read_bytes()
+                changed.write_bytes(original + b'changed')
+                with self.assertRaisesRegex(ValueError, 'captured input changed'):
+                    stream(root, sources, wheels, BytesIO())
+                changed.write_bytes(original)
+
+    def test_changed_project_cannot_use_an_old_lock(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo, pool, stage = root / 'repo', root / 'pool', root / 'stage'
+            for path in (repo / 'builds/provider', pool, stage):
+                path.mkdir(parents=True)
+            tool = pool / 'wheelhouse.pyz'
+            tool.write_bytes(b'pinned tool')
+            (repo / 'builds/wheelhouse-release.json').write_text(json.dumps({
+                'name': tool.name, 'sha256': hashlib.sha256(tool.read_bytes()).hexdigest()}))
+            project = repo / 'builds/provider/pyproject.toml'
+            project.write_text('original project')
+            (project.parent / 'wheelhouse.lock').write_text(json.dumps({
+                'project-sha256': hashlib.sha256(project.read_bytes()).hexdigest()}))
+            project.write_text('updated dependency')
+            with self.assertRaisesRegex(ValueError, 'dependency declaration changed'):
+                capture(repo, pool, stage, 'provider')
 
     def test_package_stream_excludes_generated_bytecode(self):
         with TemporaryDirectory() as temporary:
@@ -53,8 +85,6 @@ class SharedWheelhouseTests(unittest.TestCase):
                            capture_output=True, check=True)
             destinations = {item['destination'] for item in json.loads((stage / 'sources.json').read_text())}
             self.assertIn('tools/bootstrap/acquisition/acquisition_tool/installer/wheels/pip-26.2.2-py3-none-any.whl', destinations)
-            self.assertNotIn('pip-', (stage / 'packages.complete').read_text())
-            self.assertNotIn('pip-', (stage / 'native.complete').read_text())
             self.assertEqual(json.loads((stage / 'manifest.json').read_text()), [])
             self.assertIn('src/module.py', destinations)
             self.assertIn('secs/src/module.py', destinations)
@@ -68,7 +98,8 @@ class SharedWheelhouseTests(unittest.TestCase):
             stage.mkdir()
             (stage / 'manifest.json').write_text('[]')
             (stage / 'provider.lock').write_text('lock')
-            for name in ('src/secs_inference/__init__.py', 'src/secs_inference/model_failure.py',
+            for name in ('src/nmr_input/__init__.py', 'src/nmr_input/refs.py', 'src/nmr_input/errors.py',
+                         'src/secs_inference/__init__.py', 'src/secs_inference/model_failure.py',
                          'src/secs_inference/provider/main.py'):
                 path = repo / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -93,30 +124,6 @@ class SharedWheelhouseTests(unittest.TestCase):
                 self.assertEqual(content, Path(selected[0]['path']).read_bytes())
             self.assertNotEqual(identities[0], identities[1])
 
-    def test_writer_waits_for_readers_and_readers_can_coexist(self):
-        with TemporaryDirectory() as temporary:
-            directory = os.open(temporary, os.O_RDONLY | os.O_DIRECTORY)
-            command = ('source tools/wheelhouse_selection.sh; wheelhouse_directory=$1; '
-                       'lock_wheelhouse "$2"; printf acquired')
-            writer = None
-            try:
-                fcntl.flock(directory, fcntl.LOCK_SH)
-                shared = subprocess.run(['bash', '-c', command, 'wheelhouse-test', temporary, '-s'],
-                                        cwd=ROOT, capture_output=True, timeout=5, check=True)
-                self.assertEqual(shared.stdout, b'acquired')
-                writer = subprocess.Popen(['bash', '-c', command, 'wheelhouse-test', temporary, '-x'],
-                                          cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                with self.assertRaises(subprocess.TimeoutExpired):
-                    writer.communicate(timeout=0.2)
-                fcntl.flock(directory, fcntl.LOCK_UN)
-                output, error = writer.communicate(timeout=5)
-                self.assertEqual((writer.returncode, output, error), (0, b'acquired', b''))
-            finally:
-                if writer is not None and writer.poll() is None:
-                    writer.kill()
-                    writer.communicate()
-                os.close(directory)
-
     def test_unattended_build_requires_an_explicit_pool(self):
         result = subprocess.run(['make', '--no-print-directory', 'provider/image', 'DOCKER_CONTEXT=default'], cwd=ROOT,
                                 capture_output=True, text=True, timeout=10, env=standalone_make_environment())
@@ -129,7 +136,6 @@ class SharedWheelhouseTests(unittest.TestCase):
                                     cwd=ROOT, capture_output=True, text=True, timeout=10, env=standalone_make_environment())
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('outside the repository', result.stderr)
-
 
 if __name__ == '__main__':
     unittest.main()

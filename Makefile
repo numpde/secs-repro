@@ -61,7 +61,7 @@ help:
 	'' \
 	'1. Prepare CPU dependencies' \
 		'  make packages/base-images/pull packages/cpu/wheelhouse DOCKER_CONTEXT=<local-context>' \
-		'      Pull the pinned base images and download the hash-locked CPU package archives.' \
+		'      Pull the pinned base images and download the hash-locked CPU wheels.' \
 		'' \
 		'2. Prepare the checkpoint' \
 		'  make checkpoint DOCKER_CONTEXT=<local-context>' \
@@ -104,7 +104,7 @@ help:
 	'  make test/deployment' \
 	'      Test configuration publication, saved-state ownership and container lifecycle rules.' \
 	'  make test/deployment/wheelhouse' \
-	'      Check shared wheelhouse selection, locking, and source capture.' \
+	'      Check shared wheelhouse selection and captured build inputs.' \
 	'  make test/deployment/release-asset' \
 	'      Check pinned release asset reuse and conflict-preserving publication.' \
 	'  make provider/wheelhouse/tool DOCKER_CONTEXT=<local-context>' \
@@ -178,12 +178,10 @@ help:
 		'      Recreate manifest.json only if its recorded specification and weight hashes still match.' \
 		'  make packages/base-images/pull packages/locks/write DOCKER_CONTEXT=<local-context>' \
 		'      Regenerate the CPU and GPU dependency locks after dependency intent changes.' \
-		'  make packages/pylock/locate VARIANT=cpu OUTPUT=<new-file> WHEELHOUSE=<directory> DOCKER_CONTEXT=<local-context>' \
-		'      Project the issued package lock to target-specific download metadata.' \
-		'  make packages/pylock/acquire VARIANT=cpu PYLOCK=<file> WHEELHOUSE=<directory> DOCKER_CONTEXT=<local-context>' \
-		'      Acquire its selected artifacts, requiring the current package lock to match.' \
-		'  make fixtures/frontend-reference/base-image/pull fixtures/frontend-reference/write DOCKER_CONTEXT=<local-context>' \
-		'      Recreate the Bruker and processed JCAMP-DX SECS vectors with the pinned frontend.' \
+		'  make wheelhouse/prepare wheelhouse/lock PROFILE=packages-cpu WHEELHOUSE=<directory> DOCKER_CONTEXT=<local-context> NETWORK_INTERFACE=system' \
+		'      Prepare exact wheels, then resolve the declared environment into its committed lock.' \
+		'  make wheelhouse/acquire wheelhouse/check PROFILE=packages-cpu WHEELHOUSE=<directory> DOCKER_CONTEXT=<local-context> NETWORK_INTERFACE=system' \
+		'      Acquire missing locked wheels, then verify the complete environment offline.' \
 		'' \
 		'Optional package images' \
 		'' \
@@ -355,6 +353,7 @@ checkpoint/manifest:
 	mv -f "$$manifest_stage/$(CHECKPOINT_MANIFEST_FILENAME)" "$(CHECKPOINT_MANIFEST)"
 
 include make/packages.mk
+include make/wheelhouse.mk
 include make/provider.mk
 include make/molformer.mk
 include make/tests.mk

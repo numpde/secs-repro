@@ -1,0 +1,30 @@
+[project]
+name = "secs-provider"
+version = "1"
+requires-python = "==3.12.16"
+dependencies = [
+    # Preserve this installation environment while migrating its build tool.
+    "annotated-types==0.8.0",
+    "anyio==4.15.1",
+    "certifi==2026.10.23",
+    "cffi==2.1.1",
+    "cryptography==50.0.0",
+    "h11==0.16.0",
+    "http-sf==1.2.1",
+    "httpcore==1.0.9",
+    "httpx==0.28.1",
+    "idna==3.20",
+    "pycparser==3.11",
+    "pydantic==2.14.3",
+    "pydantic-core==2.50.4",
+    "typing-extensions==4.16.0",
+    "tomli-w==1.2.0",
+    "typing-inspection==0.4.5",
+    "provider-core[api]==0.7.3",
+]
+
+[tool.wheelhouse]
+index = "https://pypi.org/simple"
+
+[tool.wheelhouse.sources]
+provider-core = {wheel = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.3/provider_core-0.7.3-py3-none-any.whl", sha256 = "dcd279f290d94dffed0a55a7c59d9b6ca8f77fa121a415bfd265e183fe29d33d"}

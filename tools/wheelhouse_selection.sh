@@ -34,27 +34,3 @@ select_wheelhouse() {
         return 2
     fi
 }
-
-lock_wheelhouse() {
-    exec {wheelhouse_lock_fd}<"$wheelhouse_directory"
-    flock "$1" "$wheelhouse_lock_fd"
-}
-
-unlock_wheelhouse() {
-    exec {wheelhouse_lock_fd}<&-
-}
-
-stage_selected_wheels() {
-    local status
-    begin_retained_engine "$stage" || return 1
-    if bash tools/stage_shared_wheels.sh "$@"; then
-        secs_engine_active=0
-        unset SECS_RETIREMENT_RECEIPT
-        return 0
-    else
-        status=$?
-    fi
-    # These results are emitted only after the Docker owner confirms retirement.
-    if [[ $status == 10 || $status == 11 ]]; then secs_engine_active=0; unset SECS_RETIREMENT_RECEIPT; fi
-    return "$status"
-}

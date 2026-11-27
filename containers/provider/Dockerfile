@@ -18,11 +18,8 @@ LABEL io.secs-repro.provider.input-id="${PROVIDER_INPUT_ID}" \
       io.secs-repro.provider.mock-runner="1"
 
 COPY requirements/provider.lock /opt/provider/requirements.lock
-RUN --mount=type=bind,from=provider_wheels,target=/opt/provider/wheelhouse \
-    cd /opt/provider/wheelhouse \
-    && sha256sum --check .complete \
-    && python -m pip install --no-index --require-hashes \
-        --find-links /opt/provider/wheelhouse \
+RUN --mount=type=bind,from=provider_wheels,target=/provider_wheels \
+    python -m pip install --no-index --require-hashes \
         --no-cache-dir -r /opt/provider/requirements.lock \
     && python -m pip check \
     && rm /opt/provider/requirements.lock

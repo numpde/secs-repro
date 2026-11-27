@@ -1,0 +1,19 @@
+[project]
+name = "secs-native"
+version = "1"
+requires-python = "==3.12.16"
+dependencies = [
+    # Preserve this installation environment while migrating its build tool.
+    "annotated-types==0.8.0",
+    "provider-core==0.7.3",
+    "pydantic==2.14.3",
+    "pydantic-core==2.50.4",
+    "typing-extensions==4.16.0",
+    "typing-inspection==0.4.5",
+]
+
+[tool.wheelhouse]
+index = "https://pypi.org/simple"
+
+[tool.wheelhouse.sources]
+provider-core = {wheel = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.3/provider_core-0.7.3-py3-none-any.whl", sha256 = "dcd279f290d94dffed0a55a7c59d9b6ca8f77fa121a415bfd265e183fe29d33d"}

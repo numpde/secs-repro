@@ -22,11 +22,8 @@ LABEL io.secs-repro.packages.variant="${PACKAGES_VARIANT}" \
       io.secs-repro.worker.mock-index="1"
 
 COPY requirements/packages-${PACKAGES_VARIANT}.lock /opt/packages/requirements.lock
-RUN --mount=type=bind,from=package_wheels,target=/opt/packages/wheelhouse \
-    cd /opt/packages/wheelhouse \
-    && sha256sum --check .complete \
-    && python -m pip install --no-index --require-hashes \
-        --find-links /opt/packages/wheelhouse \
+RUN --mount=type=bind,from=package_wheels,target=/packages_wheels \
+    python -m pip install --no-index --require-hashes \
         --no-cache-dir -r /opt/packages/requirements.lock
 
 COPY secs/ /opt/source/secs/
@@ -39,11 +36,8 @@ RUN python -m pip install --no-index --no-deps --no-build-isolation \
     && python -m pip check
 
 COPY requirements/native.lock /opt/native-install/requirements.lock
-RUN --mount=type=bind,from=native_wheels,target=/opt/native-install/wheelhouse \
-    cd /opt/native-install/wheelhouse \
-    && sha256sum --check .complete \
-    && python -I -m pip install --no-index --require-hashes \
-        --find-links /opt/native-install/wheelhouse \
+RUN --mount=type=bind,from=native_wheels,target=/native_wheels \
+    python -I -m pip install --no-index --require-hashes \
         --no-cache-dir -r /opt/native-install/requirements.lock \
     && python -I -m pip check \
     && rm /opt/native-install/requirements.lock

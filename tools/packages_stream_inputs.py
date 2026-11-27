@@ -19,10 +19,6 @@ def main(stage, repository, variant, installer=False):
     for role in ('packages', 'native'):
         entries = json.loads((stage / f'{role}.json').read_text())
         selections.extend(entries)
-        checksums = ''.join(f"{item['sha256']}  {item['filename']}\n" for item in sorted(entries, key=lambda x: x['filename']))
-        checksum_file = stage / f'{role}.complete'
-        checksum_file.write_text(checksums)
-        files.append((checksum_file, f'{role}_wheels/.complete'))
     (stage / 'manifest.json').write_text(json.dumps(selections, sort_keys=True))
     files.extend([(stage / 'packages.lock', f'requirements/packages-{variant}.lock'),
                   (stage / 'native.lock', 'requirements/native.lock')])

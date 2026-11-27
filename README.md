@@ -31,15 +31,28 @@ new provider validates model URLs, key contents and TLS trust when it starts,
 after the old deployment has drained. Check those settings before an update.
 The launcher borrows the independently managed API proxy and outbox sockets.
 `network.toml` separately controls interpreter and upload-store egress.
-The API and scientific images install the same SDK wheel using target-compatible
-hashes projected from its API and native release locks; the scientific image
-retains its own dependency pins. The SDK captures interpreter endpoint material
-at startup and settles each conversation before its source resources close.
+The API and scientific images install the same SDK wheel from separate API and
+native environments. The scientific image retains its own dependency pins.
+The SDK captures interpreter endpoint material at startup and settles each conversation before its source resources close.
 SECS owns the prompt in `provider/prompts/interpreter.md` and the explicit limits
 in `provider/interpreter_policy.toml`, relative to `src/secs_inference`.
 Select a shared package cache with `WHEELHOUSE=/path/to/wheelhouse` for dependency
 acquisition and image builds. Unattended commands require an explicit path;
 interactive commands can prompt. Builds stage the locked inputs and install offline.
+Dependency declarations live in `builds/<profile>/pyproject.toml`, with complete
+remote-origin selections in `wheelhouse.lock`. Profiles are `provider`, `native`,
+`packages-cpu` and `packages-gpu`. The independent Wheelhouse release is pinned
+in `builds/wheelhouse-release.json`, following ChefNMR2's build workflow.
+
+After changing a dependency declaration, run `make wheelhouse/prepare` for its
+exact-wheel prerequisites, then `make wheelhouse/lock`, both with `PROFILE`,
+`WHEELHOUSE`, `DOCKER_CONTEXT` and `NETWORK_INTERFACE`. Review and commit the
+new lock. `make wheelhouse/acquire` fills only missing locked wheels;
+`make wheelhouse/check` checks them offline. Image builds require the prepared
+pool and generate disposable hashed installation requirements from that lock.
+ANTLR 4.9.3 uses ChefNMR2's pinned, published wheel instead of an image-time
+source build.
+
 Docker-using Make targets take `DOCKER_CONTEXT=<local-context>` or prompt from
 the available local Unix-socket contexts in a terminal. There is no implicit
 default, and remote contexts are rejected. Make resolves the selected socket

@@ -1,8 +1,9 @@
 override PROVIDER_IMAGE_TAG := secs-repro/provider:local
 override PROVIDER_PYTHON_BASE := docker.io/library/python:3.12.16-slim-bookworm@sha256:623674a14ef93d052bb9b0de4dbf5f28eb578a35263838941cc8aa43213c1487
-override WHEELHOUSE_TOOL_NAME := wheelhouse-tool-0.6.15.pyz
-override WHEELHOUSE_TOOL_SHA256 := 8c8ad0ca2c1ee6147e6da525bc302254935b606726bfe4b0ec1ee9021371d58c
-override WHEELHOUSE_TOOL_URL := https://github.com/numpde/nmr-provider-tools/releases/download/v0.6.15/$(WHEELHOUSE_TOOL_NAME)
+override WHEELHOUSE_TOOL_NAME := $(shell python3 -c 'import json; print(json.load(open("builds/wheelhouse-release.json"))["name"])')
+override WHEELHOUSE_TOOL_SHA256 := $(shell python3 -c 'import json; print(json.load(open("builds/wheelhouse-release.json"))["sha256"])')
+override WHEELHOUSE_TOOL_URL := $(shell python3 -c 'import json; print(json.load(open("builds/wheelhouse-release.json"))["url"])')
+export REPOSITORY_ROOT
 
 # The source capture and immutable image remain owned by the caller's stage and lock.
 define build_installer
@@ -135,89 +136,11 @@ provider/wheelhouse/tool:
 		acquire /wheelhouse "$(WHEELHOUSE_TOOL_NAME)" "$(WHEELHOUSE_TOOL_SHA256)" "$(WHEELHOUSE_TOOL_URL)")
 	secs_acquire "$(PROVIDER_PYTHON_BASE)" grants application
 
-# Both profiles select target-compatible hashes from the SDK release locks.
-provider/wheelhouse provider/native-wheelhouse: requirements/provider.lock requirements/native.lock
-	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
-	hold_image_operation_lock "$(REPOSITORY_ROOT)"
-	if test "$(HOST_UID)" -eq 0; then
-		printf '%s\n' 'Cannot materialize SDK wheelhouses as host UID 0.' >&2
-		exit 2
-	fi
-	profile="$(if $(filter provider/native-wheelhouse,$@),native,provider)"
-	source tools/wheelhouse_selection.sh
-	select_wheelhouse
-	stage=$$(mktemp -d --tmpdir="$$wheelhouse_directory" .secs-$$profile.XXXXXXXX)
-	source tools/retain_uncertain_stage.sh
-	secs_engine_active=0
-	trap 'retain_uncertain_stage "$$stage"' EXIT
-	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
-	$(call build_installer,provider)
-	mkdir "$$stage/check"
-	cp "requirements/$$profile.lock" "$$stage/requirements.lock"
-	lock_wheelhouse -s
-	if stage_selected_wheels "$$wheelhouse_directory" "$$stage/requirements.lock" "$$stage/check" "$$installer_id" check; then
-		unlock_wheelhouse
-		exit 0
-	else
-		selection_status=$$?
-	fi
-	unlock_wheelhouse
-	if test "$$selection_status" -ne 10; then exit "$$selection_status"; fi
-	printf '%s\n' 'Shared wheelhouse is missing an SDK artifact; locating locked sources.' >&2
-	checksum=$$(awk '/^provider-core==/ {getline; sub(/^ *--hash=sha256:/, ""); print; exit}' "$$stage/requirements.lock")
-	[[ $$checksum =~ ^[0-9a-f]{64}$$ ]] || { printf '%s\n' 'SDK lock must contain the pinned provider-core hash.' >&2; exit 2; }
-	sdk_version=$$(awk '/^provider-core==/ {sub(/^provider-core==/, ""); sub(/[[:space:]\\].*/, ""); print; exit}' "$$stage/requirements.lock")
-	[[ $$sdk_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$$ ]] || { printf '%s\n' 'SDK lock must contain an exact provider-core version.' >&2; exit 2; }
-	source_url="https://github.com/numpde/nmr-provider-tools/releases/download/v$$sdk_version/provider_core-$$sdk_version-py3-none-any.whl#sha256=$$checksum"
-	source tools/network_interface.sh
-	select_network_interface
-	export SECS_NETWORK_INTERFACE_INPUT="$$SECS_SELECTED_INTERFACE" SECS_NETWORK_INTERFACE_ORIGIN='command line'
-	$(DOCKER_MAKE) --no-print-directory provider/wheelhouse/tool WHEELHOUSE="$$wheelhouse_directory" NETWORK_INTERFACE="$$SECS_SELECTED_INTERFACE"
-	source tools/acquisition.sh
-	key=$$( { sha256sum "$$stage/requirements.lock" | cut -d' ' -f1; printf '%s\n' "$$profile" "$(PROVIDER_PYTHON_BASE)" "$(WHEELHOUSE_TOOL_SHA256)" 'https://pypi.org/simple' "$$source_url"; } | sha256sum | cut -d' ' -f1 )
-	mkdir -p "$$wheelhouse_directory/.secs-pylocks"
-	exec {metadata_fd}<"$$wheelhouse_directory/.secs-pylocks"
-	flock -x "$$metadata_fd"
-	metadata="$$wheelhouse_directory/.secs-pylocks/pylock.sdk-$$key.toml"
-	if [[ ! -e $$metadata && ! -L $$metadata ]]; then
-		begin_retained_engine "$$stage"
-		grants=(--read-only \
-			--cap-drop ALL --security-opt no-new-privileges:true --pids-limit 32 --cpus 1 --memory 512m --memory-swap 512m \
-			--mount type=bind,src="$$wheelhouse_directory",dst=/pool,readonly \
-			--mount type=bind,src="$$stage/requirements.lock",dst=/input/requirements.lock,readonly \
-			--entrypoint python)
-		application=(-I -S "/pool/$(WHEELHOUSE_TOOL_NAME)" locate \
-			--lock /input/requirements.lock --pool /pool --index-url https://pypi.org/simple --source "$$source_url")
-		secs_acquire "$(PROVIDER_PYTHON_BASE)" grants application > "$$stage/generated.toml"
-		secs_engine_active=0
-		unset SECS_RETIREMENT_RECEIPT
-		ln -T -- "$$stage/generated.toml" "$$metadata"
-	fi
-	cp --no-dereference -- "$$metadata" "$$stage/pylock.toml"
-	test -f "$$stage/pylock.toml" && test ! -L "$$stage/pylock.toml" || { printf '%s\n' 'Cached SDK projection must be a regular file.' >&2; exit 2; }
-	exec {metadata_fd}<&-
-	begin_retained_engine "$$stage"
-	grants=(--read-only \
-		--cap-drop ALL --security-opt no-new-privileges:true --pids-limit 32 --cpus 1 --memory 512m --memory-swap 512m \
-		--mount type=bind,src="$$wheelhouse_directory",dst=/pool \
-		--mount type=bind,src="$$stage",dst=/input,readonly \
-		--entrypoint python)
-	application=(-I -S "/pool/$(WHEELHOUSE_TOOL_NAME)" acquire \
-		--lock /input/pylock.toml --source-lock /input/requirements.lock --pool /pool)
-	secs_acquire "$(PROVIDER_PYTHON_BASE)" grants application > "$$stage/acquired.json"
-	secs_engine_active=0
-	unset SECS_RETIREMENT_RECEIPT
-	mkdir "$$stage/recheck"
-	lock_wheelhouse -s
-	if stage_selected_wheels "$$wheelhouse_directory" "$$stage/requirements.lock" "$$stage/recheck" "$$installer_id" check; then
-		unlock_wheelhouse
-	else
-		status=$$?
-		unlock_wheelhouse
-		printf '%s\n' 'Cannot complete SDK acquisition: target pip did not select the acquired pool.' >&2
-		exit "$$status"
-	fi
-	printf '%s\n' 'Selected SDK artifacts are available in the shared wheelhouse.'
+provider/wheelhouse:
+	@$(DOCKER_MAKE) --no-print-directory wheelhouse/acquire PROFILE=provider
+
+provider/native-wheelhouse:
+	@$(DOCKER_MAKE) --no-print-directory wheelhouse/acquire PROFILE=native
 
 provider/image:
 	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
@@ -231,17 +154,14 @@ provider/image:
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 	$(call build_installer,provider)
 	$(DOCKER_MAKE) --no-print-directory provider/wheelhouse/tool WHEELHOUSE="$$wheelhouse_directory"
-	lock_wheelhouse -s
-	cp requirements/provider.lock "$$stage/provider.lock"
-	stage_selected_wheels "$$wheelhouse_directory" "$$stage/provider.lock" "$$stage" "$$installer_id" report
-	tool="$$wheelhouse_directory/$(WHEELHOUSE_TOOL_NAME)"
-	python3 -I -S "$$tool" report --report "$$stage/.pip-report" --pool /pool --directory provider_wheels > "$$stage/manifest.json"
-	unlock_wheelhouse
+	source tools/wheelhouse.sh
+	select_wheels provider provider "$(PROVIDER_PYTHON_BASE)"
+	cp "$$stage/provider.json" "$$stage/manifest.json"
 	source_id=$$(python3 tools/provider_stream_inputs.py "$$stage" "$(REPOSITORY_ROOT)")
-	wheel_id=$$(python3 -I -S "$$tool" identity --manifest "$$stage/manifest.json")
+	wheel_id=$$(python3 -B tools/stream_build.py identity --manifest "$$stage/manifest.json")
 	id=$$(printf '%s\n' "$(PROVIDER_PYTHON_BASE)" "$(WHEELHOUSE_TOOL_SHA256)" "$$source_id" "$$wheel_id" | sha256sum | cut -d' ' -f1)
 	secs_engine_active=1
-	if python3 -I -S "$$tool" stream --pool "$$wheelhouse_directory" --source-allowlist "$$stage/sources.json" --manifest "$$stage/manifest.json" | \
+	if python3 -B tools/stream_build.py stream --pool "$$wheelhouse_directory" --sources "$$stage/sources.json" --manifest "$$stage/manifest.json" | \
 	$(DOCKER) build --quiet --network none --pull=false \
 		--build-arg PYTHON_BASE="$(PROVIDER_PYTHON_BASE)" \
 		--build-arg PROVIDER_INPUT_ID="$$id" \
