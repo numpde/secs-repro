@@ -303,6 +303,7 @@ checkpoint:
 	# Publish weights last; their presence marks a complete checkpoint.
 	mv -f "$$checkpoint_stage/$(CHECKPOINT_MANIFEST_FILENAME)" "$(CHECKPOINT_MANIFEST)"
 	ln "$$checkpoint_stage/$(CHECKPOINT_WEIGHTS_FILENAME)" "$(CHECKPOINT_WEIGHTS)"
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 checkpoint/manifest:
 	@if test "$(HOST_UID)" -eq 0; then

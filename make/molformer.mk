@@ -39,3 +39,4 @@ molformer/cache:
 	rm -rf "$$cache_path"
 	mv -T "$$stage" "$$cache_path"
 	trap - EXIT
+	retire_images_after_operation "$(REPOSITORY_ROOT)"

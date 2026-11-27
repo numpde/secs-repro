@@ -126,3 +126,4 @@ candidates:
 	chmod g-s,u=rwx,go=rx "$$stage"; \
 	mv -T -- "$$stage" "$(CANDIDATE_DIRECTORY)"; \
 	trap - EXIT HUP INT TERM
+	retire_images_after_operation "$(REPOSITORY_ROOT)"

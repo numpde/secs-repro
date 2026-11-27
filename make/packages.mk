@@ -90,5 +90,6 @@ packages/image:
 	$(DOCKER) tag "$$image" "secs-repro/packages-$(VARIANT):inputs-$$id"
 	$(DOCKER) tag "$$image" "$(call packages_image_tag,$(VARIANT))"
 	printf '%s\n' "$$image"
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 packages/images: packages/cpu/image packages/gpu/image

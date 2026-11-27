@@ -129,6 +129,7 @@ candidates/qualification:
 		if test "$$original_status" -eq 0 && test "$$cleanup_failed" -ne 0; then
 			original_status=1
 		fi
+		if [[ $$original_status == 0 ]]; then retire_images_after_operation "$(REPOSITORY_ROOT)"; fi
 		exit "$$original_status"
 	}
 	trap cleanup_qualification EXIT

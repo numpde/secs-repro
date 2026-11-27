@@ -16,6 +16,7 @@ test/input/core:
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/fixtures/input",dst=/fixtures/input,readonly \
 		--entrypoint python "$$cpu_packages_image" \
 		-m unittest discover -v -s /tests -p "test_*.py"
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 .PHONY: test/input/image
 DOCKER_MAKE_TARGETS += test/input/image
@@ -49,6 +50,7 @@ test/input/image:
 	image=$$(cat "$$stage/image-id")
 	[[ $$image =~ ^sha256:[0-9a-f]{64}$$ ]] || { printf '%s\n' 'Docker returned an invalid test image ID.' >&2; exit 1; }
 	printf '%s\n' "$$image"
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 .PHONY: test/integration test/integration/challenges test/support
 .PHONY: test/integration/challenges/bruker
@@ -95,6 +97,7 @@ test/input test/input/normative test/input/adversarial test/input/scenarios:
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/support_coverage.py",dst=/tools/support_coverage.py,readonly \
 		--entrypoint /bin/sh "$$input_test_image" \
 		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && $(if $(filter test/input,$@),python -P /tools/support_coverage.py --tests /tests --start /tests/input,python -m unittest discover -v -t /tests -s "$(INPUT_TEST_START)" -p "test_*.py")'
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 test/reference-decoder-spike:
 	image=$$($(DOCKER_MAKE) --no-print-directory fixtures/frontend-reference/image)
@@ -146,6 +149,7 @@ test/integration:
 		--mount type=bind,src="$$tests_dir",dst=/tests,readonly \
 		--entrypoint /bin/sh "$$cpu_packages_image" \
 		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && python -m unittest discover -v -s /tests -p "test_*.py"'
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 test/integration/bruker-reference: private REFERENCE_TEST_PATTERN := test_bruker_reference.py
 test/integration/jcamp-reference: private REFERENCE_TEST_PATTERN := test_jcamp_reference.py
@@ -172,6 +176,7 @@ test/integration/bruker-reference test/integration/jcamp-reference:
 		--mount type=bind,src="$$tests_dir",dst=/tests,readonly \
 		--entrypoint python "$$cpu_packages_image" \
 		-m unittest discover -v -s /tests -p "$(REFERENCE_TEST_PATTERN)"
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 test/integration/challenges: private CHALLENGE_TEST := PublishedChallengeTest
 test/integration/challenges/bruker: private CHALLENGE_TEST := PublishedChallengeTest.test_bruker_full_index_runs_one_graph_ga_generation
@@ -211,6 +216,7 @@ test/integration/challenges test/integration/challenges/bruker:
 		--mount type=bind,src="$$test_file",dst=/tests/test_published_challenges.py,readonly \
 		--entrypoint python "$$package_image" \
 		-P /tests/test_published_challenges.py -v "$(CHALLENGE_TEST)"
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 test/provider test/provider/diagnostics:
 	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
@@ -230,6 +236,7 @@ test/provider test/provider/diagnostics:
 		--mount type=bind,src="$(REPOSITORY_ROOT)/builds/provider/wheelhouse.lock",dst=/workspace/wheelhouse.lock,readonly \
 		--entrypoint python "$$provider_image" \
 		-m unittest discover -v -s /workspace/tests/provider -p '$(if $(filter test/provider/diagnostics,$@),test_diagnostics.py,test_*.py)'
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 test/qualification-tools:
 	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
@@ -250,6 +257,7 @@ test/qualification-tools:
 		--mount type=bind,src="$$tests_dir",dst=/tests,readonly \
 		--entrypoint python "$$cpu_packages_image" \
 		-P -m unittest discover -v -s /tests -p 'test_*.py'
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 test/support: provider/support/check test/qualification-tools test/input
 
@@ -286,6 +294,7 @@ interpreter/model-behavior:
 		--entrypoint python)
 	application=(-P /tests/test_interpreter_live.py --failfast)
 	secs_acquire "$$provider_image" grants application
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 .PHONY: test/provider/e2e test/provider/mock-runner/e2e
 test/provider/mock-runner/e2e:
@@ -307,6 +316,7 @@ test/provider/mock-runner/e2e:
 			fi
 		fi
 		rm -rf -- "$$stage"
+		if [[ $$status == 0 ]]; then retire_images_after_operation "$(REPOSITORY_ROOT)"; fi
 		exit "$$status"
 	}
 	trap cleanup EXIT
@@ -359,6 +369,7 @@ test/provider/e2e:
 			fi
 		done
 		rm -rf -- "$$stage"
+		if [[ $$status == 0 ]]; then retire_images_after_operation "$(REPOSITORY_ROOT)"; fi
 		exit "$$status"
 	}
 	trap cleanup EXIT

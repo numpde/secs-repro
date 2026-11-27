@@ -78,15 +78,15 @@ provider/deployment/update:
 
 test/deployment:
 	@cd "$(REPOSITORY_ROOT)"
-	python3 -m unittest discover -v -s tests/deployment -p 'test_*.py'
+	python3 -B -m unittest discover -v -s tests/deployment -p 'test_*.py'
 
 test/deployment/wheelhouse:
 	@cd "$(REPOSITORY_ROOT)"
-	python3 -m unittest discover -v -s tests/deployment -p 'test_shared_wheelhouse.py'
+	python3 -B -m unittest discover -v -s tests/deployment -p 'test_shared_wheelhouse.py'
 
 test/deployment/release-asset:
 	@cd "$(REPOSITORY_ROOT)"
-	python3 -m unittest discover -v -s tests/deployment -p 'test_release_asset.py'
+	python3 -B -m unittest discover -v -s tests/deployment -p 'test_release_asset.py'
 
 .PHONY: test/deployment/e2e
 test/deployment/acquisition-network:
@@ -99,6 +99,7 @@ test/deployment/e2e:
 	@cd "$(REPOSITORY_ROOT)"
 	image=$$($(DOCKER_MAKE) --no-print-directory provider/image)
 	DEPLOYMENT_TEST_IMAGE="$$image" python3 -m unittest discover -v -s tests/deployment_e2e -p 'test_*.py'
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 .PHONY: provider/wheelhouse provider/native-wheelhouse provider/wheelhouse/tool provider/image
 .PHONY: provider/support/check provider/support/write
@@ -178,6 +179,7 @@ provider/image:
 	$(DOCKER) tag "$$image" "secs-repro/provider:inputs-$$id"
 	$(DOCKER) tag "$$image" "$(PROVIDER_IMAGE_TAG)"
 	printf '%s\n' "$$image"
+	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 # Source maintenance uses the trusted checked-in updater, without Docker or a wheelhouse.
 .PHONY: provider-tools/verify-checked-in-source-hashes provider-tools/update-checked-in-source-from-pinned-release provider-tools/import-checked-in-source

@@ -1,5 +1,8 @@
 import datetime
 import json
+import io
+import os
+from contextlib import redirect_stderr
 import pathlib
 import subprocess
 import tempfile
@@ -37,7 +40,30 @@ class ImageRetirementTests(unittest.TestCase):
             result = subprocess.run(["bash", "-c", command, "lock-test", str(helper), checkout], capture_output=True)
         self.assertNotEqual(result.returncode, 0)
 
-    def test_preserves_current_pins_containers_recent_and_foreign_aliases(self):
+    def test_automatic_retirement_defers_to_an_active_borrower(self):
+        with mock.patch.object(retirement.fcntl, "flock", side_effect=BlockingIOError), mock.patch.object(retirement, "retire") as retire:
+            self.assertEqual(retirement.main(["--automatic"]), 0)
+            retire.assert_not_called()
+            with redirect_stderr(io.StringIO()) as diagnostic:
+                self.assertEqual(retirement.main([]), 1)
+            self.assertIn("Image work is busy", diagnostic.getvalue())
+
+    def test_success_cleanup_releases_lock_and_keeps_image_stdout_clean(self):
+        helper = pathlib.Path(retirement.ROOT) / "tools/image_operation_lock.sh"
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            python = root / "python3"
+            python.write_text('#!/bin/bash\nflock -xn "$PWD" echo retired\n')
+            python.chmod(0o755)
+            command = 'set -eu; source "$1"; hold_image_operation_lock "$2"; retire_images_after_operation "$2"; echo image-id'
+            result = subprocess.run(["bash", "-c", command, "lock-test", str(helper), directory],
+                                    env={**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"]},
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "image-id\n")
+            self.assertEqual(result.stderr, "retired\n")
+
+    def test_retires_recent_obsolete_images_but_preserves_consumers_and_aliases(self):
         current = image(1, 1, tags=["secs-repro/packages-cpu:local"])
         old = image(2, 2)
         pinned = image(3, 3)
@@ -46,32 +72,33 @@ class ImageRetirementTests(unittest.TestCase):
         digest = image(6, 6, digests=["other/image@sha256:" + "f" * 64])
         current_input = image(7, 1)
         images = [current, old, pinned, recent, foreign, digest, current_input]
-        self.assertEqual(retirement.select(images, {pinned["Id"]}, NOW), [old["Id"]])
+        self.assertEqual(retirement.select(images, {pinned["Id"]}), [old["Id"], recent["Id"]])
 
     def test_missing_current_moving_tag_preserves_role(self):
-        self.assertEqual(retirement.select([image(2, 2)], set(), NOW), [])
+        self.assertEqual(retirement.select([image(2, 2)], set()), [])
 
     def test_invalid_package_variant_is_not_owned_as_provider(self):
         current = image(1, 1, tags=["secs-repro/provider:local"], role="provider")
         invalid = image(2, 2, tags=[], role="cpu")
         invalid["Config"]["Labels"]["io.secs-repro.packages.variant"] = "provider"
-        self.assertEqual(retirement.select([current, invalid], set(), NOW), [])
+        self.assertEqual(retirement.select([current, invalid], set()), [])
 
     def test_retained_build_receipt_protects_the_recorded_image(self):
-        with tempfile.TemporaryDirectory() as directory:
-            stage = pathlib.Path(directory) / "secs-package-inputs.test"
-            stage.mkdir()
-            identifier = "sha256:" + "a" * 64
-            (stage / "image-id").write_text(identifier + "\n")
-            with mock.patch.object(retirement, "STAGE_ROOT", pathlib.Path(directory)):
-                self.assertEqual(retirement.staged_images(), {identifier})
+        for prefix in ("secs-package-inputs", "secs-provider-inputs", "secs-input-tests"):
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as directory:
+                stage = pathlib.Path(directory) / (prefix + ".test")
+                stage.mkdir()
+                identifier = "sha256:" + "a" * 64
+                (stage / "image-id").write_text(identifier + "\n")
+                with mock.patch.object(retirement, "STAGE_ROOT", pathlib.Path(directory)):
+                    self.assertEqual(retirement.staged_images(), {identifier})
 
     def test_missing_alias_metadata_refuses_before_selection(self):
         current = image(1, 1, tags=["secs-repro/packages-cpu:local"])
         old = image(2, 2)
         del old["RepoDigests"]
         with self.assertRaises(retirement.Refused):
-            retirement.select([current, old], set(), NOW)
+            retirement.select([current, old], set())
 
     def test_invalid_container_inventory_prevents_removal(self):
         with mock.patch.object(retirement, "_private_directory"), mock.patch.object(retirement, "_locked_parent") as lock, mock.patch.object(retirement, "pins", return_value=set()), mock.patch.object(retirement, "staged_images", return_value=set()), mock.patch.object(retirement, "docker", return_value="bad-container\n") as docker:

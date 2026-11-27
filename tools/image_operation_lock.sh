@@ -7,3 +7,12 @@ hold_image_operation_lock() {
         return 1
     fi
 }
+
+# Nested builders defer to their outer borrower; successful callers retry after release.
+retire_images_after_operation() {
+    local root=$1
+    exec {secs_image_lock_fd}<&-
+    if (cd -- "$root" && python3 -B -m tools.retire_images --automatic) >&2; then :; else
+        printf '%s\n' 'Operation completed; image retirement failed. Retry make packages/images/retire with the same Docker context.' >&2
+    fi
+}

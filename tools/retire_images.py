@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Retire obsolete provider images from the selected engine and canonical checkout."""
-import datetime
+import argparse
 import fcntl
 import json
 import os
@@ -89,32 +89,26 @@ def facts(image):
     input_id = provider if provider is not None else package
     if (provider is None and role not in ("cpu", "gpu")) or not isinstance(input_id, str) or not INPUT_ID.fullmatch(input_id):
         return None
-    try:
-        created = datetime.datetime.fromisoformat(image["Created"].replace("Z", "+00:00"))
-        if created.tzinfo is None:
-            raise ValueError
-    except (KeyError, ValueError, AttributeError):
-        raise Refused("An owned image has an invalid creation time.") from None
-    return role, input_id, tags, digests, created
+    return role, input_id, tags, digests
 
 
-def select(images, protected, now):
+def select(images, protected):
     current = {role: set() for role in LABELS}
     admitted = []
     for image in images:
         value = facts(image)
         if value is None:
             continue
-        role, input_id, tags, digests, created = value
+        role, input_id, tags, digests = value
         local = f"secs-repro/{'provider' if role == 'provider' else 'packages-' + role}:local"
         if local in tags:
             current[role].add(input_id)
-        admitted.append((image["Id"], role, input_id, tags, digests, created))
+        admitted.append((image["Id"], role, input_id, tags, digests))
     selected = []
-    for identifier, role, input_id, tags, digests, created in admitted:
+    for identifier, role, input_id, tags, digests in admitted:
         reference = f"secs-repro/{'provider' if role == 'provider' else 'packages-' + role}:inputs-{input_id}"
         if (identifier in protected or not current[role] or input_id in current[role] or digests
-                or tags not in ([], [reference]) or now - created < datetime.timedelta(hours=24)):
+                or tags not in ([], [reference])):
             continue
         selected.append(identifier)
     return selected
@@ -133,7 +127,7 @@ def pins(parent):
 
 def staged_images():
     result = set()
-    for pattern in ("secs-provider-inputs.*", "secs-package-inputs.*"):
+    for pattern in ("secs-provider-inputs.*", "secs-package-inputs.*", "secs-input-tests.*"):
         for stage in STAGE_ROOT.glob(pattern):
             if stage.is_symlink() or not stage.is_dir() or stage.stat().st_uid != os.getuid():
                 continue
@@ -171,8 +165,7 @@ def retire():
         owned = sorted(owned)
         for offset in range(0, len(owned), 64):
             images.extend(inspect_images(owned[offset:offset + 64]))
-        now = datetime.datetime.now(datetime.timezone.utc)
-        selected = select(images, protected, now)
+        selected = select(images, protected)
         removed = 0
         for identifier in selected:
             if docker("ps", "--all", "--quiet", "--no-trunc", "--filter", "ancestor=" + identifier).strip():
@@ -180,20 +173,25 @@ def retire():
             refreshed = inspect_images([identifier])[0]
             # Include the original census so current input identities remain protected.
             others = [image for image in images if image["Id"] != identifier]
-            if identifier not in select(others + [refreshed], protected, now):
+            if identifier not in select(others + [refreshed], protected):
                 continue
             docker("image", "rm", "--no-prune", identifier)
             removed += 1
         print(f"Retired {removed} obsolete provider and package images; saved pins and container images were preserved.")
 
 
-def main():
+def main(arguments=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--automatic", action="store_true", help="defer while another image operation holds the checkout lock")
+    options = parser.parse_args(arguments)
     try:
         fd = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY)
         try:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
+                if options.automatic:
+                    return 0
                 raise Refused("Image work is busy; retry after it finishes.") from None
             retire()
         finally:
