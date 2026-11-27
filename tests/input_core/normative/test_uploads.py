@@ -1,16 +1,14 @@
 """Packaging changes source locators, not which scientific data exist."""
 
-from input.helpers import FIXTURES, WorkerCase
-from pathlib import Path
+from input_core.helpers import FIXTURES, InputCase
 
 
-class UploadCombinationTests(WorkerCase):
+class UploadCombinationTests(InputCase):
     def test_same_direct_filename_does_not_merge_upload_bytes(self):
         for ref, fixture in (('upload:carbon', 'carbon.jdx'), ('upload:proton', 'proton.jdx')):
             self.upload('spectrum.jdx', ref, contents=(FIXTURES / fixture).read_bytes())
-        self.assertNotEqual(self.files['upload:carbon'], self.files['upload:proton'])
-        self.assertEqual(Path(self.files['upload:carbon']).read_bytes(), (FIXTURES / 'carbon.jdx').read_bytes())
-        self.assertEqual(Path(self.files['upload:proton']).read_bytes(), (FIXTURES / 'proton.jdx').read_bytes())
+        self.assertEqual(self.snapshots['upload:carbon'], (FIXTURES / 'carbon.jdx').read_bytes())
+        self.assertEqual(self.snapshots['upload:proton'], (FIXTURES / 'proton.jdx').read_bytes())
         self.one(self.discover('upload:carbon'), nucleus='13C')
         self.one(self.discover('upload:proton'))
 

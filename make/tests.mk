@@ -1,8 +1,6 @@
 .PHONY: test/input/core
 DOCKER_MAKE_TARGETS += test/input/core
 
-test/input: test/input/core
-
 test/input/core:
 	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"
@@ -12,10 +10,12 @@ test/input/core:
 		--pids-limit 64 --cpus 2 --memory 1g --memory-swap 1g \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777 \
 		--env PYTHONDONTWRITEBYTECODE=1 \
-		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/input_core",dst=/tests,readonly \
-		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/fixtures/input",dst=/fixtures/input,readonly \
+		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/input_core",dst=/tests/input_core,readonly \
+		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/fixtures",dst=/fixtures,readonly \
+		--env PYTHONPATH=/tools \
+		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/support_evidence.py",dst=/tools/support_evidence.py,readonly \
 		--entrypoint python "$$cpu_packages_image" \
-		-m unittest discover -v -s /tests -p "test_*.py"
+		-m unittest discover -v -t /tests -s /tests/input_core -p "test_*.py"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 .PHONY: test/input/image
@@ -88,15 +88,15 @@ test/input test/input/normative test/input/adversarial test/input/scenarios:
 		--mount type=bind,src="$(MOLFORMER_LOCK)",dst=/input/molformer.lock.toml,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/materialize_molformer_cache.py",dst=/opt/materialize.py,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/input",dst=/tests/input,readonly \
-		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/fixtures/input",dst=/fixtures/input,readonly \
-		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/fixtures/bruker/cheminfo",dst=/fixtures/bruker/cheminfo,readonly \
+		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/input_core",dst=/tests/input_core,readonly \
+		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/fixtures",dst=/fixtures,readonly \
 		--mount type=bind,src="$(FRONTEND_REFERENCE_LOCK)",dst=/contracts/upstream/frontend_reference.json,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/generate_input_fixtures.mjs",dst=/tools/generate_input_fixtures.mjs,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/generate_nmrium_fixtures.mjs",dst=/tools/generate_nmrium_fixtures.mjs,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/support_evidence.py",dst=/tools/support_evidence.py,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/support_coverage.py",dst=/tools/support_coverage.py,readonly \
 		--entrypoint /bin/sh "$$input_test_image" \
-		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && $(if $(filter test/input,$@),python -P /tools/support_coverage.py --tests /tests --start /tests/input,python -m unittest discover -v -t /tests -s "$(INPUT_TEST_START)" -p "test_*.py")'
+		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && $(if $(filter test/input,$@),python -P /tools/support_coverage.py --tests /tests --start /tests/input_core --start /tests/input,python -m unittest discover -v -t /tests -s "$(INPUT_TEST_START)" -p "test_*.py")'
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 test/reference-decoder-spike:

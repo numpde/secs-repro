@@ -1,6 +1,5 @@
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 import numpy as np
 
@@ -16,18 +15,6 @@ SLIGHT_BLUR = np.asarray([1, 4, 6, 4, 1], dtype=np.float64) / 16
 
 
 class BrukerFrontendReferenceTest(unittest.TestCase):
-    def test_reader_rejections_explain_required_metadata_and_point_count(self):
-        cases = (
-            ({"AXNUC": "13C", "PPARMOD": 0}, np.ones(2), ("AXNUC=1H", "PPARMOD=0")),
-            ({"AXNUC": "1H", "PPARMOD": 0, "SI": 4}, np.ones(2), ("point count", "SI")),
-        )
-        for procs, points, evidence in cases:
-            with self.subTest(evidence=evidence), patch(
-                    "nmr_input.bruker.ng.bruker.read_pdata", return_value=({"procs": procs}, points)):
-                with self.assertRaises(ValueError) as caught:
-                    read_bruker_pdata("unused", required_nucleus="1H")
-            for fact in evidence:
-                self.assertIn(fact, str(caught.exception))
 
     def test_bruker_pdata_matches_frontend_float32_input(self):
         reference = load_frontend_reference(FRONTEND_REFERENCE)

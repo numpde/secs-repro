@@ -5,7 +5,7 @@ import sys
 
 import numpy as np
 
-from helpers import CONTEXT, InputCase
+from input_core.helpers import CONTEXT, InputCase
 from nmr_input.errors import InputReadError
 
 

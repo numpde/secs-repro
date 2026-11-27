@@ -6,7 +6,7 @@ import json
 import unittest
 from zipfile import ZipFile
 
-from input.cheminfo import CORPUS, DATA, PROCESSED, CheminfoCase
+from input_core.cheminfo import CORPUS, DATA, PROCESSED, CheminfoCase
 
 
 class CheminfoDiscoveryTests(CheminfoCase):

@@ -2,11 +2,11 @@
 
 import struct
 
-from input.helpers import FIXTURES, WorkerCase
+from input_core.helpers import FIXTURES, InputCase
 from support_evidence import qualification_evidence
 
 
-class VendorCompanionTests(WorkerCase):
+class VendorCompanionTests(InputCase):
     def test_truncated_jeol_does_not_turn_into_a_complete_inventory(self):
         self.upload('truncated.jdf', contents=(FIXTURES / 'synthetic.jdf').read_bytes()[:4096])
         facts = self.discover()
@@ -46,7 +46,7 @@ class VendorCompanionTests(WorkerCase):
                 self.assertFalse(facts['complete'])
                 self.assertEqual(facts['representations'], [])
                 self.assertTrue(any(evidence in issue['reason'] for issue in facts['issues']))
-                self.files.clear()
+                self.snapshots.clear()
 
     def test_nonfinite_or_zero_vendor_metadata_is_a_localized_input_issue(self):
         cases = (
@@ -65,7 +65,7 @@ class VendorCompanionTests(WorkerCase):
                 self.assertEqual(facts['representations'], [])
                 self.assertTrue(any('malformed or incomplete' in issue['reason']
                                     for issue in facts['issues']))
-                self.files.clear()
+                self.snapshots.clear()
 
     def test_malformed_processed_bruker_data_is_partial_at_discovery(self):
         parameters = (FIXTURES / 'bruker-procs.txt').read_text()
@@ -84,7 +84,7 @@ class VendorCompanionTests(WorkerCase):
                 self.assert_issue_mentions(
                     facts, {'upload_ref': 'upload:sample', 'member': 'experiment/1r'},
                     '1r', 'malformed or incomplete')
-                self.files.clear()
+                self.snapshots.clear()
 
     def test_processed_bruker_decoding_parameters_are_attributed_to_procs(self):
         parameters = (FIXTURES / 'bruker-procs.txt').read_text().replace('##$DTYPP= 0', '##$DTYPP= 7')
@@ -170,4 +170,4 @@ class VendorCompanionTests(WorkerCase):
                 self.assertFalse(facts['complete'])
                 self.assertTrue(any(evidence.lower() in issue['reason'].lower()
                                     for issue in facts['issues']))
-                self.files.clear()
+                self.snapshots.clear()

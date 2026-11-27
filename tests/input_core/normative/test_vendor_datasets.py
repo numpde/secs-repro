@@ -1,10 +1,10 @@
 """Vendor companions retain their experiment paths and processing alternatives."""
 
-from input.helpers import FIXTURES, WorkerCase
+from input_core.helpers import FIXTURES, InputCase
 from support_evidence import qualification_evidence
 
 
-class VendorDatasetTests(WorkerCase):
+class VendorDatasetTests(InputCase):
     def test_processed_jeol_is_discovered_directly(self):
         self.upload('synthetic.jdf')
         facts = self.discover()

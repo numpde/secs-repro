@@ -1,10 +1,10 @@
 """Every representation remains visible before an analysis-specific choice."""
 
-from input.helpers import FIXTURES, WorkerCase
+from input_core.helpers import FIXTURES, InputCase
 from support_evidence import qualification_evidence
 
 
-class DiscoveryTests(WorkerCase):
+class DiscoveryTests(InputCase):
     def test_two_dimensional_metadata_are_preserved_in_discovery(self):
         self.upload('synthetic-2d.jdx')
         facts = self.discover()

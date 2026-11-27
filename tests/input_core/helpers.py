@@ -22,26 +22,45 @@ class InputCase(unittest.TestCase):
         self.snapshots = {}
         self.session = InputSession()
 
-    def upload(self, name):
-        self.snapshots['upload:sample'] = (FIXTURES / name).read_bytes()
+    def upload(self, name, ref='upload:sample', *, contents=None):
+        if contents is None:
+            contents = (FIXTURES / name).read_bytes()
+        self.snapshots[ref] = contents.encode() if isinstance(contents, str) else contents
+        return ref
 
-    def archive(self, members):
+    def archive(self, members, ref='upload:sample'):
         contents = BytesIO()
         with ZipFile(contents, 'w') as archive:
             for name, data in members:
                 archive.writestr(name, data)
-        self.snapshots['upload:sample'] = contents.getvalue()
+        self.snapshots[ref] = contents.getvalue()
+        return ref
 
     def access(self):
         return SourceAccess(self.snapshots, self.root)
 
-    def discover(self, *, member=None, context=CONTEXT):
-        return self.session.discover(self.access(), context, SourceRef('upload:sample', member))
+    def discover(self, ref='upload:sample', member=None, *, context=CONTEXT):
+        return self.session.discover(self.access(), context, SourceRef(ref, member))
 
     def decode(self, item, *, processing='as_stored'):
         return self.session.resolve(self.access(), CONTEXT, item['id']).decode(self.root, processing=processing)
 
-    def assert_issue_mentions(self, facts, source, *terms):
-        self.assertTrue(any(issue['source'] == source and
-                            all(term in issue['reason'] for term in terms)
-                            for issue in facts['issues']), facts['issues'])
+    def assert_safe_reason(self, reason):
+        self.assertIsInstance(reason, str)
+        self.assertTrue(reason.strip(), 'A diagnostic reason must explain the blocked operation')
+        self.assertTrue(reason.isprintable(), 'A diagnostic reason must not contain control characters')
+        self.assertNotIn(str(self.root), reason, 'A diagnostic reason exposed the private workspace path')
+        self.assertNotIn(str(FIXTURES), reason, 'A diagnostic reason exposed the internal fixture path')
+
+    def assert_issue_mentions(self, facts, source, *evidence):
+        issues = [issue for issue in facts['issues'] if issue['source'] == source]
+        self.assertTrue(issues, f'No issue was attributed to {source!r}')
+        self.assertTrue(any(all(term.lower() in issue['reason'].lower() for term in evidence)
+                            for issue in issues),
+                        f'One attributed issue must name {evidence!r}')
+
+    def one(self, facts, kind='spectrum', nucleus='1H'):
+        matches = [item for item in facts['representations'] if item['kind'] == kind
+                   and (nucleus is None or item['metadata'].get('nucleus') == nucleus)]
+        self.assertEqual(len(matches), 1, f'Expected one {nucleus} {kind}, found {len(matches)}')
+        return matches[0]

@@ -1,10 +1,10 @@
 """Structures and supplied annotations retain their evidence and exact relationships."""
 
-from input.helpers import FIXTURES, WorkerCase
+from input_core.helpers import FIXTURES, InputCase
 from support_evidence import qualification_evidence
 
 
-class AnnotationTests(WorkerCase):
+class AnnotationTests(InputCase):
     def test_smiles_archive_records_are_separate_structure_choices(self):
         self.archive([('sample/structures.smi', (FIXTURES / 'structures.smi').read_bytes())])
         facts = self.discover()

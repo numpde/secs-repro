@@ -7,9 +7,10 @@ import sys
 from threading import Thread
 from zipfile import ZipFile
 
-from input.helpers import FIXTURES, WorkerCase
+from nmr_input.errors import InputReadError
+from input_core.helpers import FIXTURES, InputCase
 
-class NmriumResourceTests(WorkerCase):
+class NmriumResourceTests(InputCase):
     def assert_unresolved_resource(self, facts, source):
         self.assertIn('complete', facts, 'Inspection must disclose unresolved resources')
         self.assertFalse(facts['complete'])
@@ -20,7 +21,7 @@ class NmriumResourceTests(WorkerCase):
         proton = (FIXTURES / 'proton.jdx').read_bytes()
         for arrangement in ('separate_uploads', 'zip_siblings'):
             with self.subTest(arrangement=arrangement):
-                self.files.clear()
+                self.snapshots.clear()
                 if arrangement == 'separate_uploads':
                     self.upload('resource-wrapper.nmrium')
                     self.upload('proton.jdx', 'upload:proton')
@@ -102,17 +103,14 @@ class NmriumResourceTests(WorkerCase):
             self.assertEqual(wrapper['data']['sources'][0]['baseURL'], 'https://fixture.invalid/')
             wrapper['data']['sources'][0]['baseURL'] = base_url
             self.upload('state.nmrium', contents=json.dumps(wrapper))
-            response = self.request('inspect', source={'upload_ref': 'upload:sample', 'member': None})
+            facts = self.discover()
         finally:
             server.shutdown()
             server.server_close()
             thread.join(timeout=3)
         self.assertFalse(thread.is_alive(), 'The resource canary did not shut down')
         self.assertEqual(connections, [], 'Inspection contacted an external resource named by the uploaded state')
-        self.assertEqual(response['outcome'], 'inspected')
-        self.assert_unresolved_resource(response['facts'], {'upload_ref': 'upload:sample', 'member': None})
-        self.assertEqual(self.inference.mock_calls, [])
-        self.assertEqual(self.candidates.mock_calls, [])
+        self.assert_unresolved_resource(facts, {'upload_ref': 'upload:sample', 'member': None})
 
     def test_malformed_dense_state_is_partial_and_does_not_invent_dimension(self):
         base = json.loads((FIXTURES / 'mixed.nmrium').read_text())
@@ -165,14 +163,9 @@ class NmriumResourceTests(WorkerCase):
         self.rejected_shift(item)
 
     def rejected_shift(self, item):
-        response = self.search(selection={
-            'representation_id': item['id'], 'formula': 'C22H36O7',
-            'formula_evidence': {'kind': 'job_specification', 'quote': 'C22H36O7'},
-            'processing': 'as_stored', 'explanation': 'Use stored data.',
-        })
-        self.assertEqual(response['outcome'], 'input_rejected')
-        self.assert_safe_reason(response['reason'])
-        self.assertIn('stored shift is malformed', response['reason'])
+        with self.assertRaisesRegex(InputReadError, 'stored shift is malformed') as caught:
+            self.decode(item)
+        self.assert_safe_reason(str(caught.exception))
 
     def test_malformed_source_inventory_and_control_bearing_resource_are_safe_issues(self):
         document = json.loads((FIXTURES / 'resource-wrapper.nmrium').read_text())

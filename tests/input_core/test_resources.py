@@ -5,7 +5,7 @@ import json
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from helpers import CONTEXT, FIXTURES, InputCase
+from input_core.helpers import CONTEXT, FIXTURES, InputCase
 from nmr_input.session import InputSession
 from nmr_input.refs import SourceRef
 from nmr_input.errors import InputReadError

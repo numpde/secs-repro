@@ -56,31 +56,36 @@ def compare_evidence(*, required: set[str], declared: set[str], passed: set[str]
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tests", type=Path, required=True)
-    parser.add_argument("--start", type=Path, required=True)
+    parser.add_argument("--start", type=Path, action="append", required=True)
     arguments = parser.parse_args(argv)
+
+    declared = set()
+    passed = set()
+    # Load and run the input package first, before importing consumer test modules.
+    # Its isolation assertions must observe only its own dependencies.
+    for start in arguments.start:
+        suite = unittest.defaultTestLoader.discover(
+            str(start), pattern="test_*.py", top_level_dir=str(arguments.tests)
+        )
+        try:
+            evidence = declared_evidence(suite)
+            if evidence & declared:
+                raise ValueError("Qualification evidence is declared by more than one suite")
+            declared.update(evidence)
+        except ValueError as error:
+            print(f"Support evidence is invalid: {error}", file=sys.stderr)
+            return 1
+        result = unittest.TextTestRunner(verbosity=2, resultclass=EvidenceResult).run(suite)
+        if not result.wasSuccessful():
+            print("Support coverage was not established because the maintained suite failed.", file=sys.stderr)
+            return 1
+        passed.update(result.passed_evidence)
 
     from secs_inference.provider.support_catalog import SUPPORT_CLAIMS
 
-    required = {
-        evidence_id
-        for claim in SUPPORT_CLAIMS
-        for evidence_id in claim.required_evidence
-    }
-    suite = unittest.defaultTestLoader.discover(
-        str(arguments.start), pattern="test_*.py", top_level_dir=str(arguments.tests)
-    )
+    required = {evidence_id for claim in SUPPORT_CLAIMS for evidence_id in claim.required_evidence}
     try:
-        declared = declared_evidence(suite)
-    except ValueError as error:
-        print(f"Support evidence is invalid: {error}", file=sys.stderr)
-        return 1
-
-    result = unittest.TextTestRunner(verbosity=2, resultclass=EvidenceResult).run(suite)
-    if not result.wasSuccessful():
-        print("Support coverage was not established because the maintained suite failed.", file=sys.stderr)
-        return 1
-    try:
-        compare_evidence(required=required, declared=declared, passed=result.passed_evidence)
+        compare_evidence(required=required, declared=declared, passed=passed)
     except ValueError as error:
         print(f"Support coverage is incomplete: {error}", file=sys.stderr)
         return 1

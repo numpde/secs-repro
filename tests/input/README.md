@@ -6,14 +6,16 @@ The scientific worker uses this adapter for discovery and execution. Missing
 behavior must fail; do not add skips or reintroduce format-specific request
 contracts in test helpers.
 
-`make test/input` runs the direct package tests in `tests/input_core` and this
-worker acceptance suite in an offline test image derived from the CPU image.
+`make test/input` runs the direct package tests in `tests/input_core` first, then
+this SECS worker acceptance suite, in an offline test image derived from the CPU image.
 The test image installs the provider API dependency profile for interpreter
 scenarios; the production scientific image retains only the native SDK profile.
 `make test/input/core` checks `nmr_input` independently, without importing SECS
-or loading a model cache. Normative
-discovery and adversarial checks can run separately with
-`make test/input/normative` and `make test/input/adversarial`.
+or loading a model cache. Scientific discovery, archive/resource failures, and
+JCAMP/Bruker decoder contracts live in that suite. SECS preparation and refusal
+checks run separately with `make test/input/normative` and
+`make test/input/adversarial`. The tests in `tests/integration/*_reference.py`
+compare the final SECS-normalized grid with the pinned frontend.
 `make test/input/scenarios` checks multi-input interactions at the scientific
 worker: an explicit formula alongside an unrelated structure, and correction
 followed by execution from a partial inventory. These are not API/GUI flows.

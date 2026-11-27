@@ -1,9 +1,9 @@
 """Misleading or incomplete data cannot turn partial inspection into certainty."""
 
-from input.helpers import FIXTURES, WorkerCase
+from input_core.helpers import FIXTURES, InputCase
 
 
-class DiscoveryFailureTests(WorkerCase):
+class DiscoveryFailureTests(InputCase):
     def test_nmredata_cannot_borrow_a_named_resource_from_another_upload(self):
         self.archive([('sample/annotations.sdf', (FIXTURES / 'annotations.sdf').read_bytes())])
         self.archive([('sample/proton.jdx', (FIXTURES / 'proton.jdx').read_bytes())], 'upload:proton')
@@ -109,3 +109,20 @@ class DiscoveryFailureTests(WorkerCase):
         self.assertEqual(item['metadata']['peaks'], 2)
         for invented in ('proton_count', 'integrals', 'assignments', 'formula'):
             self.assertIsNone(item['metadata'].get(invented), invented)
+
+    def test_malformed_fid_parameters_and_channels_make_discovery_partial(self):
+        original = (FIXTURES / 'fid.jdx').read_text()
+        variants = (
+            (original.replace('##$SW=12', '##$SW=not-a-number'), ('SW', 'numeric')),
+            (original.replace('##$BF1=400', '##$BF1=nan'), ('BF1', 'finite')),
+            (original.split('##DATA TABLE= (X++(I..I)), XYDATA', 1)[0] + '##END=\n',
+             ('complex', 'trace')),
+        )
+        for contents, evidence in variants:
+            with self.subTest(evidence=evidence):
+                self.upload('malformed-fid.jdx', contents=contents)
+                facts = self.discover()
+                self.assertFalse(facts['complete'])
+                self.assertFalse(any(item['kind'] == 'fid' for item in facts['representations']))
+                self.assert_issue_mentions(
+                    facts, {'upload_ref': 'upload:sample', 'member': None}, *evidence)
