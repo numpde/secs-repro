@@ -335,6 +335,9 @@ test/provider/e2e:
 	fi
 	provider_image=$$($(DOCKER_MAKE) --no-print-directory provider/image)
 	cpu_image=$$($(DOCKER_MAKE) --no-print-directory packages/cpu/image)
+	# Translate the host owner through the selected engine namespace, as Wheelhouse does.
+	controller_user=$$(python3 -B -m deployment.rootless_access "$$provider_image")
+	worker_user=$$(python3 -B -m deployment.rootless_access "$$cpu_image")
 	stage=$$(mktemp -d /tmp/secs-provider-e2e.XXXXXXXX)
 	worker_started=0
 	controller_started=0
@@ -367,7 +370,7 @@ test/provider/e2e:
 	checkpoint_dir=$$(realpath -e "$(CHECKPOINT_DIRECTORY)")
 	worker_started=1
 	$(DOCKER) run --cidfile "$$stage/worker.cid" --detach --init --pull never --network none --read-only \
-		--user "$(HOST_UID):$(HOST_GID)" --cap-drop ALL --security-opt no-new-privileges:true \
+		--user "$$worker_user" --cap-drop ALL --security-opt no-new-privileges:true \
 		--pids-limit 64 --cpus 2 --memory 3g --memory-swap 3g \
 		--log-opt max-size=1m --log-opt max-file=1 --log-opt compress=false \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 \
@@ -387,7 +390,7 @@ test/provider/e2e:
 		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && mkdir -m 700 /tmp/native-scratch /tmp/native-status && exec python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I /tests/worker_fixture.py' >/dev/null
 	controller_started=1
 	$(DOCKER) run --cidfile "$$stage/controller.cid" --init --pull never --network none --read-only \
-		--user "$(HOST_UID):$(HOST_GID)" --cap-drop ALL --security-opt no-new-privileges:true \
+		--user "$$controller_user" --cap-drop ALL --security-opt no-new-privileges:true \
 		--pids-limit 64 --cpus 1 --memory 512m --memory-swap 512m \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/e2e/test_provider_e2e.py",dst=/tests/e2e/test_provider_e2e.py,readonly \
