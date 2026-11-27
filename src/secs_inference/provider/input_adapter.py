@@ -1,31 +1,20 @@
-"""Discover exact scientific representations and prepare one verified choice."""
+"""Apply SECS selection policy and prepare its model-specific input grid."""
 
-from __future__ import annotations
-
-from base64 import urlsafe_b64encode
 from dataclasses import dataclass
-import hmac
-import json
-import secrets
 
 import numpy as np
 from numpy.typing import NDArray
 
-from secs_inference.provider.input_formats import (
-    DiscoveredRepresentation,
-    discover_representations,
-    prepare_representation,
-    read_declared_companions,
-    safe_text,
-)
-from secs_inference.provider.input_operations import FORMULA_COMPOSITION_MISMATCH, QUOTED_FORMULA_UNPARSEABLE, SELECTED_FORMULA_UNPARSEABLE
-from nmr_input.refs import SourceRef, source_document
+from nmr_input.access import SourceAccess
 from nmr_input.errors import InputReadError
-from nmr_input.access import ReadSource, ScopeLimitError, SourceAccess
+from nmr_input.formats import safe_text
+from nmr_input.refs import SourceRef
+from nmr_input.session import InputSession
+from secs_inference.provider.input_operations import (
+    FORMULA_COMPOSITION_MISMATCH, QUOTED_FORMULA_UNPARSEABLE, SELECTED_FORMULA_UNPARSEABLE,
+)
 from secs_inference.provider.formula_notation import normalize_formula_notation
-
-_TOKEN_PREFIX = "secs-input-v1."
-_MAX_INVENTORY_BYTES = 256 * 1024
+from secs_inference.spectra.secs import prepare_secs_spectrum
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,58 +29,10 @@ class PreparedSpectrum:
 
 
 class InputAdapter:
-    """Own representation discovery, identity and exact preparation."""
+    """Apply formula evidence and SECS suitability policy to an input session."""
 
-    def __init__(self, *, token_key: bytes | None = None):
-        self._token_key = token_key if token_key is not None else secrets.token_bytes(32)
-        self._attempt_ref: str | None = None
-        self._claims: dict[str, dict] = {}
-
-    def discover(self, access: SourceAccess, attempt_ref: str, scope: SourceRef) -> dict:
-        """Return every recognized representation in the requested source scope."""
-        if attempt_ref != self._attempt_ref:
-            self._attempt_ref = attempt_ref
-            self._claims.clear()
-        with access.scope_reader(scope) as reader:
-            read_sources: list[ReadSource] = []
-            issues = []
-            complete = True
-            for entry in reader.entries:
-                try:
-                    read_sources.append(reader.read(entry.source))
-                except InputReadError as error:
-                    complete = False
-                    issues.append({"source": source_document(entry.source), "reason": str(error)})
-
-            if scope.member is not None and read_sources:
-                try:
-                    read_sources.extend(read_declared_companions(reader, read_sources[0]))
-                except ScopeLimitError as error:
-                    complete = False
-                    issues.append({"source": source_document(error.source), "reason": str(error)})
-
-        discovered, format_issues = discover_representations(access, read_sources)
-        if format_issues:
-            complete = False
-            issues.extend(format_issues)
-
-        identities = {item.key: self._encode_claim(attempt_ref, item) for item in discovered}
-        representations = []
-        for item in discovered:
-            representations.append({
-                "id": identities[item.key],
-                "kind": item.kind,
-                "sources": [source_document(component.source) for component in item.components],
-                "metadata": item.metadata,
-                "related_ids": [identities[key] for key in item.related_keys if key in identities],
-            })
-        result = {"representations": representations, "complete": complete, "issues": issues}
-        if len(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > _MAX_INVENTORY_BYTES:
-            raise InputReadError(
-                "Cannot inspect this source: its discovered representation inventory exceeds the "
-                f"{_MAX_INVENTORY_BYTES}-byte result limit; inspect an exact member to narrow the scope"
-            )
-        return result
+    def __init__(self):
+        self.inputs = InputSession()
 
     def prepare(
         self,
@@ -116,11 +57,11 @@ class InputAdapter:
             if type(selection[name]) is not str or not selection[name].strip():
                 raise InputReadError(f"Cannot execute this selection: {name.replace('_', ' ')} must be nonempty text")
 
-        claim = self._decode_claim(selection["representation_id"], attempt_ref)
-        current = self._verify_components(access, claim)
+        resolved = self.inputs.resolve(access, attempt_ref, selection["representation_id"])
+        representation = resolved.representation
         self._verify_formula_evidence(access, attempt_ref, selection["formula"], selection["formula_evidence"])
-        metadata = claim["metadata"]
-        kind = claim["kind"]
+        metadata = representation.metadata
+        kind = representation.kind
         if kind == "structure":
             raise InputReadError("Cannot execute the selected structure: SECS requires 1H spectrum data")
         if kind == "peak_table":
@@ -139,68 +80,15 @@ class InputAdapter:
         if kind != "fid" and selection["processing"] != "as_stored":
             raise InputReadError("Cannot execute the selected processed spectrum: processing must be as_stored")
 
-        values, from_fid, magnitude = prepare_representation(access, claim, current)
+        decoded = resolved.decode(access.directory, processing=selection["processing"])
+        values = prepare_secs_spectrum(decoded.spectrum)
         return PreparedSpectrum(
             selection["representation_id"],
-            tuple(_source_from_document(component["source"]) for component in claim["components"]),
+            tuple(component.source for component in representation.components),
             values,
-            from_fid,
-            magnitude,
+            decoded.from_fid,
+            decoded.magnitude,
         )
-
-    def _encode_claim(self, attempt_ref: str, item: DiscoveredRepresentation) -> str:
-        document = {
-            "version": 1,
-            "attempt_ref": attempt_ref,
-            "locator": item.locator,
-            "kind": item.kind,
-            "components": [{"role": component.role, "source": source_document(component.source),
-                            "digest": component.digest} for component in item.components],
-            "metadata": item.metadata,
-        }
-        payload = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        identity = _TOKEN_PREFIX + urlsafe_b64encode(
-            hmac.digest(self._token_key, payload, "sha256")
-        ).decode("ascii").rstrip("=")
-        self._claims[identity] = document
-        return identity
-
-    def _decode_claim(self, identity: str, attempt_ref: str) -> dict:
-        if not identity.startswith(_TOKEN_PREFIX):
-            raise InputReadError("Cannot execute this selection: the representation identity was not issued for this Attempt")
-        try:
-            claim = self._claims[identity]
-        except KeyError:
-            raise InputReadError("Cannot execute this selection: the representation identity was not issued for this Attempt")
-        if claim.get("version") != 1 or claim.get("attempt_ref") != attempt_ref:
-            raise InputReadError("Cannot execute this selection: the representation identity was not issued for this Attempt")
-        return claim
-
-    def _verify_components(self, access: SourceAccess, claim: dict) -> list[ReadSource]:
-        try:
-            components = claim["components"]
-            if type(components) is not list or not components:
-                raise KeyError
-            sources = [_source_from_document(component["source"]) for component in components]
-            digests = [component["digest"] for component in components]
-        except (KeyError, TypeError) as error:
-            raise InputReadError(
-                "Cannot execute this selection: the representation is unavailable in the current Attempt"
-            ) from error
-        current = []
-        for source, expected_digest in zip(sources, digests):
-            try:
-                read = access.read(source)
-            except InputReadError as error:
-                raise InputReadError(
-                    "Cannot execute this selection: the representation is unavailable in the current Attempt"
-                ) from error
-            if read.digest != expected_digest:
-                raise InputReadError(
-                    "Cannot execute this selection: the representation source bytes changed after inspection"
-                )
-            current.append(read)
-        return current
 
     def _verify_formula_evidence(self, access, attempt_ref, formula, evidence):
         from secs_inference.elucidation import FormulaError, canonical_formula
@@ -227,33 +115,17 @@ class InputAdapter:
                 or any(type(identity) is not str or not identity for identity in evidence["representation_ids"])
                 or len(set(evidence["representation_ids"])) != len(evidence["representation_ids"])):
             raise InputReadError("Cannot execute this selection: formula evidence is malformed")
-        verified: dict[tuple, list[ReadSource]] = {}
         for identity in evidence["representation_ids"]:
             try:
-                claim = self._decode_claim(identity, attempt_ref)
-                component_key = tuple(
-                    (component["role"], component["source"]["upload_ref"],
-                     component["source"]["member"], component["digest"])
-                    for component in claim["components"]
-                )
-                if component_key not in verified:
-                    verified[component_key] = self._verify_components(access, claim)
+                resolved = self.inputs.resolve(access, attempt_ref, identity)
             except InputReadError as error:
                 raise InputReadError(
                     "Cannot execute this selection: a formula evidence representation is unavailable"
                 ) from error
-            observed = claim.get("metadata", {}).get("formula")
-            if claim.get("kind") != "structure" or observed != formula:
+            representation = resolved.representation
+            observed = representation.metadata.get("formula")
+            if representation.kind != "structure" or observed != formula:
                 shown = "unknown" if observed is None else str(observed)
                 raise InputReadError(
                     f"Cannot execute this selection: formula evidence reports {shown}, not {formula}"
                 )
-
-
-def _source_from_document(document: object) -> SourceRef:
-    """Admit a claim's source identity at the selection boundary."""
-    if (type(document) is not dict or set(document) != {"upload_ref", "member"}
-            or type(document["upload_ref"]) is not str
-            or type(document["member"]) not in {str, type(None)}):
-        raise InputReadError("Cannot execute this selection: its representation source is malformed")
-    return SourceRef(document["upload_ref"], document["member"])

@@ -13,7 +13,7 @@ from nmr_input.errors import SpectrumReadError
 def read_bruker_pdata(
     processed_directory: str | Path,
     *,
-    required_nucleus: str | None = "1H",
+    required_nucleus: str | None = None,
     required_dimension: int | None = 1,
 ) -> SourceSpectrum:
     """Decode a selected 1r/procs pair and its endpoint-inclusive ppm axis."""

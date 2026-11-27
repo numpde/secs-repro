@@ -264,7 +264,7 @@ class JcampFrontendReferenceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_jcamp_spectrum(self._write_variant(contents))
 
-    def test_non_proton_spectrum_is_rejected(self):
+    def test_explicit_proton_constraint_rejects_carbon(self):
         contents = JCAMP_SPECTRUM.read_text().replace(
             "##.OBSERVE NUCLEUS=^1H",
             "##.OBSERVE NUCLEUS=^13C",
@@ -272,7 +272,7 @@ class JcampFrontendReferenceTest(unittest.TestCase):
         )
 
         with self.assertRaises(ValueError):
-            read_jcamp_spectrum(self._write_variant(contents))
+            read_jcamp_spectrum(self._write_variant(contents), required_nucleus="1H")
 
     def test_unsupported_axis_unit_is_rejected(self):
         contents = JCAMP_SPECTRUM.read_text().replace(

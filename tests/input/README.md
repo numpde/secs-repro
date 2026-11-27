@@ -6,7 +6,9 @@ The scientific worker uses this adapter for discovery and execution. Missing
 behavior must fail; do not add skips or reintroduce format-specific request
 contracts in test helpers.
 
-`make test/input` runs the input suite in the offline CPU image. Normative
+`make test/input` runs the direct package tests in `tests/input_core` and this
+worker acceptance suite in the offline CPU image. `make test/input/core` checks
+`nmr_input` independently, without importing SECS or loading a model cache. Normative
 discovery and adversarial checks can run separately with
 `make test/input/normative` and `make test/input/adversarial`.
 `make test/input/scenarios` checks multi-input interactions at the scientific

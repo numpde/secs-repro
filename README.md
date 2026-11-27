@@ -128,3 +128,37 @@ Docker-managed volumes; the shared API route and delivery queue remain separatel
 [GPU selection and checks after host software upgrades](notes/004_provider_execution.txt).
 
 [Terminal outcome policy](src/secs_inference/provider/outcomes.py).
+
+## Scientific input package
+
+`src/nmr_input/` owns source access, format discovery, source-bound selections,
+and spectrum decoding. It is temporarily installed by this repository's
+`secs-inference` distribution so it can be extracted as a standalone package.
+It has no dependency on SECS or its model runtime.
+
+```python
+from nmr_input.access import SourceAccess
+from nmr_input.refs import SourceRef
+from nmr_input.session import InputSession
+
+session = InputSession()
+access = SourceAccess({"sample": source_bytes}, scratch_directory)
+facts = session.discover(access, "inspection:1", SourceRef("sample"))
+# Select a representation from facts using its scientific metadata.
+resolved = session.resolve(access, "inspection:1", selected_id)
+decoded = resolved.decode(scratch_directory, processing="as_stored")
+ppm, intensities = decoded.spectrum.ppm, decoded.spectrum.intensities
+```
+
+Source references identify supplied bytes and optional ZIP members. Discovery
+reports spectra, FIDs, structures, peak tables, relationships, and localized
+issues. A session binds each selection to its context and source digests.
+Decoding returns the source grid and intensities, with `from_fid` and `magnitude`
+processing facts. Use `auto` for supported FIDs and `as_stored` for processed
+spectra, including saved NMRium shifts. The dense decoders support 1D data;
+discovery also describes representations they cannot decode.
+
+`secs_inference.provider.input_adapter` applies formula evidence and SECS's
+1D proton policy, then `secs_inference.spectra.secs` prepares the model grid.
+`make test/input/core` exercises the input package without a model cache;
+`make test/input` also checks its scientific-worker integration.

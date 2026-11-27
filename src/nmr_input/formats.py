@@ -1,4 +1,4 @@
-"""Recognize and decode the explicit scientific input formats admitted by SECS."""
+"""Recognize scientific representations and decode a selected source spectrum."""
 
 from dataclasses import dataclass
 import json
@@ -15,7 +15,7 @@ from nmr_input.access import ReadSource, ScopeLimitError, ScopeReader, SourceAcc
 from nmr_input.bruker import read_bruker_pdata
 from nmr_input.errors import SpectrumReadError
 from nmr_input.jcamp import read_jcamp_spectrum
-from secs_inference.spectra.secs import prepare_secs_spectrum
+from nmr_input.source import DecodedSpectrum, SourceSpectrum
 
 _LABEL = re.compile(r"^##([^=]+)=(.*)$")
 
@@ -356,10 +356,19 @@ def _discover_vendor_fids(reads: list[ReadSource]):
             ))
     return discovered, issues
 
-def prepare_representation(access: SourceAccess, claim: dict, current: list[ReadSource]):
-    """Decode the verified representation selected by the interpreter."""
-    locator = claim["locator"]
-    kind = claim["kind"]
+def decode_representation(directory: Path, representation: DiscoveredRepresentation,
+                          current: tuple[ReadSource, ...], *, processing: str) -> DecodedSpectrum:
+    """Decode verified source bytes with the explicitly selected processing."""
+    locator = representation.locator
+    kind = representation.kind
+    if kind not in {"spectrum", "fid"}:
+        raise InputReadError("Cannot decode this representation as a dense spectrum: select spectrum or FID data")
+    if representation.metadata.get("dimension") != 1:
+        raise InputReadError("Cannot decode this spectrum: the available decoders require established one-dimensional data")
+    if kind == "fid" and processing != "auto":
+        raise InputReadError("Cannot decode this FID as a frequency spectrum: select auto processing")
+    if kind != "fid" and processing != "as_stored":
+        raise InputReadError("Cannot decode this processed spectrum: processing must be as_stored")
     from_fid = False
     magnitude = False
     if locator.startswith("jcamp:"):
@@ -370,8 +379,8 @@ def prepare_representation(access: SourceAccess, claim: dict, current: list[Read
             block = blocks[block_index]
         except IndexError as error:
             raise InputReadError("Cannot execute this representation: its JCAMP block is no longer available") from error
-        with TemporaryDirectory(dir=access.directory, prefix="jcamp-") as directory:
-            path = Path(directory) / "spectrum.jdx"
+        with TemporaryDirectory(dir=directory, prefix="jcamp-") as scratch:
+            path = Path(scratch) / "spectrum.jdx"
             path.write_bytes(block)
             if kind == "fid":
                 from nmr_input.fid import process_jcamp_fid
@@ -379,44 +388,39 @@ def prepare_representation(access: SourceAccess, claim: dict, current: list[Read
                 from_fid = True
             else:
                 spectrum = read_jcamp_spectrum(path)
-            values = prepare_secs_spectrum(spectrum)
     elif locator == "bruker:processed":
-        by_role = {component["role"]: read for component, read in zip(claim["components"], current)}
-        with TemporaryDirectory(dir=access.directory, prefix="bruker-") as directory:
-            root = Path(directory)
+        by_role = {component.role: read for component, read in zip(representation.components, current)}
+        with TemporaryDirectory(dir=directory, prefix="bruker-") as scratch:
+            root = Path(scratch)
             (root / "1r").write_bytes(by_role["data"].contents)
             (root / "procs").write_bytes(by_role["parameters"].contents)
-            values = prepare_secs_spectrum(read_bruker_pdata(root))
+            spectrum = read_bruker_pdata(root)
     elif locator == "bruker:fid":
-        by_role = {component["role"]: read for component, read in zip(claim["components"], current)}
+        by_role = {component.role: read for component, read in zip(representation.components, current)}
         spectrum, magnitude = _process_bruker_fid(by_role["data"].contents, by_role["parameters"].contents)
-        values = prepare_secs_spectrum(spectrum)
         from_fid = True
     elif locator == "varian:fid":
-        by_role = {component["role"]: read for component, read in zip(claim["components"], current)}
+        by_role = {component.role: read for component, read in zip(representation.components, current)}
         spectrum, magnitude = _process_varian_fid(by_role["data"].contents, by_role["parameters"].contents)
-        values = prepare_secs_spectrum(spectrum)
         from_fid = True
     elif locator.startswith("nmrium:"):
         index = int(locator.split(":", 1)[1])
-        values = prepare_secs_spectrum(_nmrium_spectrum(current[0].contents, index))
+        spectrum = _nmrium_spectrum(current[0].contents, index)
     elif locator.startswith("nmrium-resource:"):
         index = int(locator.split(":", 1)[1])
-        by_role = {component["role"]: read for component, read in zip(claim["components"], current)}
-        with TemporaryDirectory(dir=access.directory, prefix="nmrium-") as directory:
-            path = Path(directory) / "spectrum.jdx"
+        by_role = {component.role: read for component, read in zip(representation.components, current)}
+        with TemporaryDirectory(dir=directory, prefix="nmrium-") as scratch:
+            path = Path(scratch) / "spectrum.jdx"
             path.write_bytes(by_role["resource"].contents)
             spectrum = read_jcamp_spectrum(path)
         shift = _nmrium_shift(by_role["state"].contents, index)
         if shift:
-            from nmr_input.source import SourceSpectrum
             spectrum = SourceSpectrum(ppm=spectrum.ppm + shift, intensities=spectrum.intensities)
-        values = prepare_secs_spectrum(spectrum)
     elif locator == "jeol:processed":
-        values = prepare_secs_spectrum(_read_jeol(current[0].contents))
+        spectrum = _read_jeol(current[0].contents)
     else:
         raise InputReadError("Cannot execute this representation: its decoder is unavailable")
-    return values, from_fid, magnitude
+    return DecodedSpectrum(spectrum, from_fid, magnitude)
 
 def _jcamp_blocks(contents: bytes) -> list[bytes]:
     try:
@@ -688,7 +692,7 @@ def _discover_jeol(read: ReadSource):
                       "reason": "Cannot inspect this JEOL source: incomplete spectrum data"}
     if dimension != 1:
         return None, {"source": source,
-                      "reason": f"Cannot inspect this JEOL source: {dimension}D data are unsupported; SECS requires 1D data"}
+                      "reason": f"Cannot inspect this JEOL source: {dimension}D data are unsupported; this reader supports 1D data"}
     if axis_unit != 26:
         return None, {"source": source,
                       "reason": "Cannot inspect this JEOL source: its stored axis is not in ppm"}
@@ -790,7 +794,7 @@ def _unsupported_nmrium_version(contents: bytes) -> str | None:
             and type(document.get("data")) is dict and document["version"] != 21):
         return (
             "Cannot inspect this NMRium state: schema version "
-            f"{document['version']} is unsupported; this provider accepts version 21"
+            f"{document['version']} is unsupported; this reader accepts version 21"
         )
     return None
 

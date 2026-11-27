@@ -19,7 +19,7 @@ _AFFN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?")
 def read_jcamp_spectrum(
     spectrum_file: str | Path,
     *,
-    required_nucleus: str | None = "1H",
+    required_nucleus: str | None = None,
 ) -> SourceSpectrum:
     """Read one processed real 1D spectrum from XYDATA or NTUPLES."""
     spectrum_path = Path(spectrum_file)

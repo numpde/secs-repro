@@ -242,7 +242,7 @@ class SelectedSpectrumTests(unittest.TestCase):
                     self.assertIn("Graph GA was not run", analysis["search"]["explanation"])
 
     def test_explicit_jcamp_member_and_bruker_pair_prepare_real_spectra(self):
-        adapter = InputAdapter(token_key=b"test" * 8)
+        adapter = InputAdapter()
         for kind in ("jcamp", "bruker"):
             with self.subTest(kind=kind), TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -256,7 +256,7 @@ class SelectedSpectrumTests(unittest.TestCase):
                             archive.write(PDATA / name, "chosen/pdata/7/" + name)
                         member = "chosen/pdata/7/1r"
                 access = SourceAccess({"upload:chosen": upload.read_bytes()}, root)
-                facts = adapter.discover(access, ATTEMPT, SourceRef("upload:chosen", member))
+                facts = adapter.inputs.discover(access, ATTEMPT, SourceRef("upload:chosen", member))
                 choice = next(item for item in facts["representations"] if item["kind"] == "spectrum")
                 formula = "C7H8ClN" if kind == "jcamp" else "C2H6O"
                 prepared = adapter.prepare(access, ATTEMPT, {
@@ -280,19 +280,19 @@ class SelectedSpectrumTests(unittest.TestCase):
                 data = (PDATA / "1r").read_bytes()
                 (root / "1r").write_bytes(data if substitution else data[:32])
                 with self.assertRaises(SpectrumReadError):
-                    read_bruker_pdata(root)
+                    read_bruker_pdata(root, required_nucleus="1H")
 
     def test_unusable_spectrum_feedback_names_the_window_that_needs_variation(self):
         with self.assertRaisesRegex(SpectrumReadError, "from -2 to 10 ppm.*variation"):
             prepare_secs_spectrum(SourceSpectrum(np.array([-2., 10.]), np.zeros(2)))
 
     def test_preparation_bug_stays_operational(self):
-        adapter = InputAdapter(token_key=b"test" * 8)
+        adapter = InputAdapter()
         with TemporaryDirectory() as directory:
             root = Path(directory)
             access = SourceAccess({"upload:chosen": JCAMP.read_bytes()}, root)
-            choice = adapter.discover(access, ATTEMPT, SourceRef("upload:chosen"))["representations"][0]
-            with patch("secs_inference.provider.input_formats.prepare_secs_spectrum",
+            choice = adapter.inputs.discover(access, ATTEMPT, SourceRef("upload:chosen"))["representations"][0]
+            with patch("secs_inference.provider.input_adapter.prepare_secs_spectrum",
                        side_effect=ValueError("program fault")):
                 with self.assertRaisesRegex(ValueError, "program fault"):
                     adapter.prepare(access, ATTEMPT, {

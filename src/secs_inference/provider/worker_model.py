@@ -117,7 +117,7 @@ class ScientificHandler:
         try:
             access = SourceAccess(_read_upload_snapshots(command), Path(command["directory"]))
             if command["operation"] == "inspect":
-                facts = self.input_adapter.discover(
+                facts = self.input_adapter.inputs.discover(
                     access,
                     command["attempt_ref"],
                     SourceRef(**command["source"]),
