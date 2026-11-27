@@ -64,7 +64,7 @@ class MockRunnerEndToEndTests(unittest.IsolatedAsyncioTestCase):
                               "provider_ref": "provider:test", "credential_file": "/credential", "ca_file": "/ca",
                               "exchange_seconds": 10, "retirement_seconds": 2}
                 _, _, publication = api_settings_with_material(api_fields,
-                    lambda _path, **options: credential if options["label"] == "API signing credential" else ca_bytes)
+                    lambda path, **_options: {"/credential": credential, "/ca": ca_bytes}[path])
                 apis = []
                 def new_api():
                     api = ProviderAPI(identity, transport(), expected_topology="dev-local")
@@ -110,7 +110,8 @@ class MockRunnerEndToEndTests(unittest.IsolatedAsyncioTestCase):
                     return controller
                 with patch.object(inbox, "_respond", side_effect=lose_first_ack):
                     await run_services(hello_api=new_api(), discovery_api=new_api(), provider_ref="provider:test",
-                                       config=config, scope=scope, claims=claims, stop=stop, assemble=assemble, worker=worker)
+                                       config=config, scope=scope, claims=claims, stop=stop, assemble=assemble, worker=worker,
+                                       prose_services=())
                 self.assertEqual(len(controllers), 1)
                 self.assertTrue(controllers[0].shutdown_ready)
                 self.assertFalse(claims.live_owners())
