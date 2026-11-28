@@ -24,6 +24,10 @@ from provider_core.execution import ConditionRecoveryExpired, ObservationGapExpi
 from provider_core.interpreter import InterpretationFailed as ModelsExhausted, ModelReportedInterpretationProblem, ModelWindowExpired
 from provider_core.validation.upstream.nmr.v1.attempt_response import AttemptAdmission
 from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.upload_response import UploadSet
+from nmr_diagnostics import DiagnosticSnapshot
+from secs_inference.provider.input_observation import PREPARATION_CODEC
+from secs_inference.provider.input_rejection import PreparationRejection
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from nmr_input.refs import SourceRef
@@ -50,7 +54,9 @@ def admission():
 
 
 class Sources:
-    members = ()
+    job_ref = "job:chosen"
+    membership = UploadSet(job_ref, ())
+    members = membership.members
     def __init__(self, events):
         self.events = events
     async def open(self, *, deadline, retire_readers):
@@ -509,7 +515,9 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_corrected_preparation_executes_once_and_success_retires_without_stopping_resident_worker(self):
         session, worker, _, events = self.make_session([
-            {"outcome": "input_rejected", "reason": "Choose a proton representation."},
+            {"outcome": "input_rejected", "rejection": PREPARATION_CODEC.encode(PreparationRejection(
+                (), DiagnosticSnapshot.from_message("Choose a proton representation.")
+            )).decode("utf-8")},
             {"outcome": "prepared", "prepared_handle": 7},
             {"outcome": "analysed", "analysis": {"candidates": [{"smiles": "CCO", "score": "1"}],
                 "retrieval": {"starting_candidates": 1}, "search": {"outcome": "optimized"}, "preparation": {}, "inference": {}}},
@@ -546,7 +554,9 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_late_preparation_rejection_does_not_start_another_model_turn(self):
         session, worker, chat, _ = self.make_session(
-            [{"outcome": "input_rejected", "reason": "Choose another representation."}],
+            [{"outcome": "input_rejected", "rejection": PREPARATION_CODEC.encode(PreparationRejection(
+                (), DiagnosticSnapshot.from_message("Choose another representation.")
+            )).decode("utf-8")}],
             [[choice("first")], [choice("second")]],
         )
         session.interpretation_seconds = 0.05

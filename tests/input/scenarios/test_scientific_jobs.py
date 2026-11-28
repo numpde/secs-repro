@@ -52,7 +52,7 @@ class ScientificJobScenarios(WorkerCase, unittest.IsolatedAsyncioTestCase):
         async def prepare(choice):
             response = self.request('prepare', selection=asdict(choice))
             if response['outcome'] == 'input_rejected':
-                raise PreparationRejected(response['reason'])
+                raise response['rejection_signal']
             return response
         result = await session.run(prepare)
         self.assertEqual(result['outcome'], 'prepared')
@@ -82,7 +82,7 @@ class ScientificJobScenarios(WorkerCase, unittest.IsolatedAsyncioTestCase):
         async def prepare(action):
             response = self.request('prepare', selection=asdict(action))
             if response['outcome'] == 'input_rejected':
-                raise PreparationRejected(response['reason'])
+                raise response['rejection_signal']
             return response
         with self.assertRaises(InterpretationFailed) as caught:
             await session.run(prepare)
@@ -210,7 +210,7 @@ class ScientificJobScenarios(WorkerCase, unittest.IsolatedAsyncioTestCase):
                   'explanation': 'Use the complete proton spectrum despite the separately reported corrupt member.'}
         rejected = self.search(selection=choice)
         self.assertEqual(rejected['outcome'], 'input_rejected')
-        self.assertIn('processing', rejected['reason'].lower())
+        self.assertIn('processing', rejected['correction'].lower())
         self.assertEqual(self.inference.mock_calls, [])
         self.assertEqual(self.candidates.mock_calls, [])
         response = self.search(selection={**choice, 'processing': 'as_stored'})

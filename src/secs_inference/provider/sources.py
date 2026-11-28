@@ -2,7 +2,6 @@
 
 import asyncio
 from dataclasses import asdict
-import json
 from pathlib import Path
 from time import monotonic
 
@@ -11,6 +10,7 @@ from provider_core.uploads import JobUploads, UploadFailed, UploadInputRejected,
 from provider_core.upload_workspace import UploadWorkspace
 
 from nmr_input.errors import InputReadError
+from nmr_diagnostics import Sensitivity, sensitivity
 
 
 class SourceSetChanged(InputReadError):
@@ -18,9 +18,9 @@ class SourceSetChanged(InputReadError):
 
     def __init__(self, members):
         self.members = members
-        super().__init__("The available Uploads changed; choose from the current list: " + json.dumps(
-            [asdict(member) for member in members], ensure_ascii=False,
-        ))
+        members_document = [asdict(member) for member in members]
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            super().__init__(t"The available Uploads changed; choose from the current list: {members_document}")
 
 
 class SourceDeadlineBeforeDispatch(Exception):
@@ -36,13 +36,13 @@ class AttemptSources:
         self.store_origin, self.directory = store_origin, directory
         self.max_upload_bytes, self.max_total_bytes = max_upload_bytes, max_total_bytes
         self.retirement_seconds, self.stopping = retirement_seconds, stopping
-        self._uploads = {}
+        self.membership = None
         self._invalidated = set()
         self._workspace = None
 
     @property
     def members(self):
-        return tuple(self._uploads.values())
+        return () if self.membership is None else self.membership.members
 
     async def open(self, *, deadline, retire_readers):
         self.uploads = JobUploads(
@@ -57,12 +57,12 @@ class AttemptSources:
             retire_readers=retire_readers,
         )
         self._workspace.open()
-        self._uploads = {member.upload_ref: member for member in (await self.uploads.inspect()).members}
+        self.membership = await self.uploads.inspect()
 
     async def acquire(self, ref, *, deadline):
         if monotonic() >= deadline:
             raise SourceDeadlineBeforeDispatch()
-        if ref not in self._uploads:
+        if not any(member.upload_ref == ref for member in self.members):
             raise InputReadError("Choose an Upload listed for this Job; the selected identity is not in that list.")
         if ref in self._workspace.receipts and ref not in self._invalidated:
             return self._workspace.receipts[ref]
@@ -83,16 +83,17 @@ class AttemptSources:
                     raise change from None
             raise
 
-    def _adopt(self, members):
-        current = {member.upload_ref: member for member in members}
-        if current == self._uploads:
+    def _adopt(self, membership):
+        previous = {member.upload_ref: member for member in self.members}
+        current = {member.upload_ref: member for member in membership.members}
+        self.membership = membership
+        if current == previous:
             return None
-        self._invalidated.update(ref for ref, member in self._uploads.items() if current.get(ref) != member)
-        self._uploads = current
-        return SourceSetChanged(members)
+        self._invalidated.update(ref for ref, member in previous.items() if current.get(ref) != member)
+        return SourceSetChanged(membership.members)
 
     async def reconcile(self):
-        return self._adopt((await self.uploads.inspect()).members)
+        return self._adopt(await self.uploads.inspect())
 
     def evidence(self):
         receipts = {} if self._workspace is None else self._workspace.receipts
@@ -100,7 +101,9 @@ class AttemptSources:
                 for ref, receipt in receipts.items()}
 
     def worker_inputs(self):
-        receipts = {ref: receipt for ref, receipt in self._workspace.receipts.items() if ref in self._uploads and ref not in self._invalidated}
+        members = {member.upload_ref for member in self.members}
+        receipts = {ref: receipt for ref, receipt in self._workspace.receipts.items()
+                    if ref in members and ref not in self._invalidated}
         return {"job_ref": self.job_ref, "directory": str(self.directory),
                 "receipts": {ref: asdict(receipt) for ref, receipt in receipts.items()},
                 "max_upload_bytes": self.max_upload_bytes, "max_total_bytes": self.max_total_bytes}

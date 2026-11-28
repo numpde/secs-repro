@@ -71,8 +71,8 @@ class CheminfoCase(CheminfoFixtures, WorkerCase):
 
     def assert_rejected(self, response, *keywords):
         self.assertEqual(response['outcome'], 'input_rejected')
-        self.assert_safe_reason(response['reason'])
+        self.assert_safe_reason(response['correction'])
         for keyword in keywords:
-            self.assertIn(keyword.lower(), response['reason'].lower())
+            self.assertIn(keyword.lower(), response['correction'].lower())
         self.assertEqual(self.inference.mock_calls, [])
         self.assertEqual(self.candidates.mock_calls, [])

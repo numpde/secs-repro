@@ -29,8 +29,8 @@ def prepare_secs_spectrum(source: SourceSpectrum) -> Float32Array:
     maximum = float(np.max(resampled))
     if not np.all(np.isfinite(resampled)) or maximum <= minimum:
         raise SpectrumReadError(
-            f"Cannot prepare this spectrum: the SECS window from {SECS_PPM_FROM:g} to {SECS_PPM_TO:g} ppm needs finite "
-            "intensities with some variation to normalize."
+            t"Cannot prepare this spectrum: the SECS window from {SECS_PPM_FROM:g} to {SECS_PPM_TO:g} ppm needs finite "
+            t"intensities with some variation to normalize."
         )
     return ((resampled - minimum) / (maximum - minimum)).astype(np.float32)
 

@@ -14,7 +14,6 @@ from provider_core.startup_file import StartupFileRejected, read_startup_file
 from secs_inference.provider.configuration_error import ConfigurationError
 from secs_inference.provider.diagnostics import exception_evidence
 from secs_inference.provider.outcomes import AnalysisOutcome, NO_STARTING_CANDIDATES_MESSAGE
-from secs_inference.provider.formula_notation import normalize_formula_notation
 
 if TYPE_CHECKING:
     from secs_inference.provider.input_adapter import PreparedSpectrum
@@ -92,7 +91,7 @@ class ScientificHandler:
         self._next_handle = 0
 
     def __call__(self, command: dict) -> dict:
-        from secs_inference.elucidation import FormulaError
+        from secs_inference.provider.input_rejection import InputPreparationRejected
         from nmr_input.refs import SourceRef
         from nmr_input.errors import InputReadError
         from nmr_input.access import SourceAccess
@@ -122,18 +121,28 @@ class ScientificHandler:
                     command["attempt_ref"],
                     SourceRef(**command["source"]),
                 )
-                return {"outcome": "inspected", "facts": facts}
+                from secs_inference.provider.input_observation import INVENTORY_CODEC
+
+                return {"outcome": "inspected", "facts": INVENTORY_CODEC.encode(facts).decode("utf-8")}
             if command["operation"] != "prepare":
                 raise AssertionError("No scientific operation is bound to the worker request")
-            from secs_inference.elucidation import canonical_formula
             spectrum = self.input_adapter.prepare(access, command["attempt_ref"], command["selection"])
-            formula = canonical_formula(normalize_formula_notation(command["selection"]["formula"]))
             spectrum.values.flags.writeable = False
             self._next_handle += 1
-            self._prepared = _PreparedSearch(self._next_handle, command["attempt_ref"], spectrum, formula)
+            self._prepared = _PreparedSearch(self._next_handle, command["attempt_ref"], spectrum, spectrum.formula)
             return {"outcome": "prepared", "prepared_handle": self._prepared.handle}
-        except (InputReadError, SpectrumReadError, FormulaError) as error:
-            return {"outcome": "input_rejected", "reason": str(error)[:2048]}
+        except InputPreparationRejected as error:
+            from secs_inference.provider.input_observation import PREPARATION_CODEC
+
+            return {"outcome": "input_rejected", "rejection": PREPARATION_CODEC.encode(error.rejection).decode("utf-8")}
+        except (InputReadError, SpectrumReadError) as error:
+            if command["operation"] == "inspect":
+                from nmr_input.inspection import InspectionIssue
+                from secs_inference.provider.input_observation import REJECTION_CODEC
+
+                issue = InspectionIssue(SourceRef(**command["source"]), error)
+                return {"outcome": "input_rejected", "rejection": REJECTION_CODEC.encode(issue).decode("utf-8")}
+            raise
 
     def _execute(self, prepared, formula):
         """Search the exact admitted in-memory input without reopening sources."""

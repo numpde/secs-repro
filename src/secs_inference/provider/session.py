@@ -137,9 +137,20 @@ class SecsSession:
                                            deadline, require_execution=require_execution)
         except WorkerDeadlineBeforeDispatch as cause:
             raise ModelWindowExpired() from cause
+        from provider_core.conversation import ToolRejected
+        from provider_core.model_feedback import ModelFeedbackBudgetExceeded
+        from secs_inference.provider.input_observation import INVENTORY_CODEC, REJECTION_CODEC, inspection_feedback, inspection_rejection
+
         if response["outcome"] == "input_rejected":
-            raise InputReadError(response["reason"])
-        return response["facts"]
+            issue = REJECTION_CODEC.decode(response["rejection"].encode("utf-8"))
+            raise inspection_rejection(issue, source=source, job_ref=self.sources.job_ref,
+                                       uploads=self.sources.membership, secrets=self._secrets)
+        inventory = INVENTORY_CODEC.decode(response["facts"].encode("utf-8"))
+        try:
+            return inspection_feedback(inventory, job_ref=self.sources.job_ref,
+                                       uploads=self.sources.membership, secrets=self._secrets)
+        except ModelFeedbackBudgetExceeded as error:
+            raise ToolRejected(error) from error
 
     async def _prepare_choice(self, require_execution):
         async def prepare(decision):
@@ -149,17 +160,25 @@ class SecsSession:
             self._choices.append(choice)
             change = await self.sources.reconcile()
             if change is not None:
-                choice["reading_error"] = str(change)
+                rejection = PreparationRejected(change)
+                choice["reading_error"] = {"diagnostic_ref": rejection.error.occurrence}
                 if monotonic() >= self._conversation.deadline:
                     raise InterpretationFailed("selecting an input representation", "the interpretation deadline elapsed without a usable decision")
-                raise PreparationRejected(str(change))
+                raise rejection from change
             response = await self._request({"operation": "prepare", "selection": choice}, self._deadline,
                                            require_execution=require_execution)
             if response["outcome"] == "input_rejected":
-                choice["reading_error"] = response["reason"]
+                from secs_inference.provider.input_observation import PREPARATION_CODEC, preparation_rejection
+                from nmr_input.refs import source_document
+
+                rejected = PREPARATION_CODEC.decode(response["rejection"].encode("utf-8"))
+                rejection = preparation_rejection(rejected, job_ref=self.sources.job_ref,
+                                                  uploads=self.sources.membership, secrets=self._secrets)
+                choice["reading_error"] = {"diagnostic_ref": rejected.diagnostic.occurrence,
+                                           "sources": [source_document(source) for source in rejected.sources]}
                 if monotonic() >= self._conversation.deadline:
                     raise InterpretationFailed("selecting an input representation", "the interpretation deadline elapsed without a usable decision")
-                raise PreparationRejected(response["reason"])
+                raise rejection
             self._handle = response["prepared_handle"]
             self._quiescent = False
             self._prepared = PreparedAnalysis(ProtectedEvidence("secs.prepared.input.v1", _document({

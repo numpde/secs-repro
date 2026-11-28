@@ -26,7 +26,7 @@ class SelectionRefusalTests(WorkerCase):
         self.upload('synthetic-2d.jdx')
         item = self.one(self.discover(), nucleus=None)
         self.rejected(self.selection(item['id']),
-                      'selected 2D spectrum', 'requires 1D spectrum')
+                      'dimension=2', 'requires established one-dimensional data')
 
     def selection(self, identity):
         return {'representation_id': identity, 'formula': 'C22H36O7',
@@ -36,9 +36,9 @@ class SelectionRefusalTests(WorkerCase):
     def rejected(self, selection, *evidence):
         response = self.search(selection=selection)
         self.assertEqual(response['outcome'], 'input_rejected')
-        self.assert_safe_reason(response['reason'])
+        self.assert_safe_reason(response['correction'])
         for term in evidence:
-            self.assertIn(term.lower(), response['reason'].lower())
+            self.assertIn(term.lower(), response['correction'].lower())
         self.assertEqual(self.inference.mock_calls, [])
         self.assertEqual(self.candidates.mock_calls, [])
 
@@ -57,7 +57,7 @@ class SelectionRefusalTests(WorkerCase):
         self.upload('proton.jdx', 'upload:alternative')
         for fixture, kind, nucleus, evidence in (
             ('peaks.jdx', 'peak_table', '1H', ('selected peak table', 'requires 1H spectrum')),
-            ('carbon.jdx', 'spectrum', '13C', ('selected 13C spectrum', 'requires 1H spectrum')),
+            ('carbon.jdx', 'spectrum', '13C', ("nucleus='13C'", 'requires 1H spectrum')),
         ):
             with self.subTest(fixture=fixture):
                 self.upload(fixture)
@@ -178,7 +178,7 @@ class SelectionRefusalTests(WorkerCase):
         item = self.one(self.discover())
         response = self.search(attempt_ref=OTHER_ATTEMPT_REF, selection=self.selection(item['id']))
         self.assertEqual(response['outcome'], 'input_rejected')
-        self.assert_safe_reason(response['reason'])
-        self.assertIn('representation', response['reason'].lower())
+        self.assert_safe_reason(response['correction'])
+        self.assertIn('representation', response['correction'].lower())
         self.assertEqual(self.inference.mock_calls, [])
         self.assertEqual(self.candidates.mock_calls, [])

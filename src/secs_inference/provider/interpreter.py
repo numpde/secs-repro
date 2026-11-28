@@ -37,12 +37,6 @@ class InterpretationProblemReport(Exception):
     """Private model report retained only for protected operator evidence."""
 
 
-class _ScientificRejection(ToolRejected):
-    def __init__(self, stage, reason, feedback):
-        super().__init__(feedback)
-        self.stage, self.reason = stage, reason
-
-
 class InterpretationSession:
     """Own scientific decisions while the SDK owns one conversation transcript."""
 
@@ -71,14 +65,14 @@ class InterpretationSession:
                         if not _contains_formula_quote(self.specification_text, quote):
                             raise InputArgumentsError(FORMULA_QUOTE_NOT_IN_JOB)
             except InputArgumentsError as error:
-                raise _ScientificRejection("tool_call", str(error), f"{error}. Correct this call.") from error
+                raise ToolRejected(error) from error
             if isinstance(action, SourceRef):
                 try:
                     if monotonic() >= not_after:
                         raise ModelWindowExpired()
                     facts = await self.inspect(action, not_after)
                 except InputReadError as error:
-                    raise _ScientificRejection("inspection", str(error), str(error)) from error
+                    raise ToolRejected(error) from error
                 return ToolReply(facts)
             if monotonic() >= self.deadline:
                 raise InterpretationFailed("selecting an input representation", "the interpretation deadline elapsed without a usable decision")
@@ -98,10 +92,8 @@ class InterpretationSession:
             raise InterpretationFailed("selecting an input representation", str(error)) from error
         finally:
             self.rejections = [
-                {"stage": failure.stage, "reason": failure.reason}
-                if isinstance(failure, _ScientificRejection) else {"stage": "tool_call", "reason": str(failure)}
+                {"diagnostic_ref": failure.occurrence}
                 for _, _, failure in self.conversation.correction_failures
-                if not isinstance(failure, PreparationRejected)
             ]
 
     async def retire(self):

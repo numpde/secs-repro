@@ -47,7 +47,7 @@ def _request(handler, document):
         receipts[ref] = asdict(VerifiedUploadFile("job:fixture", ref, len(contents),
             "sha256:" + sha256(contents).hexdigest(), path.name))
     command = {key: value for key, value in document.items() if key != "files"}
-    return handler(command | {"receipts": receipts, "max_upload_bytes": 128 * 1024 * 1024,
+    return handler(command | {"job_ref": "job:fixture", "receipts": receipts, "max_upload_bytes": 128 * 1024 * 1024,
                               "max_total_bytes": 256 * 1024 * 1024})
 
 
@@ -55,11 +55,14 @@ def _selection(handler, files, directory, formula="C7H8ClN"):
     inspected = _request(handler, {"operation": "inspect", "files": files, "directory": str(directory),
                          "attempt_ref": ATTEMPT,
                          "source": {"upload_ref": "upload:chosen", "member": None}})
-    choices = [item for item in inspected["facts"]["representations"]
-               if item["kind"] == "spectrum" and item["metadata"].get("nucleus") == "1H"]
+    from secs_inference.provider.input_observation import INVENTORY_CODEC
+
+    inventory = INVENTORY_CODEC.decode(inspected["facts"].encode("utf-8"))
+    choices = [item for item in inventory.representations
+               if item.kind == "spectrum" and item.metadata.get("nucleus") == "1H"]
     if len(choices) != 1:
         raise AssertionError(f"Expected one proton spectrum, found {len(choices)}")
-    return {"representation_id": choices[0]["id"], "formula": formula,
+    return {"representation_id": choices[0].id, "formula": formula,
             "formula_evidence": {"kind": "job_specification", "quote": "C7H8ClN"}, "processing": "as_stored",
             "explanation": "The discovered representation is the requested proton spectrum."}
 
@@ -257,10 +260,10 @@ class SelectedSpectrumTests(unittest.TestCase):
                         member = "chosen/pdata/7/1r"
                 access = SourceAccess({"upload:chosen": upload.read_bytes()}, root)
                 facts = adapter.inputs.discover(access, ATTEMPT, SourceRef("upload:chosen", member))
-                choice = next(item for item in facts["representations"] if item["kind"] == "spectrum")
+                choice = next(item for item in facts.representations if item.kind == "spectrum")
                 formula = "C7H8ClN" if kind == "jcamp" else "C2H6O"
                 prepared = adapter.prepare(access, ATTEMPT, {
-                    "representation_id": choice["id"], "formula": formula,
+                    "representation_id": choice.id, "formula": formula,
                     "formula_evidence": {"kind": "job_specification", "quote": formula}, "processing": "as_stored",
                     "explanation": "Explicit integration choice.",
                 })
@@ -291,12 +294,12 @@ class SelectedSpectrumTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             access = SourceAccess({"upload:chosen": JCAMP.read_bytes()}, root)
-            choice = adapter.inputs.discover(access, ATTEMPT, SourceRef("upload:chosen"))["representations"][0]
+            choice = adapter.inputs.discover(access, ATTEMPT, SourceRef("upload:chosen")).representations[0]
             with patch("secs_inference.provider.input_adapter.prepare_secs_spectrum",
                        side_effect=ValueError("program fault")):
                 with self.assertRaisesRegex(ValueError, "program fault"):
                     adapter.prepare(access, ATTEMPT, {
-                        "representation_id": choice["id"], "formula": "C7H8ClN",
+                        "representation_id": choice.id, "formula": "C7H8ClN",
                         "formula_evidence": {"kind": "job_specification", "quote": "C7H8ClN"},
                         "processing": "as_stored", "explanation": "Direct proton spectrum.",
                     })

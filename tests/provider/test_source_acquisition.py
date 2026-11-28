@@ -53,14 +53,16 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_open_delegates_workspace_and_membership_to_sdk(self):
         sources = self.sources()
-        member = SimpleNamespace(upload_ref="upload:fixture")
-        uploads = SimpleNamespace(inspect=AsyncMock(return_value=SimpleNamespace(members=(member,))))
+        member = UploadMember("upload:fixture", "fixture", 1, None)
+        observed = UploadSet("job:fixture", (member,))
+        uploads = SimpleNamespace(inspect=AsyncMock(return_value=observed))
         workspace = SimpleNamespace(open=lambda: None, retire=AsyncMock())
         readers = AsyncMock()
         with patch("secs_inference.provider.sources.JobUploads", return_value=uploads), patch(
                 "secs_inference.provider.sources.UploadWorkspace", return_value=workspace) as owner:
             await sources.open(deadline=monotonic() + 10, retire_readers=readers)
         self.assertEqual(sources.members, (member,))
+        self.assertIs(sources.membership, observed)
         self.assertIs(owner.call_args.kwargs["retire_readers"], readers)
         await sources.retire()
         workspace.retire.assert_awaited_once()
@@ -76,7 +78,7 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
         sources = self.sources()
         ref = "upload:fixture"
         receipt = object()
-        sources._uploads = {ref: object()}
+        sources.membership = UploadSet("job:fixture", (UploadMember(ref, "fixture", 1, None),))
         sources._workspace = SimpleNamespace(receipts={ref: receipt}, acquire=AsyncMock())
         self.assertIs(await sources.acquire(ref, deadline=monotonic() + 1), receipt)
         sources._workspace.acquire.assert_not_awaited()
@@ -87,7 +89,7 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
                 sources = self.sources()
                 ref = "upload:fixture"
                 member = SimpleNamespace(upload_ref=ref)
-                sources._uploads = {ref: member}
+                sources.membership = UploadSet("job:fixture", (member,))
                 rejection = UploadInputRejected("fixture rejection")
                 sources._workspace = SimpleNamespace(receipts={}, acquire=AsyncMock(side_effect=rejection))
                 members = () if changed else (member,)
@@ -137,12 +139,12 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
                 ref = "upload:fixture"
                 original = UploadMember(ref, "original", 1, None)
                 replacement = UploadMember(ref, "renamed", 1, None)
-                sources._uploads = {ref: original}
+                sources.membership = UploadSet("job:fixture", (original,))
                 stale, fresh = object(), object()
                 sources._workspace = SimpleNamespace(receipts={ref: stale}, acquire=AsyncMock(return_value=fresh))
-                sources._adopt(() if removed else (replacement,))
+                sources._adopt(UploadSet("job:fixture", () if removed else (replacement,)))
                 if removed:
-                    sources._adopt((original,))
+                    sources._adopt(UploadSet("job:fixture", (original,)))
                 self.assertEqual(sources.worker_inputs()["receipts"], {})
                 self.assertIs(await sources.acquire(ref, deadline=monotonic() + 1), fresh)
                 sources._workspace.acquire.assert_awaited_once_with(ref)
@@ -152,7 +154,7 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(problem_code=code):
                 sources = self.sources()
                 ref = "upload:fixture"
-                sources._uploads = {ref: UploadMember(ref, "original", 1, None)}
+                sources.membership = UploadSet("job:fixture", (UploadMember(ref, "original", 1, None),))
                 refusal = ApiFailure("request Upload access", "fixture refusal", response=HttpResponse(404, (), b""))
                 refusal.problem_code = code
                 failure = UploadFailed("fixture transfer refusal", cause=refusal)

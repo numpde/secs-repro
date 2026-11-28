@@ -29,13 +29,23 @@ through its commit-pinned release listing. Wheelhouse verifies the listing's
 wheel hash before use. Update the declaration and lock together when adopting
 a new release.
 
+The current typed diagnostic integration is a candidate draft for Python 3.14,
+SDK 0.8 and nmr-input 0.2. It has focused installed-wheel proof; the production
+dependency declarations and terminal SDK outcome integration still need migration.
+The default make lane above does not qualify this draft against those candidates.
+Local candidate commands, hashes, output and scope are retained under
+`qualification/diagnostic-integration/` (ignored qualification evidence).
 
 ## Consumer contract
 
 The existing worker `inspect` request identifies an Upload or exact ZIP member.
 Discovery must not start inference or candidate retrieval; invalid selections
 must fail before either operation.
-Its `facts` should contain `representations`, `complete` and localized `issues`.
+The child transports a typed `Inventory` through the shared SDK codec in
+`facts`. The controller binds its sources to the API-observed Upload membership,
+then the SDK freezes the model view with `representations`, `complete` and
+localized `issues`. The SDK bounds that entire projected view at 256 KiB;
+withholding diagnostic details does not change scientific completeness.
 Each representation has an opaque `id`, `kind`, exact `sources` (Upload/member
 pairs), scientific `metadata`, and `related_ids` where relationships are known.
 Metadata assertions concern observed nucleus, dimensionality, point count,
@@ -61,8 +71,9 @@ operational storage failures remain operational errors. If an implementation
 introduces further inspection limits, their effect needs its own acceptance
 contract rather than an implicit interpretation of `complete`.
 
-Every issue identifies the affected Upload/member and carries a nonblank,
-printable reason without private workspace paths. The reason names the evidence
+Every model-view issue identifies the affected Upload/member and carries
+`diagnostic={diagnostic_ref, message}`. The reference identifies the captured
+occurrence; the message excludes private workspace paths. It names the evidence
 that blocks inspection or execution, such as an incomplete dataset or the exact
 missing companion. Tests assert those durable facts within one attributed issue;
 they do not prescribe parser tokens or a machine category without a consumer.

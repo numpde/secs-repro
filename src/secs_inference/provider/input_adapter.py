@@ -6,8 +6,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from nmr_input.access import SourceAccess
-from nmr_input.errors import InputReadError
-from nmr_input.formats import safe_text
+from nmr_input.errors import InputReadError, SpectrumReadError
+from nmr_diagnostics import DiagnosticSnapshot, Sensitivity, sensitivity, snapshot
+from secs_inference.provider.input_rejection import InputPreparationRejected
 from nmr_input.refs import SourceRef
 from nmr_input.session import InputSession
 from secs_inference.provider.input_operations import (
@@ -24,6 +25,7 @@ class PreparedSpectrum:
     representation_id: str
     sources: tuple[SourceRef, ...]
     values: NDArray[np.float32]
+    formula: str
     from_fid: bool = False
     magnitude: bool = False
 
@@ -41,54 +43,60 @@ class InputAdapter:
         selection: dict,
     ) -> PreparedSpectrum:
         """Verify one issued representation and prepare exactly that choice."""
-        required = {"representation_id", "formula", "formula_evidence", "processing", "explanation"}
-        if type(selection) is not dict or set(selection) != required:
-            missing = required - set(selection) if type(selection) is dict else required
-            if "representation_id" in missing:
-                raise InputReadError("Cannot execute this selection: a representation identity is required")
-            if "formula" in missing:
-                raise InputReadError("Cannot execute this selection: a molecular formula is required")
-            if "formula_evidence" in missing:
-                raise InputReadError("Cannot execute this selection: formula evidence is required")
-            if "processing" in missing:
-                raise InputReadError("Cannot execute this selection: an explicit processing choice is required")
-            raise InputReadError("Cannot execute this selection: its fields do not match the selection contract")
-        for name in ("representation_id", "formula", "processing", "explanation"):
-            if type(selection[name]) is not str or not selection[name].strip():
-                raise InputReadError(f"Cannot execute this selection: {name.replace('_', ' ')} must be nonempty text")
+        sources = ()
+        try:
+            required = {"representation_id", "formula", "formula_evidence", "processing", "explanation"}
+            if type(selection) is not dict or set(selection) != required:
+                missing = required - set(selection) if type(selection) is dict else required
+                if "representation_id" in missing:
+                    raise InputReadError("Cannot execute this selection: a representation identity is required")
+                if "formula" in missing:
+                    raise InputReadError("Cannot execute this selection: a molecular formula is required")
+                if "formula_evidence" in missing:
+                    raise InputReadError("Cannot execute this selection: formula evidence is required")
+                if "processing" in missing:
+                    raise InputReadError("Cannot execute this selection: an explicit processing choice is required")
+                raise InputReadError("Cannot execute this selection: its fields do not match the selection contract")
+            for field in ("representation_id", "formula", "processing", "explanation"):
+                if type(selection[field]) is not str or not selection[field].strip():
+                    with sensitivity(Sensitivity.PUBLIC):
+                        raise InputReadError(t"Cannot execute this selection: {field=} must be nonempty text")
 
-        resolved = self.inputs.resolve(access, attempt_ref, selection["representation_id"])
-        representation = resolved.representation
-        self._verify_formula_evidence(access, attempt_ref, selection["formula"], selection["formula_evidence"])
-        metadata = representation.metadata
-        kind = representation.kind
-        if kind == "structure":
-            raise InputReadError("Cannot execute the selected structure: SECS requires 1H spectrum data")
-        if kind == "peak_table":
-            raise InputReadError("Cannot execute the selected peak table: SECS requires 1H spectrum data")
-        if kind == "fid":
-            if selection["processing"] != "auto":
-                raise InputReadError("Cannot execute the selected FID as stored: SECS requires processing")
-        dimension = metadata.get("dimension")
-        if dimension != 1:
-            name = "unknown-dimensional" if dimension is None else f"{dimension}D"
-            raise InputReadError(f"Cannot execute the selected {name} spectrum: SECS requires 1D spectrum data with established dimensionality")
-        nucleus = metadata.get("nucleus")
-        if nucleus != "1H":
-            name = "unknown-nucleus" if nucleus is None else safe_text(str(nucleus))
-            raise InputReadError(f"Cannot execute the selected {name} spectrum: SECS requires 1H spectrum data")
-        if kind != "fid" and selection["processing"] != "as_stored":
-            raise InputReadError("Cannot execute the selected processed spectrum: processing must be as_stored")
+            resolved = self.inputs.resolve(access, attempt_ref, selection["representation_id"])
+            representation = resolved.representation
+            formula = self._verify_formula_evidence(access, attempt_ref, selection["formula"], selection["formula_evidence"])
+            sources = tuple(component.source for component in representation.components)
+            with sensitivity(Sensitivity.INPUT, independent=True):
+                metadata = representation.metadata
+                kind = representation.kind
+                if kind == "structure":
+                    raise InputReadError("Cannot execute the selected structure: SECS requires 1H spectrum data")
+                if kind == "peak_table":
+                    raise InputReadError("Cannot execute the selected peak table: SECS requires 1H spectrum data")
+                if kind == "fid":
+                    if selection["processing"] != "auto":
+                        raise InputReadError("Cannot execute the selected FID as stored: SECS requires processing")
+                dimension = metadata.get("dimension")
+                if dimension != 1:
+                    raise InputReadError(t"Cannot execute this spectrum with {dimension=}: SECS requires established one-dimensional data")
+                nucleus = metadata.get("nucleus")
+                if nucleus != "1H":
+                    raise InputReadError(t"Cannot execute this spectrum with {nucleus=}: SECS requires 1H spectrum data")
+                if kind != "fid" and selection["processing"] != "as_stored":
+                    raise InputReadError("Cannot execute the selected processed spectrum: processing must be as_stored")
 
-        decoded = resolved.decode(access.directory, processing=selection["processing"])
-        values = prepare_secs_spectrum(decoded.spectrum)
-        return PreparedSpectrum(
-            selection["representation_id"],
-            tuple(component.source for component in representation.components),
-            values,
-            decoded.from_fid,
-            decoded.magnitude,
-        )
+                decoded = resolved.decode(access.directory, processing=selection["processing"])
+                values = prepare_secs_spectrum(decoded.spectrum)
+                return PreparedSpectrum(
+                    selection["representation_id"],
+                    sources,
+                    values,
+                    formula,
+                    decoded.from_fid,
+                    decoded.magnitude,
+                )
+        except (InputReadError, SpectrumReadError) as error:
+            raise InputPreparationRejected(snapshot(error), sources=sources) from error
 
     def _verify_formula_evidence(self, access, attempt_ref, formula, evidence):
         from secs_inference.elucidation import FormulaError, canonical_formula
@@ -106,7 +114,7 @@ class InputAdapter:
                 raise InputReadError(QUOTED_FORMULA_UNPARSEABLE) from error
             if quoted != formula:
                 raise InputReadError(FORMULA_COMPOSITION_MISMATCH)
-            return
+            return formula
         if (type(evidence) is not dict or set(evidence) != {"kind", "representation_ids"}
                 or evidence.get("kind") != "representations"
                 or type(evidence.get("representation_ids")) is not list
@@ -125,7 +133,10 @@ class InputAdapter:
             representation = resolved.representation
             observed = representation.metadata.get("formula")
             if representation.kind != "structure" or observed != formula:
-                shown = "unknown" if observed is None else str(observed)
-                raise InputReadError(
-                    f"Cannot execute this selection: formula evidence reports {shown}, not {formula}"
-                )
+                with sensitivity(Sensitivity.INPUT, independent=True):
+                    diagnostic = DiagnosticSnapshot.from_message(
+                        t"Cannot execute this selection: formula evidence reports {observed=}, not {formula=}."
+                    )
+                sources = tuple(component.source for component in representation.components)
+                raise InputPreparationRejected(diagnostic, sources=sources)
+        return formula

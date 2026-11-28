@@ -1,0 +1,49 @@
+"""Bind scientific inspection sources to SDK-owned transport and model views."""
+
+from nmr_input.inspection import InspectionIssue, Inventory
+from provider_core.model_feedback import UploadDiagnostic, UploadFeedback
+from provider_core.payload import JsonDataclassCodec
+
+from secs_inference.provider.input_rejection import PreparationRejection
+
+
+PREPARATION_CODEC = JsonDataclassCodec.for_type(PreparationRejection)
+INVENTORY_CODEC = JsonDataclassCodec.for_type(Inventory)
+REJECTION_CODEC = JsonDataclassCodec.for_type(InspectionIssue)
+
+
+def _feedback_owner(*, job_ref, uploads, secrets):
+    return UploadFeedback(job_ref=job_ref, uploads=uploads, maximum_bytes=256 * 1024, secrets=secrets)
+
+
+def inspection_feedback(inventory, *, job_ref, uploads, secrets):
+    sources = tuple(source.upload_ref for representation in inventory.representations
+                    for source in representation.sources)
+    sources += tuple(issue.source.upload_ref for issue in inventory.issues)
+    diagnostics = tuple(UploadDiagnostic(issue.source.upload_ref, issue.diagnostic)
+                        for issue in inventory.issues)
+    return _feedback_owner(job_ref=job_ref, uploads=uploads, secrets=secrets).encode(
+        codec=INVENTORY_CODEC, value=inventory, sources=sources, diagnostics=diagnostics,
+    )
+
+
+def inspection_rejection(issue, *, source, job_ref, uploads, secrets):
+    if issue.source != source:
+        raise ValueError("Cannot admit the rejected inspection: its source differs from the source requested for this worker call")
+    return _feedback_owner(job_ref=job_ref, uploads=uploads, secrets=secrets).reject(
+        upload_ref=source.upload_ref, diagnostic=issue.diagnostic,
+    )
+
+
+def preparation_rejection(rejection, *, job_ref, uploads, secrets):
+    owner = _feedback_owner(job_ref=job_ref, uploads=uploads, secrets=secrets)
+    if not rejection.sources:
+        from provider_core.conversation import ToolRejected
+
+        return ToolRejected(rejection.diagnostic)
+    upload_refs = {source.upload_ref for source in rejection.sources}
+    if len(upload_refs) != 1:
+        raise ValueError("Cannot admit the preparation rejection: its selected representation spans multiple Uploads")
+    return owner.reject(
+        upload_ref=next(iter(upload_refs)), diagnostic=rejection.diagnostic,
+    )
