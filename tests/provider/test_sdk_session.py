@@ -1,6 +1,6 @@
 """Attempt retirement preserves prepared ownership and the resident worker."""
 
-from secs_inference.provider.outcomes import FailureCode
+from secs_inference.provider.outcomes import FailureCode, NO_STARTING_CANDIDATES_MESSAGE
 from provider_core.interpreter_settings import InterpreterSettings
 from secs_inference.provider.interpreter_config import interpreter_policy
 
@@ -25,17 +25,16 @@ from provider_core.interpreter import InterpretationFailed as ModelsExhausted, M
 from provider_core.validation.upstream.nmr.v1.attempt_response import AttemptAdmission
 from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, VerifiedJobInput
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadSet
-from nmr_diagnostics import DiagnosticSnapshot
+from nmr_diagnostics import DiagnosticSnapshot, Sensitivity, render
 from secs_inference.provider.input_observation import PREPARATION_CODEC
 from secs_inference.provider.input_rejection import PreparationRejection
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from nmr_input.refs import SourceRef
-from secs_inference.provider.session import SecsSession
+from secs_inference.provider.session import SecsSession, _EVIDENCE_CODEC
 from secs_inference.provider.interpreter import InterpretationFailed
 from secs_inference.provider.worker import WorkerClient, WorkerDeadlineBeforeDispatch
-from secs_inference.provider.worker_protocol import InvalidFailureEnvelope, ScientificWorkerFailed, WorkerError
-from secs_inference.provider.diagnostics import exception_evidence, scientific_failure_evidence
+from secs_inference.provider.worker_protocol import InvalidFailureEnvelope, ScientificWorkerFailed, WorkerError, failure_response, scientific_worker_failure
 from test_async_interpretation import ScriptedCarrier, choice, call
 
 
@@ -157,6 +156,7 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
             outcome = await self.prepare(session)
             self.assertIs(type(outcome), AnalysisFailure)
             self.assertEqual(outcome.code.value, "work_deadline_exceeded")
+            self.assertEqual(outcome.error.error_type, "WorkerDeadlineBeforeDispatch")
             self.assertNotIn(b"fixture no-write", outcome.evidence.content)
         finally:
             await session.retire()
@@ -374,24 +374,24 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertLess(events.index("worker-stop"), events.index(("sources-retire", True)))
 
     async def test_scientific_execution_failure_propagates_its_original_exception_and_frame(self):
-        frame = {"outcome": "failed", **exception_evidence(RuntimeError("private scientific detail"))}
-        original = ScientificWorkerFailed(frame)
+        frame = failure_response(RuntimeError("private scientific detail"))
+        original = scientific_worker_failure(frame)
         session, worker, _, events = self.make_session([{"outcome": "prepared", "prepared_handle": 7}, original])
         prepared = await self.prepare(session)
         try:
             with self.assertRaises(ScientificWorkerFailed) as caught:
                 await session.execute(prepared, report_condition=condition)
             self.assertIs(original, caught.exception)
-            self.assertIs(frame, caught.exception.diagnostic)
+            self.assertIs(original.diagnostic, caught.exception.diagnostic)
             self.assertEqual(["prepare", "execute"], [command["operation"] for command in worker.commands])
         finally:
             await session.retire()
         self.assertLess(events.index("worker-stop"), events.index(("sources-retire", True)))
 
     async def test_failure_envelope_requires_owned_root_fields(self):
-        valid = {"outcome": "failed", "exception_id": 0, "exception_type": "RuntimeError", "frames": []}
-        for field, value in (("exception_id", False), ("exception_id", 1),
-                             ("exception_type", ""), ("exception_type", None), ("frames", None)):
+        valid = failure_response(RuntimeError())
+        for field, value in (("diagnostic", False), ("diagnostic", 1),
+                             ("diagnostic", ""), ("diagnostic", None), ("diagnostic", "{}")):
             with self.subTest(field=field, value=value):
                 session, _, _, _ = self.make_session([
                     {"outcome": "prepared", "prepared_handle": 7}, valid | {field: value},
@@ -461,23 +461,26 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_scientific_failure_retains_the_childs_safe_causal_graph(self):
         failure = RuntimeError("private fixture source content")
         failure.__cause__ = OSError(errno.EIO, "private fixture path")
-        diagnostic = {"outcome": "failed", **exception_evidence(failure)}
+        diagnostic = failure_response(failure)
         session, worker, _, _ = self.make_session([diagnostic])
         try:
             with self.assertRaises(ScientificWorkerFailed) as caught:
                 await self.prepare(session)
-            self.assertIs(diagnostic, caught.exception.diagnostic)
-            evidence = scientific_failure_evidence(caught.exception.diagnostic)
-            self.assertEqual("RuntimeError", evidence["exception_type"])
-            self.assertEqual(errno.EIO, evidence["cause"]["errno"])
-            self.assertNotIn("private fixture", json.dumps(evidence))
+            captured = caught.exception.diagnostic
+            self.assertEqual(captured.occurrence, scientific_worker_failure(diagnostic).diagnostic.occurrence)
+            self.assertEqual(captured.error_type, "RuntimeError")
+            self.assertEqual(captured.cause.error_type, "OSError")
+            operator_view = render(captured, allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.OPERATOR}))
+            self.assertIn("errno", operator_view)
+            self.assertIn(str(errno.EIO), operator_view)
+            self.assertNotIn("private fixture", operator_view)
             self.assertEqual(["prepare"], [command["operation"] for command in worker.commands])
         finally:
             await session.retire()
 
     async def test_scientific_stop_observation_keeps_positive_retirement_and_independent_source_cleanup(self):
         for failure in (BaseExceptionGroup("contained SCI exit", [SystemExit(0)]),
-                        ScientificWorkerFailed({"outcome": "failed", "exception_type": "RuntimeError"})):
+                        scientific_worker_failure(failure_response(RuntimeError()))):
             with self.subTest(failure=type(failure).__name__):
                 session, worker, _, events = self.make_session([{"outcome": "prepared", "prepared_handle": 7}])
                 await self.prepare(session)
@@ -552,6 +555,30 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(chat.requests), 1)
         await session.retire()
 
+    async def test_success_retains_fallback_diagnostic_graph_after_conversation_retirement(self):
+        session, _, _, events = self.make_session([
+            {"outcome": "prepared", "prepared_handle": 7},
+            {"outcome": "analysed", "analysis": {"candidates": [{"smiles": "CCO", "score": "1"}],
+                "retrieval": {"starting_candidates": 1}, "search": {"outcome": "optimized"},
+                "preparation": {}, "inference": {}}},
+        ])
+        first = Carrier(events, [call("report_interpretation_problem", {"explanation": "PRIVATE_MODEL_REPORT"}, "report-one")])
+        second = Carrier(events, [choice()])
+        session.interpreter_settings = InterpreterSettings(
+            (lambda **_: first, lambda **_: second),
+            policy=interpreter_policy(timeout_seconds=1, context_bytes=1000000), secrets=(),
+        )
+        prepared = await self.prepare(session)
+        outcome = await session.execute(prepared, report_condition=condition)
+        await session.retire()
+        retained = _EVIDENCE_CODEC.decode(outcome.evidence.content)
+        self.assertEqual(len(retained.interpretation_reports), 1)
+        report = retained.interpretation_reports[0]
+        self.assertEqual(report.error_type, "ModelReportedInterpretationProblem")
+        self.assertEqual(report.cause.error_type, "InterpretationProblemReport")
+        self.assertEqual(len(report.occurrence), 32)
+        self.assertNotIn(b"PRIVATE_MODEL_REPORT", outcome.evidence.content)
+
     async def test_late_preparation_rejection_does_not_start_another_model_turn(self):
         session, worker, chat, _ = self.make_session(
             [{"outcome": "input_rejected", "rejection": PREPARATION_CODEC.encode(PreparationRejection(
@@ -599,7 +626,7 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         prepared = await self.prepare(session)
         outcome = await session.execute(prepared, report_condition=condition)
         self.assertIn("mock_index", json.loads(outcome.result.content))
-        failure = session._failure(FailureCode.WORK_DEADLINE_EXCEEDED, "x" * 1024)
+        failure = session._failure(FailureCode.NO_STARTING_CANDIDATES, NO_STARTING_CANDIDATES_MESSAGE)
         self.assertIn("MOCK INDEX", failure.message)
         self.assertLessEqual(len(failure.message), 1024)
         fail_body("execution_attempt:sha256:" + "b" * 64, failure.code.value, failure.message)

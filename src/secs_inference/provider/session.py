@@ -1,18 +1,22 @@
 """Bind one admitted Attempt to scientific preparation, search and source lifetime."""
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import json
 from time import monotonic
+from typing import LiteralString
+
+from nmr_diagnostics import DiagnosticSnapshot
 
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, AnalysisSuccess, ObservedWorkerCrash, PreparedAnalysis
-from provider_core.diagnostics import describe_core_failure, failure_evidence
+from provider_core.diagnostics import operator_redactor
+from provider_core.diagnostic_reporting import admit_diagnostic
 from provider_core.execution import ConditionRecoveryExpired, ObservationGapExpired
 from provider_core.interpreter import ModelWindowExpired
 from provider_core.attempt_record import ProtectedEvidence
-from provider_core.payload import EncodedPayload
+from provider_core.payload import EncodedPayload, JsonDataclassCodec
 
 from secs_inference.provider.input_operations import SelectedRepresentation
-from secs_inference.provider.interpreter import InterpretationFailed, InterpretationProblemReport, InterpretationSession, PreparationRejected
+from secs_inference.provider.interpreter import InterpretationFailed, InterpretationSession, PreparationRejected
 from secs_inference.provider.outcomes import AnalysisOutcome, FailureCode, NO_STARTING_CANDIDATES_MESSAGE
 from nmr_input.errors import InputReadError
 from secs_inference.provider.worker import NativeWorkerExited, WorkerDeadlineBeforeDispatch
@@ -29,10 +33,15 @@ def _document(value):
                       sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def _diagnostic_details(error, text, diagnostic_window):
-    if type(error) is InterpretationProblemReport:
-        return {"explanation": str(error)}
-    return describe_core_failure(error, text, diagnostic_window)
+@dataclass(frozen=True, slots=True)
+class AnalysisEvidence:
+    input_choices: tuple[dict, ...]
+    interpretation_rejections: tuple[dict, ...]
+    interpretation_reports: tuple[DiagnosticSnapshot, ...]
+    acquired_uploads: dict
+
+
+_EVIDENCE_CODEC = JsonDataclassCodec(format="secs.analysis.evidence.v2", value_type=AnalysisEvidence)
 
 
 class SecsSession:
@@ -48,7 +57,7 @@ class SecsSession:
         self.worker, self.sources, self.interpreter_settings = worker, sources, interpreter_settings
         self.work_seconds, self.interpretation_seconds = work_seconds, interpretation_seconds
         self.startup_seconds = startup_seconds
-        self._secrets, self._diagnostic = interpreter_settings.diagnostic_secrets, None
+        self._secrets = interpreter_settings.diagnostic_secrets
         self._mock_index = mock_index
         self._acknowledged = self._conversation = self._prepared = None
         self._handle = self._deadline = None
@@ -57,32 +66,27 @@ class SecsSession:
         self._retired = False
 
     def _evidence(self):
-        reports = [] if self._conversation is None else [
-            failure_evidence(error, secrets=self._secrets, describe_owner=_diagnostic_details)
-            for _, error in self._conversation.conversation.failures
-            if isinstance(error.__cause__, InterpretationProblemReport)
-        ]
-        return ProtectedEvidence("secs.analysis.evidence.v1", _document({
-            "input_choices": self._choices,
-            "interpretation_rejections": [] if self._conversation is None else self._conversation.rejections,
-            "interpretation_reports": reports,
-            "acquired_uploads": self.sources.evidence(),
-            "failure": self._diagnostic,
-        }))
+        redact = operator_redactor(secrets=self._secrets)
+        reports = () if self._conversation is None else tuple(
+            admit_diagnostic(failure)[0].redacted(redact, drop_external_text=True)
+            for _, failure in self._conversation.conversation.failures
+        )
+        value = AnalysisEvidence(
+            tuple(self._choices),
+            () if self._conversation is None else tuple(self._conversation.rejections),
+            reports,
+            self.sources.evidence(),
+        )
+        return ProtectedEvidence(_EVIDENCE_CODEC.format, _EVIDENCE_CODEC.encode(value))
 
-    def _failure(self, code, message, cause=None):
-        if cause is not None:
-            self._diagnostic = failure_evidence(cause, secrets=self._secrets, describe_owner=_diagnostic_details)
+    def _failure(self, code, message: LiteralString, cause=None):
         if self._mock_index:
             prefix = "MOCK INDEX: the starting index contains eight demonstration molecules, not the full candidate set. "
-            available = 1024 - len(prefix)
-            if len(message) > available:
-                message = message[:available - 3] + "..."
             message = prefix + message
-        return AnalysisFailure(code=code, message=message, evidence=self._evidence())
+        error = DiagnosticSnapshot.from_message(message) if cause is None else cause
+        return AnalysisFailure(code=code, message=message, error=error)
 
     def _worker_crash(self, failure, phase):
-        self._diagnostic = failure_evidence(failure, secrets=self._secrets)
         return ObservedWorkerCrash.from_session(
             self._acknowledged, phase=phase, owner=self, runner=failure.runner,
             evidence=self._evidence(), cause=failure,

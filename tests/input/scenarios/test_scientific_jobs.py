@@ -6,6 +6,7 @@ from secs_inference.provider.interpreter_config import interpreter_policy
 from dataclasses import asdict
 import json
 import unittest
+from nmr_diagnostics import render
 from time import monotonic
 
 import numpy as np
@@ -87,8 +88,8 @@ class ScientificJobScenarios(WorkerCase, unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(InterpretationFailed) as caught:
             await session.run(prepare)
         corrections = session.conversation.correction_failures
-        self.assertTrue(all('quoted formula cannot be parsed' in str(error) for _, _, error in corrections))
-        self.assertTrue(all('PRIVATE_TEST_PAYLOAD' not in str(error) for _, _, error in corrections))
+        self.assertTrue(all('quoted formula cannot be parsed' in render(error) for _, _, error in corrections))
+        self.assertTrue(all('PRIVATE_TEST_PAYLOAD' not in render(error) for _, _, error in corrections))
         self.assertEqual(len(corrections), 3)
         self.assertEqual(chat.complete.await_count, 3)
         await session.retire()

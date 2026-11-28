@@ -1,81 +1,49 @@
-"""Failure relationships remain inspectable without publishing exception payloads."""
+"""Scientific startup failures use the SDK sink before loading any model."""
 
 import errno
 import json
-import socket
-import ssl
 import unittest
+from unittest.mock import patch
 
-from secs_inference.provider.diagnostics import exception_evidence, scientific_failure_evidence
+from secs_inference.provider import worker_model
 
 
 class DiagnosticTests(unittest.TestCase):
-    def test_model_failure_fact_requires_owned_failed_frame_and_known_fields(self):
-        fact = {"modality": "h_nmr", "stage": "forward"}
-        for frame in (
-            {"outcome": "ready", "exception_type": "ModelExecutionFailed", "model_failure": fact},
-            {"outcome": "failed", "exception_type": "RuntimeError", "model_failure": fact},
-            {"outcome": "failed", "exception_type": "ModelExecutionFailed",
-             "model_failure": {**fact, "private": "value"}},
-        ):
-            with self.subTest(frame=frame):
-                self.assertNotIn("model_failure", scientific_failure_evidence(frame))
+    def test_configuration_parse_failure_keeps_its_cause_without_echoing_configuration(self):
+        with (patch.object(worker_model, 'read_startup_file', return_value=b'private-input = [broken'),
+              patch.object(worker_model, 'ScientificWorkerConfig') as load,
+              patch.object(worker_model, 'write_stderr') as output):
+            status = worker_model.main(['--session-fd', '3', '--lease-fd', '4', '--operation', 'fixture'])
+        self.assertEqual(status, 1)
+        load.assert_not_called()
+        emitted = output.call_args.args[0]
+        document = json.loads(emitted)
+        self.assertIn('parsing scientific worker configuration', document['operation'])
+        self.assertEqual(document['failure']['exception_type'], 'ConfigurationError')
+        self.assertIn('TOMLDecodeError', emitted.decode())
+        self.assertNotIn(b'private-input', emitted)
 
-    def test_scientific_operator_projection_is_bounded_without_changing_the_private_frame(self):
-        member = {"exception_type": "ValueError", "detail": "private scientific input"}
-        frame = {"exception_type": "ExceptionGroup", "exceptions": [member] * 1000}
-        projected = scientific_failure_evidence(frame)
-        self.assertEqual(len(projected["exceptions"]), 63)
-        self.assertEqual(projected["omitted_exception_count"], 937)
-        self.assertNotIn("private scientific", json.dumps(projected))
-        self.assertEqual(member["detail"], "private scientific input")
-        self.assertEqual(scientific_failure_evidence({"frames": "private input"}), {"omitted_field_count": 1})
+    def test_configuration_read_failure_preserves_the_observed_os_error(self):
+        error = OSError(errno.EIO, 'private path supplied by the storage layer')
+        with (patch.object(worker_model, 'read_startup_file', side_effect=error),
+              patch.object(worker_model, 'ScientificWorkerConfig') as load,
+              patch.object(worker_model, 'write_stderr') as output):
+            status = worker_model.main(['--session-fd', '3', '--lease-fd', '4', '--operation', 'fixture'])
+        self.assertEqual(status, 1)
+        load.assert_not_called()
+        emitted = output.call_args.args[0]
+        document = json.loads(emitted)
+        self.assertIn('reading scientific worker configuration', document['operation'])
+        self.assertEqual(document['failure']['errno'], errno.EIO)
+        self.assertNotIn(b'private path', emitted)
 
-    def test_suppressed_context_survives_without_text_notes_or_arbitrary_details(self):
-        try:
-            try:
-                error = OSError(errno.ENOSPC, "private-message", "/private-input")
-                error.add_note("private-note")
-                error.diagnostic = {"private": "third-party-value"}
-                raise error
-            except OSError:
-                raise RuntimeError("private-wrapper") from None
-        except RuntimeError as failure:
-            evidence = exception_evidence(failure)
-        self.assertEqual(evidence["exception_type"], "RuntimeError")
-        self.assertEqual(evidence["context"]["exception_type"], "OSError")
-        self.assertEqual(evidence["context"]["errno"], errno.ENOSPC)
-        self.assertEqual(evidence["context"]["reason"], "No space left on device")
-        self.assertTrue(evidence["context"]["frames"])
-        self.assertNotIn("private", json.dumps(evidence))
-
-    def test_non_os_codes_are_not_misrepresented_as_posix_failures(self):
-        for error in (ssl.SSLError(1, "private"), socket.gaierror(1, "private"),
-                      socket.herror(1, "private"), OSError(10 ** 100, "private")):
-            with self.subTest(exception_type=type(error).__name__):
-                evidence = exception_evidence(error)
-                self.assertEqual(evidence["errno"], error.errno)
-                self.assertNotIn("reason", evidence)
-                self.assertNotIn("private", json.dumps(evidence))
-
-    def test_explicit_cause_is_not_conflated_with_unrelated_context(self):
-        error = RuntimeError()
-        error.__cause__ = ValueError()
-        error.__context__ = KeyError()
-        evidence = exception_evidence(error)
-        self.assertEqual(evidence["cause"]["exception_type"], "ValueError")
-        self.assertNotIn("context", evidence)
-
-    def test_repeated_exceptions_and_wide_groups_are_bounded(self):
-        repeated = ValueError("private")
-        repeated.__context__ = repeated
-        evidence = exception_evidence(ExceptionGroup("private", [repeated, repeated]))
-        self.assertEqual(evidence["exceptions"][0]["context"]["exception_reference"], evidence["exceptions"][0]["exception_id"])
-        self.assertEqual(evidence["exceptions"][1]["exception_reference"], evidence["exceptions"][0]["exception_id"])
-        shared = ValueError("private")
-        for members in ([ValueError("private") for _ in range(1000)], [shared] * 1000):
-            with self.subTest(shared=members[0] is members[1]):
-                evidence = exception_evidence(ExceptionGroup("private", members))
-                self.assertEqual(len(evidence["exceptions"]), 63)
-                self.assertEqual(evidence["omitted_exception_count"], 937)
-                self.assertNotIn("private", json.dumps(evidence))
+    def test_reporting_failure_retains_startup_failure_without_a_raw_traceback(self):
+        original = OSError(errno.EIO, 'private storage detail')
+        reporting = OSError(errno.ENOSPC, 'diagnostic sink unavailable')
+        with (patch.object(worker_model, 'read_startup_file', side_effect=original),
+              patch.object(worker_model, 'write_stderr', side_effect=reporting)):
+            with self.assertRaises(SystemExit) as stopped:
+                worker_model.main(['--session-fd', '3', '--lease-fd', '4', '--operation', 'fixture'])
+        self.assertEqual(stopped.exception.code, 1)
+        retained = stopped.exception.__cause__
+        self.assertEqual(retained.exceptions, (original, reporting))

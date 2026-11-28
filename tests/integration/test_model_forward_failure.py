@@ -10,8 +10,8 @@ import numpy as np
 import torch
 
 from secs_inference.model import ModelExecutionFailed, SecsInference
-from secs_inference.provider.diagnostics import scientific_failure_evidence
-from secs_inference.provider.worker_protocol import WorkerError, receive, send, serve_scientific_session
+from nmr_diagnostics import Sensitivity, render
+from secs_inference.provider.worker_protocol import scientific_worker_failure, WorkerError, receive, send, serve_scientific_session
 
 
 class ModelForwardFailureTests(unittest.TestCase):
@@ -32,9 +32,13 @@ class ModelForwardFailureTests(unittest.TestCase):
             send(client, {"operation": "execute"})
             frame = receive(client)
             self.assertEqual(frame["outcome"], "failed")
-            self.assertEqual(frame["model_failure"], {"modality": "h_nmr", "stage": "forward"})
-            self.assertEqual(frame["cause"]["exception_type"], "RuntimeError")
-            self.assertEqual(scientific_failure_evidence(frame)["model_failure"], frame["model_failure"])
+            captured = scientific_worker_failure(frame).diagnostic
+            self.assertEqual(captured.error_type, "ModelExecutionFailed")
+            self.assertEqual(captured.cause.error_type, "RuntimeError")
+            operator_view = render(captured, allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.OPERATOR}))
+            self.assertIn("modality='h_nmr'", operator_view)
+            self.assertIn("stage='forward'", operator_view)
+            self.assertNotIn("h_nmr", render(captured))
             self.assertNotIn("987654.321", json.dumps(frame))
         finally:
             client.close()

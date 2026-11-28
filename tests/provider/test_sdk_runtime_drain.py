@@ -45,7 +45,7 @@ from secs_inference.provider.interpreter import InterpretationFailed
 from secs_inference.provider.runtime import _drain_controller, run_execution, run_services
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.worker import WorkerClient
-from secs_inference.provider.worker_protocol import ScientificWorkerFailed
+from secs_inference.provider.worker_protocol import failure_response, scientific_worker_failure, ScientificWorkerFailed
 from test_async_interpretation import call, choice
 from test_sdk_session import Carrier, Sources, Worker
 
@@ -211,7 +211,7 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
                 async def prepare(self, acknowledged, instructions, *, report_condition):
                     self.preparations += 1
                     return AnalysisFailure(code=FailureCode.WORK_DEADLINE_EXCEEDED, message="fixture failure",
-                                           evidence=ProtectedEvidence("fixture.evidence.v1", b"observed"))
+                                           error=RuntimeError("fixture failure"))
 
             class TwoJobs:
                 async def jobs(self, **_query):
@@ -591,9 +591,8 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
         for phase in ("prepare", "execute"):
             for fail_retirement in (False, True):
                 with self.subTest(phase=phase, fail_retirement=fail_retirement):
-                    frame = {"outcome": "failed", "exception_id": 0, "exception_type": "RuntimeError",
-                             "frames": [], "private_detail": "PRIVATE scientific frame"}
-                    original = ScientificWorkerFailed(frame)
+                    frame = failure_response(RuntimeError("PRIVATE scientific frame"))
+                    original = scientific_worker_failure(frame)
                     await self._assert_worker_failure_keeps_claim(
                         phase, fail_retirement=fail_retirement, scientific_failure=original,
                     )

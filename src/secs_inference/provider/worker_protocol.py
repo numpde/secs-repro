@@ -1,6 +1,6 @@
 """Serve the resident scientific handler over bounded framed JSON messages.
 
-This child-side protocol has no dependency on the process supervisor or SDK.
+Scientific messages retain captured failures through the shared diagnostic codec.
 Only the process owner may attest that scientific execution has stopped.
 """
 
@@ -8,11 +8,11 @@ import json
 import socket
 import struct
 
-from secs_inference.provider.diagnostics import exception_evidence
-from secs_inference.model_failure import ModelExecutionFailed
-
+from nmr_diagnostics import DiagnosticCodec, DiagnosticSnapshot
+from provider_core.diagnostic_reporting import admit_diagnostic
 
 _MAX_MESSAGE_BYTES = 2 * 1024 * 1024
+_DIAGNOSTIC_CODEC = DiagnosticCodec()
 
 
 class WorkerError(RuntimeError):
@@ -24,19 +24,26 @@ class InvalidFailureEnvelope(WorkerError):
 
 
 class ScientificWorkerFailed(WorkerError):
-    """Retain the child's bounded structural failure frame for protected evidence."""
+    """Retain the child's original captured failure without changing its outcome."""
 
-    def __init__(self, diagnostic):
+    def __init__(self, diagnostic: DiagnosticSnapshot):
         super().__init__("Cannot finish SECS scientific work: the worker encountered an internal error; inspect protected diagnostics")
         self.diagnostic = diagnostic
 
 
 def scientific_worker_failure(frame):
-    if (type(frame.get("exception_id")) is not int or frame["exception_id"] != 0
-            or type(frame.get("exception_type")) is not str or not frame["exception_type"]
-            or type(frame.get("frames")) is not list):
+    if type(frame.get("diagnostic")) is not str:
         raise InvalidFailureEnvelope("Cannot confirm SECS scientific work: the worker returned an invalid failure envelope")
-    return ScientificWorkerFailed(frame)
+    try:
+        captured = _DIAGNOSTIC_CODEC.decode(frame["diagnostic"].encode("utf-8"))
+    except ValueError as error:
+        raise InvalidFailureEnvelope("Cannot confirm SECS scientific work: the worker returned an invalid captured diagnostic") from error
+    return ScientificWorkerFailed(captured)
+
+
+def failure_response(error):
+    _, evidence = admit_diagnostic(error)
+    return {"outcome": "failed", "diagnostic": evidence.content.decode("utf-8")}
 
 
 def serve_scientific_session(connection: socket.socket, load_handler) -> None:
@@ -45,8 +52,7 @@ def serve_scientific_session(connection: socket.socket, load_handler) -> None:
         try:
             handler = load_handler()
         except Exception as error:
-            diagnostic = {"outcome": "failed", **exception_evidence(error)}
-            print(json.dumps(diagnostic), flush=True)
+            diagnostic = failure_response(error)
             send(connection, diagnostic)
             return
         send(connection, {"outcome": "ready"})
@@ -62,9 +68,7 @@ def serve_scientific_session(connection: socket.socket, load_handler) -> None:
             except Exception as error:
                 # The process boundary owns unexpected-failure serialization,
                 # including imports or setup outside the scientific reader's catches.
-                response = {"outcome": "failed", **exception_evidence(error)}
-                if type(error) is ModelExecutionFailed and command.get("operation") == "execute":
-                    response["model_failure"] = {"modality": error.modality, "stage": error.stage}
+                response = failure_response(error)
                 send(connection, response)
                 continue
             send(connection, response)

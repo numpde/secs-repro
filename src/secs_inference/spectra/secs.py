@@ -5,6 +5,7 @@ from numpy.typing import NDArray
 
 from nmr_input.source import Float64Array, SourceSpectrum
 from nmr_input.errors import SpectrumReadError
+from nmr_diagnostics import Sensitivity, sensitivity
 
 
 Float32Array = NDArray[np.float32]
@@ -28,10 +29,11 @@ def prepare_secs_spectrum(source: SourceSpectrum) -> Float32Array:
     minimum = float(np.min(resampled))
     maximum = float(np.max(resampled))
     if not np.all(np.isfinite(resampled)) or maximum <= minimum:
-        raise SpectrumReadError(
-            t"Cannot prepare this spectrum: the SECS window from {SECS_PPM_FROM:g} to {SECS_PPM_TO:g} ppm needs finite "
-            t"intensities with some variation to normalize."
-        )
+        with sensitivity(Sensitivity.PUBLIC):
+            raise SpectrumReadError(
+                t"Cannot prepare this spectrum: the SECS window from {SECS_PPM_FROM:g} to {SECS_PPM_TO:g} ppm needs finite "
+                t"intensities with some variation to normalize."
+            )
     return ((resampled - minimum) / (maximum - minimum)).astype(np.float32)
 
 

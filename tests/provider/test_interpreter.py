@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, patch
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember
 from secs_inference.provider.input_operations import SelectedRepresentation
 from nmr_input.refs import SourceRef
+from nmr_diagnostics import Sensitivity, render, snapshot
 from secs_inference.provider.interpreter import InterpretationFailed, InterpretationSession, PreparationRejected
 
 
@@ -103,7 +104,7 @@ class InterpreterTests(unittest.IsolatedAsyncioTestCase):
         chat = ScriptedChat(*(tool('invent_reader', {}) for _ in range(3)))
         with self.assertRaises(InterpretationFailed) as caught:
             await self._session(chat).run(_accept_selection)
-        self.assertIn('selecting an input representation', str(caught.exception))
+        self.assertIn('selecting an input representation', render(snapshot(caught.exception), allowed=frozenset({Sensitivity.PUBLIC})))
 
     async def test_expired_interpretation_budget_does_not_call_the_model(self):
         chat = ScriptedChat()
@@ -111,7 +112,7 @@ class InterpreterTests(unittest.IsolatedAsyncioTestCase):
         session.deadline = monotonic() - 1
         with self.assertRaises(InterpretationFailed) as caught:
             await session.run(_accept_selection)
-        self.assertIn('selecting an input representation', str(caught.exception))
+        self.assertIn('selecting an input representation', render(snapshot(caught.exception), allowed=frozenset({Sensitivity.PUBLIC})))
         self.assertEqual(chat.requests, [])
 
     async def test_repair_feedback_distinguishes_unknown_tools_and_text_constraints(self):

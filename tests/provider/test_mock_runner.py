@@ -7,11 +7,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, AnalysisSuccess
+from nmr_diagnostics import DiagnosticCodec, Sensitivity, render
 from provider_core.execution import ConditionRecoveryExpired, ObservationGapExpired
 from secs_inference.provider.config import HelloPolicy
 from secs_inference.provider.mock_runner_session import MockRunnerSession
 from secs_inference.provider.process import publish_hello_until_stopped
 from secs_inference.provider.worker import WorkerDeadlineBeforeDispatch
+from secs_inference.provider.worker_protocol import failure_response, scientific_worker_failure
 from test_sdk_session import admission, condition
 
 
@@ -88,11 +90,17 @@ class MockRunnerTests(unittest.IsolatedAsyncioTestCase):
         worker.stop.assert_awaited_once()
 
     async def test_worker_failure_retains_structural_evidence(self):
-        frame = {"outcome": "failed", "exception_id": 0, "exception_type": "ValueError", "frames": []}
+        frame = failure_response(ValueError("private simulated failure"))
         worker = self.worker([frame])
         session = MockRunnerSession(worker=worker, work_seconds=2, startup_seconds=1)
         acknowledged, instructions = admission()
         failure = await session.prepare(acknowledged, instructions, report_condition=condition)
         self.assertIsInstance(failure, AnalysisFailure)
-        self.assertEqual(json.loads(failure.evidence.content)["scientific_worker"], frame)
+        captured = DiagnosticCodec().decode(failure.evidence.content)
+        self.assertEqual(captured.occurrence, failure.error.occurrence)
+        self.assertEqual(captured.error_type, "ValueError")
+        self.assertEqual(captured.occurrence, scientific_worker_failure(frame).diagnostic.occurrence)
+        operator_view = render(captured, allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.OPERATOR}))
+        self.assertIn("ValueError", operator_view)
+        self.assertNotIn("private simulated failure", operator_view)
         await session.retire()

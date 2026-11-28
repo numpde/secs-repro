@@ -2,17 +2,15 @@
 
 import argparse
 from dataclasses import MISSING, asdict, dataclass, fields
-import json
 import math
 import os
 import socket
 from pathlib import Path
-import sys
 import tomllib
 from typing import TYPE_CHECKING
 from provider_core.startup_file import StartupFileRejected, read_startup_file
+from provider_core.diagnostics import describe_core_failure, failure_evidence_json, write_stderr
 from secs_inference.provider.configuration_error import ConfigurationError
-from secs_inference.provider.diagnostics import exception_evidence
 from secs_inference.provider.outcomes import AnalysisOutcome, NO_STARTING_CANDIDATES_MESSAGE
 
 if TYPE_CHECKING:
@@ -24,7 +22,6 @@ class _PreparedSearch:
     handle: int
     attempt_ref: str
     spectrum: "PreparedSpectrum"
-    formula: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +103,7 @@ class ScientificHandler:
             # Consumption precedes model dispatch. Even an unexpected scientific
             # failure cannot make this request eligible for another search.
             self._prepared = None
-            analysis = self._execute(prepared.spectrum, prepared.formula)
+            analysis = self._execute(prepared.spectrum, prepared.spectrum.formula)
             outcome = (AnalysisOutcome.NO_STARTING_CANDIDATES
                        if analysis["search"]["outcome"] == AnalysisOutcome.NO_STARTING_CANDIDATES
                        else AnalysisOutcome.ANALYSED)
@@ -129,7 +126,7 @@ class ScientificHandler:
             spectrum = self.input_adapter.prepare(access, command["attempt_ref"], command["selection"])
             spectrum.values.flags.writeable = False
             self._next_handle += 1
-            self._prepared = _PreparedSearch(self._next_handle, command["attempt_ref"], spectrum, spectrum.formula)
+            self._prepared = _PreparedSearch(self._next_handle, command["attempt_ref"], spectrum)
             return {"outcome": "prepared", "prepared_handle": self._prepared.handle}
         except InputPreparationRejected as error:
             from secs_inference.provider.input_observation import PREPARATION_CODEC
@@ -222,9 +219,10 @@ def main(arguments=None) -> int:
     options = parser.parse_args(arguments)
 
     path = Path("/tmp/native-config/worker.toml")
+    maximum_config_bytes = 65536
     operation = f"reading scientific worker configuration from {path}"
     try:
-        raw = read_startup_file(path, maximum_bytes=65536)
+        raw = read_startup_file(path, maximum_bytes=maximum_config_bytes)
         operation = f"parsing scientific worker configuration from {path}"
         try:
             document = tomllib.loads(raw.decode("utf-8"))
@@ -254,22 +252,22 @@ def main(arguments=None) -> int:
         operation = "serving the loaded scientific handler"
         serve_scientific_session(connection, config)
     except Exception as error:
-        # Configuration and scientific protocol errors own their explanations. Parser
-        # and library exception text can instead echo arbitrary supplied values.
-        def owned_details(cause):
+        def owned_details(cause, text, diagnostic_window):
             if type(cause) is StartupFileRejected:
-                details = {"message": "Worker configuration must be a readable regular file within 65536 bytes"}
-                if cause.cause is not None:
-                    details["read_cause"] = exception_evidence(cause.cause)
-                if cause.cleanup_failures:
-                    details["close_failures"] = [exception_evidence(item) for item in cause.cleanup_failures]
-                return details
-            return {"message": str(cause)} if isinstance(cause, (ConfigurationError, WorkerError)) else {}
-        evidence = exception_evidence(error, boundary_details=owned_details)
-        reason = evidence.get("message") or evidence.get("reason") or "an unexpected internal error occurred"
-        print(f"Scientific worker stopped while {operation}: {reason}.", file=sys.stderr)
-        print(json.dumps(evidence), file=sys.stderr)
-        print("Correct the failure before restarting the worker; no scientific requests will be accepted by this child.", file=sys.stderr)
+                return {"message": "Worker configuration must be a readable regular file",
+                        "maximum_bytes": maximum_config_bytes}
+            if isinstance(cause, (ConfigurationError, WorkerError)):
+                return {"message": text(str(cause), 1024)}
+            return describe_core_failure(cause, text, diagnostic_window)
+
+        try:
+            write_stderr(failure_evidence_json(
+                {"operation": operation, "failure": error}, secrets=(), maximum_bytes=65535,
+                describe_owner=owned_details,
+            ) + b"\n")
+        except BaseException as reporting:
+            retained = BaseExceptionGroup("Scientific startup and diagnostic output failed", (error, reporting))
+            raise SystemExit(1) from retained
         return 1
     return 0
 

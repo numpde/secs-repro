@@ -124,6 +124,7 @@ test/integration:
 		--mount type=bind,src="$$fixtures_dir",dst=/fixtures,readonly \
 		--mount type=bind,src="$$reference_lock",dst=/contracts/upstream/frontend_reference.json,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/builds/native/wheelhouse.lock",dst=/input/wheelhouse.lock,readonly \
+		--mount type=bind,src="$(REPOSITORY_ROOT)/builds/packages-cpu/wheelhouse.lock",dst=/input/scientific-wheelhouse.lock,readonly \
 		--mount type=bind,src="$$tests_dir",dst=/tests,readonly \
 		--entrypoint /bin/sh "$$cpu_packages_image" \
 		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && python -m unittest discover -v -s /tests -p "test_*.py"'

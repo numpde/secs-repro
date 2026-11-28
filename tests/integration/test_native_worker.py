@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from secs_inference.provider.worker import NativeWorkerExited, WorkerClient, WorkerDeadlineBeforeDispatch, WorkerError, WorkerStopUnconfirmed
-from secs_inference.provider.worker_protocol import InvalidFailureEnvelope, ScientificWorkerFailed, encode
+from secs_inference.provider.worker_protocol import failure_response, scientific_worker_failure, InvalidFailureEnvelope, ScientificWorkerFailed, encode
 from secs_inference.provider.worker_config_snapshot import capture
 
 
@@ -103,12 +103,13 @@ class WorkerDispatchTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancelled_caller_does_not_discard_a_completed_scientific_failure_frame(self):
         with TemporaryDirectory() as temporary:
             worker = self.client(temporary)
-            frame = {"outcome": "failed", "exception_id": 0, "exception_type": "RuntimeError",
-                     "frames": [], "cause": {"errno": errno.EIO}}
+            error = RuntimeError()
+            error.__cause__ = OSError(errno.EIO, "private path")
+            frame = failure_response(error)
             await self.cancel_before_reply_is_consumed(worker, frame)
             with self.assertRaises(ScientificWorkerFailed) as failure:
                 await worker.stop()
-            self.assertEqual(failure.exception.diagnostic, frame)
+            self.assertEqual(failure.exception.diagnostic.occurrence, scientific_worker_failure(frame).diagnostic.occurrence)
             self.assertTrue(worker.stopped)
             worker._writer.wait_closed.assert_awaited_once()
 
@@ -124,7 +125,7 @@ class WorkerDispatchTests(unittest.IsolatedAsyncioTestCase):
     async def test_completed_scientific_failure_survives_independent_native_retirement_failure(self):
         with TemporaryDirectory() as temporary:
             worker = self.client(temporary)
-            frame = {"outcome": "failed", "exception_id": 0, "exception_type": "RuntimeError", "frames": []}
+            frame = failure_response(RuntimeError())
             await self.cancel_before_reply_is_consumed(worker, frame)
             cleanup = RuntimeError("Original native retirement remains unconfirmed")
             worker.native = SimpleNamespace(request_stop=Mock(), retirement_deadline=monotonic() + 5)
@@ -133,7 +134,7 @@ class WorkerDispatchTests(unittest.IsolatedAsyncioTestCase):
                     await worker.stop()
             retained = failure.exception.__cause__
             self.assertIsInstance(retained, BaseExceptionGroup)
-            self.assertEqual(retained.exceptions[0].diagnostic, frame)
+            self.assertEqual(retained.exceptions[0].diagnostic.occurrence, scientific_worker_failure(frame).diagnostic.occurrence)
             self.assertIs(retained.exceptions[1], cleanup)
             self.assertFalse(worker.stopped)
             worker._writer.wait_closed.assert_not_awaited()
@@ -388,8 +389,9 @@ class NativeWorkerTests(unittest.IsolatedAsyncioTestCase):
         try:
             response = await self.worker.request({"operation": "fail"}, deadline=monotonic() + 3)
             self.assertEqual(response["outcome"], "failed")
-            self.assertEqual(response["exception_type"], "RuntimeError")
-            self.assertEqual(response["cause"]["errno"], errno.EIO)
+            captured = scientific_worker_failure(response).diagnostic
+            self.assertEqual(captured.error_type, "RuntimeError")
+            self.assertEqual(captured.cause.error_type, "OSError")
             self.assertNotIn("private fixture", json.dumps(response))
             await self.worker.stop()
             self.assert_retired(descriptor)

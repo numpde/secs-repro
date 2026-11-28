@@ -1,4 +1,4 @@
-"""The provider uses the released, independently installed SDK and its closure."""
+"""The provider uses the selected installed SDK and its complete closure."""
 
 from importlib import import_module
 from importlib.metadata import distribution
@@ -10,12 +10,12 @@ import unittest
 
 
 class SdkInstallationTests(unittest.TestCase):
-    def test_released_sdk_imports_from_its_installed_distribution(self):
+    def test_selected_sdk_imports_from_its_installed_distribution(self):
         installed = distribution("provider-core")
         selected = json.loads(Path('/workspace/wheelhouse.lock').read_text())["resolution"]["packages"]
         sdk = next(item for item in selected if item["name"] == "provider-core")
         self.assertEqual(installed.version, sdk["version"])
-        self.assertGreaterEqual(sys.version_info[:2], (3, 12))
+        self.assertGreaterEqual(sys.version_info[:2], (3, 14))
         package = import_module("provider_core")
         self.assertEqual(Path(package.__file__).resolve(),
                          Path(installed.locate_file("provider_core/__init__.py")).resolve())

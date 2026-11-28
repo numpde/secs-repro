@@ -28,16 +28,10 @@ from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from secs_inference.provider.config import CONFIG_PATH, decode_provider_config
 from secs_inference.provider.interpreter_config import INTERPRETER_DIRECTORY, read_endpoints, interpreter_policy
 from secs_inference.provider.configuration_error import ConfigurationError
-from secs_inference.provider.diagnostics import scientific_failure_evidence
 from secs_inference.provider.process import publish_hello_until_stopped
 from secs_inference.provider.runtime import _drain_controller, run_services
 from secs_inference.provider.mock_runner_session import MockRunnerSession
 from secs_inference.provider.session import SecsSession
-from secs_inference.provider.interpreter import PreparationRejected
-from nmr_input.errors import InputArgumentsError
-from secs_inference.provider.input_operations import (
-    FORMULA_COMPOSITION_MISMATCH, QUOTED_FORMULA_UNPARSEABLE, SELECTED_FORMULA_UNPARSEABLE,
-)
 from secs_inference.provider.sources import AttemptSources
 from secs_inference.provider.worker import WorkerClient
 from secs_inference.provider.worker_protocol import ScientificWorkerFailed
@@ -66,14 +60,7 @@ def _diagnostic_details(error, text, diagnostic_window):
     if type(error) is ConfigurationError:
         return {"message": str(error)}
     if type(error) is ScientificWorkerFailed:
-        return {"scientific_worker": scientific_failure_evidence(error.diagnostic)}
-    if type(error) is InputArgumentsError:
-        # Its producers use only fixed text and names or limits from the closed tool schema.
-        return {"message": text(str(error), 1024)}
-    if type(error) is PreparationRejected and str(error) in (
-        FORMULA_COMPOSITION_MISMATCH, QUOTED_FORMULA_UNPARSEABLE, SELECTED_FORMULA_UNPARSEABLE,
-    ):
-        return {"message": str(error)}
+        return {"scientific_worker": error.diagnostic}
     return owned_details(error)
 
 

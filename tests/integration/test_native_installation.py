@@ -12,9 +12,10 @@ import unittest
 class NativeInstallationTests(unittest.TestCase):
     def test_native_profile_preserves_scientific_pins_and_needs_no_api_dependencies(self):
         self.assertEqual(sys.prefix, "/usr/local")
-        for package, expected in (("numpy", "2.3.5"), ("certifi", "2026.7.22"), ("idna", "3.19")):
-            self.assertEqual(version(package), expected)
-        self.assertEqual(version("torch").split("+")[0], "2.10.0")
+        scientific = json.loads(Path('/input/scientific-wheelhouse.lock').read_text())["resolution"]["packages"]
+        for package in scientific:
+            with self.subTest(package=package["name"]):
+                self.assertEqual(version(package["name"]), package["version"])
         selected = json.loads(Path('/input/wheelhouse.lock').read_text())["resolution"]["packages"]
         sdk = next(item for item in selected if item["name"] == "provider-core")
         self.assertEqual(version("provider-core"), sdk["version"])

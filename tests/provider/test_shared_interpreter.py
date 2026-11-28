@@ -12,8 +12,8 @@ import unittest
 from secs_inference.provider.interpreter import InterpretationSession
 from secs_inference.provider.interpreter import InterpretationFailed
 from secs_inference.provider.input_operations import SelectedRepresentation
-from secs_inference.provider.session import _diagnostic_details
-from provider_core.diagnostics import failure_evidence
+from nmr_diagnostics import Sensitivity, render
+from provider_core.diagnostic_reporting import admit_diagnostic
 from provider_core.interpreter import ModelWindowExpired
 from provider_core.chat_errors import ChatFailed
 
@@ -70,10 +70,11 @@ class SharedInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(second.retired)
         self.assertNotIn(private, json.dumps(second.requests))
         report = session.conversation.failures[0][1]
-        evidence = failure_evidence(report, secrets=(), describe_owner=_diagnostic_details)
-        self.assertIn(private, json.dumps(evidence))
+        captured, _ = admit_diagnostic(report)
+        self.assertNotIn(private, render(captured, allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.OPERATOR})))
+        self.assertEqual(captured.error_type, "ModelReportedInterpretationProblem")
 
-    async def test_exhaustion_retains_private_report(self):
+    async def test_exhaustion_retains_report_identity_without_unreviewed_text(self):
         private = "private-report-canary"
         endpoint = Endpoint(call("report_interpretation_problem", {"explanation": private}))
         session = InterpretationSession(
@@ -86,8 +87,9 @@ class SharedInterpreterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(InterpretationFailed):
             await session.run(None)
         report = session.conversation.failures[0][1]
-        evidence = failure_evidence(report, secrets=(), describe_owner=_diagnostic_details)
-        self.assertIn(private, json.dumps(evidence))
+        captured, _ = admit_diagnostic(report)
+        self.assertNotIn(private, render(captured, allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.OPERATOR})))
+        self.assertEqual(captured.error_type, "ModelReportedInterpretationProblem")
 
     async def test_initial_credential_in_context_fails_before_any_model_request(self):
         endpoint = Endpoint(call("report_interpretation_problem", {"explanation": "unused"}))

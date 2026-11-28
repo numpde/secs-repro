@@ -24,14 +24,12 @@ class MockRunnerSession:
     def __init__(self, *, worker, work_seconds, startup_seconds):
         self.worker, self.work_seconds, self.startup_seconds = worker, work_seconds, startup_seconds
         self._acknowledged = self._prepared = self._deadline = None
-        self._diagnostic = None
         self._quiescent, self._retired = True, False
 
     def _evidence(self):
         admission = self._acknowledged.admission
         content = json.dumps({"mock_runner": True, "job_ref": admission.job_ref,
-                              "execution_attempt_ref": admission.execution_attempt_ref,
-                              "scientific_worker": self._diagnostic},
+                              "execution_attempt_ref": admission.execution_attempt_ref},
                              sort_keys=True, separators=(",", ":")).encode()
         return ProtectedEvidence("secs.mock_runner.evidence.v1", content)
 
@@ -46,17 +44,17 @@ class MockRunnerSession:
         except NativeWorkerExited as error:
             raise self._crash(error, phase) from error
         except WorkerDeadlineBeforeDispatch as error:
-            return AnalysisFailure(code=FailureCode.WORK_DEADLINE_EXCEEDED, message=_MESSAGE + " The request expired before dispatch.", evidence=self._evidence())
+            return AnalysisFailure(code=FailureCode.WORK_DEADLINE_EXCEEDED, message=_MESSAGE + " The request expired before dispatch.", error=error)
         except (ConditionRecoveryExpired, ObservationGapExpired):
             raise
         except (WorkerError, TimeoutError) as error:
             raise AnalysisOutcomeUnresolved("Cannot confirm the mock runner request outcome") from error
         if response.get("outcome") == "failed":
             try:
-                self._diagnostic = scientific_worker_failure(response).diagnostic
+                failure = scientific_worker_failure(response)
             except WorkerError as error:
                 raise AnalysisOutcomeUnresolved("Cannot confirm mock runner failure") from error
-            return AnalysisFailure(code=FailureCode.MOCK_RUNNER_FAILED, message=_MESSAGE + " The runner reported an error.", evidence=self._evidence())
+            return AnalysisFailure(code=FailureCode.MOCK_RUNNER_FAILED, message=_MESSAGE + " The runner reported an error.", error=failure.diagnostic)
         return response
 
     async def prepare(self, acknowledged, instructions, *, report_condition):

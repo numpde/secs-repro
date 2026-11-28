@@ -21,6 +21,7 @@ from nmr_input.access import SourceAccess
 from secs_inference.provider.worker_model import ScientificHandler, ScientificWorkerConfig
 from nmr_input.bruker import read_bruker_pdata
 from nmr_input.errors import SpectrumReadError
+from nmr_diagnostics import Sensitivity, render
 from secs_inference.spectra.secs import prepare_secs_spectrum
 from nmr_input.source import SourceSpectrum
 
@@ -286,8 +287,10 @@ class SelectedSpectrumTests(unittest.TestCase):
                     read_bruker_pdata(root, required_nucleus="1H")
 
     def test_unusable_spectrum_feedback_names_the_window_that_needs_variation(self):
-        with self.assertRaisesRegex(SpectrumReadError, "from -2 to 10 ppm.*variation"):
+        with self.assertRaises(SpectrumReadError) as rejected:
             prepare_secs_spectrum(SourceSpectrum(np.array([-2., 10.]), np.zeros(2)))
+        self.assertRegex(render(rejected.exception, allowed=frozenset({Sensitivity.PUBLIC})),
+                         "from -2 to 10 ppm.*variation")
 
     def test_preparation_bug_stays_operational(self):
         adapter = InputAdapter()

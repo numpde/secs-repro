@@ -20,24 +20,12 @@ from provider_core.api_config import ApiSettings, HttpsSettings
 from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from secs_inference.provider import main
+from nmr_input.errors import InputArgumentsError
 from secs_inference.provider.config import ExecutionConfig, HelloPolicy, ProviderConfig
-from secs_inference.provider.diagnostics import exception_evidence
-from secs_inference.provider.worker_protocol import ScientificWorkerFailed, _document, encode
+from secs_inference.provider.worker_protocol import ScientificWorkerFailed, _document, encode, failure_response, scientific_worker_failure
 
 
 class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
-    def test_formula_correction_diagnostics_allow_only_owned_fixed_reasons(self):
-        from provider_core.diagnostics import failure_evidence
-        from secs_inference.provider.input_operations import FORMULA_COMPOSITION_MISMATCH, FORMULA_QUOTE_NOT_IN_JOB
-        safe = main.PreparationRejected(FORMULA_COMPOSITION_MISMATCH)
-        private = main.PreparationRejected("private model payload")
-        safe.__cause__ = main.InputArgumentsError(FORMULA_QUOTE_NOT_IN_JOB)
-        diagnostic = json.dumps(failure_evidence(ExceptionGroup("fixture", [safe, private]), secrets=(),
-                                                 describe_owner=main._diagnostic_details))
-        self.assertIn(FORMULA_COMPOSITION_MISMATCH, diagnostic)
-        self.assertIn(FORMULA_QUOTE_NOT_IN_JOB, diagnostic)
-        self.assertNotIn("private model payload", diagnostic)
-
     def test_invalid_argument_diagnostics_expose_only_code_owned_constraints(self):
         from provider_core.diagnostics import failure_evidence
         from secs_inference.provider.interpreter import _decode_action
@@ -59,12 +47,12 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
         ]
         for evidence, expected in cases:
             with self.subTest(expected=expected):
-                with self.assertRaises(main.InputArgumentsError) as caught:
+                with self.assertRaises(InputArgumentsError) as caught:
                     _decode_action("select_representation", base | {"formula_evidence": evidence})
                 rendered = json.dumps(failure_evidence(caught.exception, secrets=(), describe_owner=main._diagnostic_details))
                 self.assertIn(expected, rendered)
                 self.assertNotIn("PRIVATE_MARKER", rendered)
-        with self.assertRaises(main.InputArgumentsError) as caught:
+        with self.assertRaises(InputArgumentsError) as caught:
             _decode_action("PRIVATE_MARKER", base)
         rendered = json.dumps(failure_evidence(caught.exception, secrets=(), describe_owner=main._diagnostic_details))
         self.assertNotIn("PRIVATE_MARKER", rendered)
@@ -75,7 +63,7 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
             ("inspect_source", {"source": {"upload_ref": "PRIVATE_MARKER\ud800", "member": None}}),
         ):
             with self.subTest(name=name):
-                with self.assertRaises(main.InputArgumentsError) as caught:
+                with self.assertRaises(InputArgumentsError) as caught:
                     _decode_action(name, arguments)
                 rendered = json.dumps(failure_evidence(caught.exception, secrets=(), describe_owner=main._diagnostic_details))
                 self.assertNotIn("PRIVATE_MARKER", rendered)
@@ -92,27 +80,28 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
 
     def test_framed_scientific_failure_cannot_copy_nested_private_text_to_operator_output(self):
         marker = "PRIVATE_SYNTHETIC_SCIENTIFIC_INPUT"
-        frame = {"outcome": "failed", "exception_type": marker, "frames": [
-            {"file": marker, "function": marker, "line": 7}],
-            "cause": {"exception_type": "OSError", "errno": errno.EIO, "reason": marker,
-                      "unexpected": {"payload": marker}}, "tls_reason": marker}
-        received = _document(encode(frame)[4:])
-        failure = ScientificWorkerFailed(received)
+        original = RuntimeError(marker)
+        original.__cause__ = OSError(errno.EIO, marker)
+        original.add_note(marker)
+        received = _document(encode(failure_response(original))[4:])
+        failure = scientific_worker_failure(received)
         with (patch.object(main, "run_provider", new=AsyncMock(side_effect=failure)),
               patch.object(main, "write_stderr") as output):
             self.assertEqual(main.main(), 1)
         emitted = output.call_args.args[0]
         self.assertNotIn(marker.encode(), emitted)
-        self.assertEqual(json.loads(emitted)["failure"]["scientific_worker"]["cause"]["errno"], errno.EIO)
-        self.assertIs(failure.diagnostic, received)
+        scientific = json.loads(emitted)["failure"]["scientific_worker"]
+        self.assertEqual(scientific["diagnostic_ref"], failure.diagnostic.occurrence)
+        self.assertIn("RuntimeError", scientific["message"])
+        self.assertIn("OSError", scientific["message"])
 
     def test_late_scientific_failure_keeps_structural_child_evidence_in_fatal_output(self):
         original = RuntimeError("private scientific input")
         original.__cause__ = OSError(errno.EIO, "private scientific path")
-        frame = {"outcome": "failed", **exception_evidence(original)}
+        captured = scientific_worker_failure(failure_response(original)).diagnostic
         failure = BaseExceptionGroup("provider interrupted with retained observations", [
             asyncio.CancelledError("private scientific cancellation"),
-            ExceptionGroup("Attempt retirement", [ScientificWorkerFailed(frame)]),
+            ExceptionGroup("Attempt retirement", [ScientificWorkerFailed(captured)]),
         ])
         with (patch.object(main, "run_provider", new=AsyncMock(side_effect=failure)),
               patch.object(main, "write_stderr") as output):
@@ -121,10 +110,28 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
         document = json.loads(emitted)
         group = document["failure"]["relationships"][1]["failure"]
         scientific = group["relationships"][0]["failure"]["scientific_worker"]
-        self.assertEqual(scientific["exception_type"], "RuntimeError")
-        self.assertEqual(scientific["cause"]["errno"], errno.EIO)
-        self.assertIs(failure.exceptions[1].exceptions[0].diagnostic, frame)
+        self.assertIn("RuntimeError", scientific["message"])
+        self.assertIn("OSError", scientific["message"])
+        self.assertEqual(scientific["diagnostic_ref"], captured.occurrence)
+        self.assertIs(failure.exceptions[1].exceptions[0].diagnostic, captured)
         self.assertNotIn(b"private scientific", emitted)
+
+    def test_unicode_constructor_text_is_withheld_from_fatal_worker_output(self):
+        for kind, content in ((UnicodeDecodeError, b"private"), (UnicodeEncodeError, "private")):
+            with self.subTest(kind=kind.__name__):
+                original = kind("PRIVATE-CODEC", content, 1, 3, "PRIVATE-REASON")
+                failure = scientific_worker_failure(failure_response(original))
+                with (patch.object(main, "run_provider", new=AsyncMock(side_effect=failure)),
+                      patch.object(main, "write_stderr") as output):
+                    self.assertEqual(main.main(), 1)
+                emitted = output.call_args.args[0]
+                self.assertNotIn(b"PRIVATE-CODEC", emitted)
+                self.assertNotIn(b"PRIVATE-REASON", emitted)
+                scientific = json.loads(emitted)["failure"]["scientific_worker"]
+                self.assertEqual(scientific["diagnostic_ref"], failure.diagnostic.occurrence)
+                self.assertIn(kind.__name__, scientific["message"])
+                self.assertIn("['start', 1]", scientific["message"])
+                self.assertIn("['end', 3]", scientific["message"])
 
     def test_contained_background_exit_is_nonzero_without_a_private_traceback(self):
         for code in (0, None, "private fixture detail"):

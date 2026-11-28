@@ -1,5 +1,6 @@
 """Typed inspection crosses the worker channel before SDK model projection."""
 
+from copy import deepcopy
 from dataclasses import asdict, replace
 from hashlib import sha256
 from io import BytesIO
@@ -30,7 +31,31 @@ from secs_inference.provider.interpreter_config import interpreter_policy
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.worker_protocol import FrameBuffer, encode
 from secs_inference.provider.worker_model import ScientificHandler, ScientificWorkerConfig
-from test_interpreter import ScriptedChat, selection, tool
+from input.adapters.test_interpreter import tool
+
+
+class ScriptedChat:
+    identity = '{}'
+    retirement_confirmed = True
+
+    def __init__(self, *turns):
+        self.turns = iter(turns)
+        self.requests = []
+
+    async def complete(self, messages, tools, *, not_after=None):
+        self.requests.append(deepcopy(messages))
+        return next(self.turns)
+
+    async def retire(self):
+        pass
+
+
+def selection(*, representation_id):
+    return tool('select_representation', {
+        'representation_id': representation_id, 'formula': 'C2H6O',
+        'formula_evidence': {'kind': 'job_specification', 'quote': 'C2H6O'},
+        'processing': 'as_stored', 'explanation': 'Use the selected proton spectrum.',
+    })
 
 
 class InputObservationTests(unittest.IsolatedAsyncioTestCase):
@@ -297,7 +322,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(handler.input_adapter, "_verify_formula_evidence", return_value="C2H6O") as verify_formula:
             prepared = await session._prepare_choice(lambda: None)
         self.assertIs(prepared, session._prepared)
-        self.assertEqual(handler._prepared.formula, "C2H6O")
+        self.assertEqual(handler._prepared.spectrum.formula, "C2H6O")
         self.assertEqual(verify_formula.call_count, 1 if unissued else 2)
         correction = next(message["content"] for message in chat.requests[1] if message.get("role") == "tool")
         record = session._choices[0]["reading_error"]

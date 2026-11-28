@@ -29,12 +29,12 @@ through its commit-pinned release listing. Wheelhouse verifies the listing's
 wheel hash before use. Update the declaration and lock together when adopting
 a new release.
 
-The current typed diagnostic integration is a candidate draft for Python 3.14,
-SDK 0.8 and nmr-input 0.2. It has focused installed-wheel proof; the production
-dependency declarations and terminal SDK outcome integration still need migration.
-The default make lane above does not qualify this draft against those candidates.
-Local candidate commands, hashes, output and scope are retained under
-`qualification/diagnostic-integration/` (ignored qualification evidence).
+The typed diagnostic source and terminal outcome integration have installed-wheel
+proof through the maintained Python 3.14 provider and CPU input workflows, using
+private SDK 0.8 and nmr-input 0.2 candidates. Portable dependency declarations
+await published origins; the default declarations above cannot reproduce those
+candidate runs. Local inputs, commands, hashes, output and limits are retained under
+`qualification/diagnostic-integration/runtime/` (ignored qualification evidence).
 
 ## Consumer contract
 
