@@ -18,7 +18,7 @@ class UploadSnapshotTests(unittest.TestCase):
         path.write_bytes(contents)
         receipt = VerifiedUploadFile("job:fixture", "upload:fixture", len(contents),
                                      "sha256:" + sha256(contents).hexdigest(), path.name)
-        return {"directory": str(root), "receipts": {receipt.upload_ref: asdict(receipt)},
+        return {"job_ref": "job:fixture", "directory": str(root), "receipts": {receipt.upload_ref: asdict(receipt)},
                 "max_upload_bytes": 1024, "max_total_bytes": 1024}
 
     def read_and_assert_closed(self, command):
@@ -58,7 +58,7 @@ class UploadSnapshotTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             command = self.command(Path(temporary), b"original")
             for change in ({"max_total_bytes": 1}, {"receipts": {"upload:other": command["receipts"]["upload:fixture"]}}):
-                with self.subTest(change=change), patch("os.open") as opened:
-                    with self.assertRaises(ValueError):
+                with self.subTest(change=change), patch("provider_core.upload_file.read_upload_file") as opened:
+                    with self.assertRaises(UploadFileReadFailed):
                         _read_upload_snapshots(command | change)
                     opened.assert_not_called()

@@ -45,7 +45,7 @@ from secs_inference.provider.worker_protocol import ScientificWorkerFailed
 
 _LOG = logging.getLogger(__name__)
 LIFETIME_DIRECTORY = Path("/state")
-SOURCE_DIRECTORY = Path("/run/secs/sources/current")
+SOURCE_DIRECTORY = Path("/run/secs/sources")
 WORKER_SOCKET = Path("/run/secs/worker/worker.sock")
 
 
@@ -207,9 +207,9 @@ async def run_provider(config_path=CONFIG_PATH):
                 else:
                     sources = AttemptSources(
                         job_ref=pending.input.job_ref, api=new_api(), store=store_http.new_transport(),
-                        store_origin=execution.upload_store_origin, directory=SOURCE_DIRECTORY,
+                        store_origin=execution.upload_store_origin, directory=SOURCE_DIRECTORY / token_hex(16),
                         max_upload_bytes=execution.max_upload_bytes, max_total_bytes=execution.max_total_bytes,
-                        retirement_seconds=store_http.retirement_seconds,
+                        retirement_seconds=store_http.retirement_seconds, stopping=science_stopping,
                     )
                     session = SecsSession(worker=worker, sources=sources, interpreter_settings=interpreter_settings, work_seconds=execution.work_seconds,
                                           interpretation_seconds=config.interpretation_seconds,

@@ -43,9 +43,9 @@ class MockRunnerTests(unittest.IsolatedAsyncioTestCase):
         prepared = await session.prepare(acknowledged, instructions, report_condition=condition)
         result = await session.execute(prepared, report_condition=condition)
         self.assertIsInstance(result, AnalysisSuccess)
-        self.assertEqual(result.result_schema_id, 'secs.mock_runner.result.v1')
-        self.assertTrue(json.loads(result.content)['mock_runner'])
-        self.assertIn('no model', json.loads(result.content)['message'].lower())
+        self.assertEqual(result.result.format, 'secs.mock_runner.result.v1')
+        self.assertTrue(json.loads(result.result.content)['mock_runner'])
+        self.assertIn('no model', json.loads(result.result.content)['message'].lower())
         await session.retire()
         worker.stop.assert_not_awaited()
 

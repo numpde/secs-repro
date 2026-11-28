@@ -9,14 +9,16 @@ from provider_core.diagnostics import describe_core_failure, failure_evidence
 from provider_core.execution import ConditionRecoveryExpired, ObservationGapExpired
 from provider_core.interpreter import ModelWindowExpired
 from provider_core.attempt_record import ProtectedEvidence
+from provider_core.payload import EncodedPayload
 
 from secs_inference.provider.input_operations import SelectedRepresentation
 from secs_inference.provider.interpreter import InterpretationFailed, InterpretationProblemReport, InterpretationSession, PreparationRejected
-from secs_inference.provider.outcomes import AnalysisOutcome, NO_STARTING_CANDIDATES_MESSAGE
+from secs_inference.provider.outcomes import AnalysisOutcome, FailureCode, NO_STARTING_CANDIDATES_MESSAGE
 from nmr_input.errors import InputReadError
 from secs_inference.provider.worker import NativeWorkerExited, WorkerDeadlineBeforeDispatch
 from secs_inference.provider.worker_protocol import ScientificWorkerFailed, WorkerError, scientific_worker_failure
 from secs_inference.provider.sources import SourceDeadlineBeforeDispatch
+from secs_inference.provider.result_codec import ResultCodec
 
 
 RESULT_SCHEMA_ID = "secs.elucidation.result.v1"
@@ -77,7 +79,7 @@ class SecsSession:
             if len(message) > available:
                 message = message[:available - 3] + "..."
             message = prefix + message
-        return AnalysisFailure(code, message, self._evidence())
+        return AnalysisFailure(code=code, message=message, evidence=self._evidence())
 
     def _worker_crash(self, failure, phase):
         self._diagnostic = failure_evidence(failure, secrets=self._secrets)
@@ -99,7 +101,7 @@ class SecsSession:
                 raise
             raise AnalysisOutcomeUnresolved("Cannot confirm SECS scientific preparation outcome") from cause
         except WorkerDeadlineBeforeDispatch as cause:
-            return self._failure("work_deadline_exceeded", "The scientific request deadline elapsed before the worker request was sent.", cause)
+            return self._failure(FailureCode.WORK_DEADLINE_EXCEEDED, "The scientific request deadline elapsed before the worker request was sent.", cause)
         except (ConditionRecoveryExpired, ObservationGapExpired):
             raise
 
@@ -116,7 +118,7 @@ class SecsSession:
         self._quiescent = True
         require_execution()
         self._deadline = monotonic() + self.work_seconds
-        await self.sources.open(deadline=self._deadline, readers_quiescent=self._quiescent)
+        await self.sources.open(deadline=self._deadline, retire_readers=self._retire_readers)
         interpretation_deadline = min(self._deadline, monotonic() + self.interpretation_seconds)
         self._conversation = InterpretationSession(
             self.interpreter_settings, instructions.specification_text, self.sources.members,
@@ -183,17 +185,17 @@ class SecsSession:
                 raise
             raise AnalysisOutcomeUnresolved("Cannot confirm SECS scientific execution outcome") from cause
         except WorkerDeadlineBeforeDispatch as cause:
-            return self._failure("work_deadline_exceeded", "The scientific request deadline elapsed before the worker request was sent.", cause)
+            return self._failure(FailureCode.WORK_DEADLINE_EXCEEDED, "The scientific request deadline elapsed before the worker request was sent.", cause)
         self._choices[-1]["used"] = True
         if response["outcome"] == AnalysisOutcome.NO_STARTING_CANDIDATES:
-            return self._failure(AnalysisOutcome.NO_STARTING_CANDIDATES.value, NO_STARTING_CANDIDATES_MESSAGE)
+            return self._failure(FailureCode.NO_STARTING_CANDIDATES, NO_STARTING_CANDIDATES_MESSAGE)
         report = {"schema_id": RESULT_SCHEMA_ID, "outcome": response["outcome"],
                   "input_choices": self._choices,
                   "interpretation_rejections": self._conversation.rejections,
                   "acquired_uploads": self.sources.evidence(), "analysis": response["analysis"]}
         if self._mock_index:
             report["mock_index"] = {"description": "Eight starting molecules; this is not a full scientific search."}
-        return AnalysisSuccess(RESULT_SCHEMA_ID, _document(report), self._evidence())
+        return AnalysisSuccess(result=EncodedPayload(codec=ResultCodec(RESULT_SCHEMA_ID), value=report), evidence=self._evidence())
 
     async def _request(self, request, deadline, *, require_execution=None):
         command = request | {"attempt_ref": self._acknowledged.admission.execution_attempt_ref}
@@ -244,21 +246,24 @@ class SecsSession:
             self._quiescent = True
         return response
 
+    async def _retire_readers(self):
+        if not self._quiescent:
+            try:
+                await self.worker.stop()
+            finally:
+                if self.worker.stopped:
+                    self._quiescent = True
+
     async def retire(self):
         if self._retired:
             return
         failures = []
         cleanup_failed = False
-        if not self._quiescent:
-            try:
-                await self.worker.stop()
-                self._quiescent = True
-            except (Exception, BaseExceptionGroup) as cause:
-                if self.worker.stopped:
-                    self._quiescent = True
-                else:
-                    cleanup_failed = True
-                failures.append(cause)
+        try:
+            await self._retire_readers()
+        except (Exception, BaseExceptionGroup) as cause:
+            cleanup_failed = not self._quiescent
+            failures.append(cause)
         try:
             if self._conversation is not None:
                 await self._conversation.retire()
@@ -266,7 +271,7 @@ class SecsSession:
             cleanup_failed = True
             failures.append(cause)
         try:
-            await self.sources.retire(readers_stopped=self._quiescent)
+            await self.sources.retire()
         except (Exception, BaseExceptionGroup) as cause:
             cleanup_failed = True
             failures.append(cause)

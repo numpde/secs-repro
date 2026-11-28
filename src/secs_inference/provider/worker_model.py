@@ -188,21 +188,16 @@ class ScientificHandler:
 
 def _read_upload_snapshots(command):
     """Read each granted file once per request; parsers receive checked immutable bytes."""
-    from provider_core.upload_file import VerifiedUploadFile, read_upload_file
+    from provider_core.upload_file import VerifiedUploadFile, read_upload_files
 
     receipts = {ref: VerifiedUploadFile(**document) for ref, document in command["receipts"].items()}
-    if any(ref != receipt.upload_ref for ref, receipt in receipts.items()):
-        raise ValueError("Scientific source receipt does not match its Upload reference")
-    maximum_total = command["max_total_bytes"]
-    if type(maximum_total) is not int or maximum_total <= 0:
-        raise ValueError("Scientific sources require an explicit positive aggregate byte limit")
-    if sum(receipt.byte_length for receipt in receipts.values()) > maximum_total:
-        raise ValueError("Scientific source receipts exceed the Attempt's aggregate byte limit")
     descriptor = os.open(command["directory"], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        return {ref: read_upload_file(receipt, directory_fd=descriptor,
-                                      maximum_bytes=command["max_upload_bytes"]).data
-                for ref, receipt in receipts.items()}
+        snapshots = read_upload_files(
+            receipts, job_ref=command["job_ref"], directory_fd=descriptor,
+            maximum_bytes=command["max_upload_bytes"], maximum_total_bytes=command["max_total_bytes"],
+        )
+        return {ref: snapshot.data for ref, snapshot in snapshots.items()}
     finally:
         os.close(descriptor)
 

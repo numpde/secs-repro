@@ -1,5 +1,6 @@
 """Attempt retirement preserves prepared ownership and the resident worker."""
 
+from secs_inference.provider.outcomes import FailureCode
 from provider_core.interpreter_settings import InterpreterSettings
 from secs_inference.provider.interpreter_config import interpreter_policy
 
@@ -28,7 +29,6 @@ from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from nmr_input.refs import SourceRef
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.interpreter import InterpretationFailed
-from secs_inference.provider.sources import SourceAcquisitionFailed
 from secs_inference.provider.worker import WorkerClient, WorkerDeadlineBeforeDispatch
 from secs_inference.provider.worker_protocol import InvalidFailureEnvelope, ScientificWorkerFailed, WorkerError
 from secs_inference.provider.diagnostics import exception_evidence, scientific_failure_evidence
@@ -53,9 +53,8 @@ class Sources:
     members = ()
     def __init__(self, events):
         self.events = events
-    async def open(self, *, deadline, readers_quiescent):
-        if not readers_quiescent:
-            raise AssertionError("Source admission preceded scientific quiescence")
+    async def open(self, *, deadline, retire_readers):
+        self.retire_readers = retire_readers
         self.events.append("sources-open")
     async def acquire(self, ref, *, deadline):
         pass
@@ -65,10 +64,15 @@ class Sources:
         return {}
     def worker_inputs(self):
         return {"receipts": {}, "directory": "/sources", "max_upload_bytes": 134217728, "max_total_bytes": 268435456}
-    async def retire(self, *, readers_stopped):
-        self.events.append(("sources-retire", readers_stopped))
-        if not readers_stopped:
-            raise RuntimeError("Sources remain owned by an unconfirmed reader")
+    async def retire(self):
+        callback = getattr(self, "retire_readers", None)
+        try:
+            if callback is not None:
+                await callback()
+        except BaseException:
+            self.events.append(("sources-retire", False))
+            raise
+        self.events.append(("sources-retire", True))
 
 
 class Worker:
@@ -146,7 +150,7 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         try:
             outcome = await self.prepare(session)
             self.assertIs(type(outcome), AnalysisFailure)
-            self.assertEqual(outcome.code, "work_deadline_exceeded")
+            self.assertEqual(outcome.code.value, "work_deadline_exceeded")
             self.assertNotIn(b"fixture no-write", outcome.evidence.content)
         finally:
             await session.retire()
@@ -170,7 +174,7 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
             raise WorkerDeadlineBeforeDispatch("no request was sent")
         worker.request = refused
         outcome = await session.execute(prepared, report_condition=condition)
-        self.assertEqual(outcome.code, "work_deadline_exceeded")
+        self.assertEqual(outcome.code.value, "work_deadline_exceeded")
         await session.retire()
         self.assertLess(events.index("worker-stop"), events.index(("sources-retire", True)))
 
@@ -199,12 +203,12 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_source_preparation_faults_propagate_original_errors_and_context(self):
         for failure in (TimeoutError("source fixture timeout"),
-                        SourceAcquisitionFailed("the private source workspace could not be opened")):
+                        OSError("the private source workspace could not be opened")):
             with self.subTest(failure=type(failure).__name__):
                 session, worker, _, events = self.make_session([])
                 original = PermissionError(errno.EACCES, "private source fixture")
 
-                async def refused(*, deadline, readers_quiescent):
+                async def refused(*, deadline, retire_readers):
                     try:
                         raise original
                     except PermissionError:
@@ -444,7 +448,7 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         try:
             outcome = await session.execute(prepared, report_condition=condition)
             self.assertIsInstance(outcome, AnalysisFailure)
-            self.assertEqual(outcome.code, "no_starting_candidates")
+            self.assertEqual(outcome.code.value, "no_starting_candidates")
         finally:
             await session.retire()
 
@@ -584,11 +588,11 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         session._mock_index = True
         prepared = await self.prepare(session)
         outcome = await session.execute(prepared, report_condition=condition)
-        self.assertIn("mock_index", json.loads(outcome.content))
-        failure = session._failure("cannot_analyse", "x" * 1024)
+        self.assertIn("mock_index", json.loads(outcome.result.content))
+        failure = session._failure(FailureCode.WORK_DEADLINE_EXCEEDED, "x" * 1024)
         self.assertIn("MOCK INDEX", failure.message)
         self.assertLessEqual(len(failure.message), 1024)
-        fail_body("execution_attempt:sha256:" + "b" * 64, failure.code, failure.message)
+        fail_body("execution_attempt:sha256:" + "b" * 64, failure.code.value, failure.message)
         await session.retire()
 
     async def test_unconsumed_preparation_stops_before_source_retirement(self):

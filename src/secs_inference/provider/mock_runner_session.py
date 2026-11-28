@@ -5,6 +5,9 @@ from time import monotonic
 
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, AnalysisSuccess, ObservedWorkerCrash, PreparedAnalysis
 from provider_core.attempt_record import ProtectedEvidence
+from provider_core.payload import EncodedPayload
+from secs_inference.provider.outcomes import FailureCode
+from secs_inference.provider.result_codec import ResultCodec
 from provider_core.execution import ConditionRecoveryExpired, ObservationGapExpired
 
 from secs_inference.provider.worker import NativeWorkerExited, WorkerDeadlineBeforeDispatch
@@ -43,7 +46,7 @@ class MockRunnerSession:
         except NativeWorkerExited as error:
             raise self._crash(error, phase) from error
         except WorkerDeadlineBeforeDispatch as error:
-            return AnalysisFailure("work_deadline_exceeded", _MESSAGE + " The request expired before dispatch.", self._evidence())
+            return AnalysisFailure(code=FailureCode.WORK_DEADLINE_EXCEEDED, message=_MESSAGE + " The request expired before dispatch.", evidence=self._evidence())
         except (ConditionRecoveryExpired, ObservationGapExpired):
             raise
         except (WorkerError, TimeoutError) as error:
@@ -53,7 +56,7 @@ class MockRunnerSession:
                 self._diagnostic = scientific_worker_failure(response).diagnostic
             except WorkerError as error:
                 raise AnalysisOutcomeUnresolved("Cannot confirm mock runner failure") from error
-            return AnalysisFailure("mock_runner_failed", _MESSAGE + " The runner reported an error.", self._evidence())
+            return AnalysisFailure(code=FailureCode.MOCK_RUNNER_FAILED, message=_MESSAGE + " The runner reported an error.", evidence=self._evidence())
         return response
 
     async def prepare(self, acknowledged, instructions, *, report_condition):
@@ -94,9 +97,9 @@ class MockRunnerSession:
         if response != {"outcome": "mock", "message": "No model or scientific analysis was run."}:
             raise AnalysisOutcomeUnresolved("Cannot confirm mock runner result")
         self._quiescent = True
-        content = json.dumps({"schema_id": RESULT_SCHEMA_ID, "mock_runner": True, "message": _MESSAGE},
-                             sort_keys=True, separators=(",", ":")).encode()
-        return AnalysisSuccess(RESULT_SCHEMA_ID, content, self._evidence())
+        report = {"schema_id": RESULT_SCHEMA_ID, "mock_runner": True, "message": _MESSAGE}
+        return AnalysisSuccess(result=EncodedPayload(codec=ResultCodec(RESULT_SCHEMA_ID), value=report),
+                               evidence=self._evidence())
 
     async def retire(self):
         if self._retired:

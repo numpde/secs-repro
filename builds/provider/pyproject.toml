@@ -21,14 +21,13 @@ dependencies = [
     "typing-extensions==4.16.0",
     "tomli-w==1.2.0",
     "typing-inspection==0.4.5",
-    "provider-core[api]==0.7.9",
+    "provider-core[api]==0.7.10",
 ]
 
 [tool.wheelhouse]
 index = "https://pypi.org/simple"
 
 [tool.wheelhouse.sources]
-provider-core = {wheel = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.9/provider_core-0.7.9-py3-none-any.whl", sha256 = "4a3aa87f7d00c4510721acea6f5aa724285d9a26877ab58212eb3533259653a9"}
+provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/95920d6e/simple/provider-core.html"}
 
-# Qualified local candidate; replace with the published listing after release.
-nmr-input = {path = "/pool/nmr_input-0.1.0-py3-none-any.whl", sha256 = "2aee135bab3cd9d0aafa7f055740cd37e391282bd97ff9d4eff7419164f36e2b"}
+nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/68d058b692da88e9682a5cc282369b174e585883/simple/nmr-input.html"}

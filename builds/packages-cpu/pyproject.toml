@@ -66,5 +66,4 @@ torch = {wheel = "https://download-r2.pytorch.org/whl/cpu/torch-2.10.0%2Bcpu-cp3
 # ANTLR is prepared and published by ChefNMR2; runtime builds consume its wheel.
 antlr4-python3-runtime = {wheel = "https://github.com/numpde/chefnmr2-repro/releases/download/dependencies-antlr4-4.9.3-1/antlr4_python3_runtime-4.9.3-py3-none-any.whl", sha256 = "8513a7a1d31fe8a4b4a8d6285af8f7f9ecc863f47a8e4fe0fd28ca5c6d770835"}
 
-# Qualified local candidate; replace with the published listing after release.
-nmr-input = {path = "/pool/nmr_input-0.1.0-py3-none-any.whl", sha256 = "2aee135bab3cd9d0aafa7f055740cd37e391282bd97ff9d4eff7419164f36e2b"}
+nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/68d058b692da88e9682a5cc282369b174e585883/simple/nmr-input.html"}

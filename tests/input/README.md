@@ -24,11 +24,10 @@ cache. Prepare missing prerequisites with
 `make packages/base-images/pull packages/cpu/wheelhouse molformer/cache`;
 that preparation may use network access. No checkpoint is required.
 
-The local standalone package candidate must be in the selected wheel pool as
-`nmr_input-0.1.0-py3-none-any.whl`, matching the source SHA-256 in each
-`builds/<profile>/pyproject.toml`. Build it with `make package/build` in
-`nmr-input`; admit a replacement by updating the declaration and lock together.
-After publication, use the package's immutable release listing in Wheelhouse.
+The dependency declarations select the published `nmr-input` v0.1.0 wheel
+through its commit-pinned release listing. Wheelhouse verifies the listing's
+wheel hash before use. Update the declaration and lock together when adopting
+a new release.
 
 
 ## Consumer contract

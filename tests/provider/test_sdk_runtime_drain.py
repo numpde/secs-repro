@@ -1,5 +1,8 @@
 """Provider task-group failure cannot abandon an SDK-selected durable report."""
 
+from provider_core.payload import EncodedPayload
+from secs_inference.provider.outcomes import FailureCode
+from secs_inference.provider.result_codec import ResultCodec
 from provider_core.interpreter_settings import InterpreterSettings
 from secs_inference.provider.interpreter_config import interpreter_policy
 
@@ -128,8 +131,8 @@ class Science:
         if prepared is not self.handle:
             raise AssertionError("Substituted prepared handle")
         self.executions += 1
-        return AnalysisSuccess("secs.elucidation.result.v1", b'{"outcome":"analysed"}',
-                               ProtectedEvidence("fixture.evidence.v1", b"observed"))
+        return AnalysisSuccess(result=EncodedPayload(codec=ResultCodec("secs.elucidation.result.v1"), value={"outcome": "analysed"}),
+                               evidence=ProtectedEvidence("fixture.evidence.v1", b"observed"))
 
     async def retire(self):
         self.retirements += 1
@@ -207,8 +210,8 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
             class FailedScience(Science):
                 async def prepare(self, acknowledged, instructions, *, report_condition):
                     self.preparations += 1
-                    return AnalysisFailure("interpretation_failed", "fixture failure",
-                                           ProtectedEvidence("fixture.evidence.v1", b"observed"))
+                    return AnalysisFailure(code=FailureCode.WORK_DEADLINE_EXCEEDED, message="fixture failure",
+                                           evidence=ProtectedEvidence("fixture.evidence.v1", b"observed"))
 
             class TwoJobs:
                 async def jobs(self, **_query):
@@ -350,8 +353,8 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
             cleanup = RuntimeError("fixture retirement failure")
             sources = Sources(events)
             if fail_retirement:
-                async def failed_source_retirement(*, readers_stopped):
-                    events.append(("sources-retire", readers_stopped))
+                async def failed_source_retirement():
+                    events.append(("sources-retire", True))
                     raise cleanup
                 sources.retire = failed_source_retirement
             exchange = WorkerClient(root / "ipc/worker.sock", startup_seconds=10, retirement_seconds=10)
