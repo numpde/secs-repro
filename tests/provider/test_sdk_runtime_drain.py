@@ -758,6 +758,8 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
                 controllers.append(controller)
                 return controller
             class Hello:
+                async def retire(self, **_ownership):
+                    pass
                 async def publish_hello(self, **presentation):
                     if fault == "hello":
                         await delivery.selected.wait()

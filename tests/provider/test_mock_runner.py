@@ -24,6 +24,7 @@ class MockRunnerTests(unittest.IsolatedAsyncioTestCase):
             stop.set()
         api = type('API', (), {})()
         api.publish_hello = AsyncMock(side_effect=published)
+        api.retire = AsyncMock()
         policy = HelloPolicy('SECS mock', 'Mock runner', 60, 1, mock_runner=True)
         await publish_hello_until_stopped(api=api, provider_ref='provider:test', policy=policy, stop=stop)
         offering = api.publish_hello.await_args.kwargs['analysis_offerings'][0]
