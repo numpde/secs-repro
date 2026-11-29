@@ -1,4 +1,4 @@
-"""Bind one admitted Attempt to scientific preparation, search and source lifetime."""
+"""Bind one SECS Attempt to the SDK's original analysis and source owners."""
 
 from dataclasses import asdict, dataclass
 import json
@@ -6,24 +6,31 @@ from time import monotonic
 from typing import LiteralString
 
 from nmr_diagnostics import DiagnosticSnapshot
-
-from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, AnalysisSuccess, ObservedWorkerCrash, PreparedAnalysis
+from nmr_input.inspection import InspectionIssue
+from nmr_input.refs import source_document
+from provider_core.analysis import AnalysisFailure, AnalysisSuccess, ObservedWorkerCrash, PreparedAnalysis
+from provider_core.attempt_record import ProtectedEvidence
+from provider_core.conversation import ToolRejected
+from provider_core.contribution import NoInput
 from provider_core.diagnostics import operator_redactor
 from provider_core.diagnostic_reporting import admit_diagnostic
-from provider_core.execution import ConditionRecoveryExpired, ObservationGapExpired
+from provider_core.failure_collection import FailureCollector
+from provider_core.hosting import AdmissionCode, StartDeadlineExpired
+from provider_core.scientific_call import AdmissionRejected
 from provider_core.interpreter import ModelWindowExpired
-from provider_core.attempt_record import ProtectedEvidence
+from provider_core.model_feedback import ModelFeedbackBudgetExceeded
 from provider_core.payload import EncodedPayload, JsonDataclassCodec
+from provider_core.process_wire import RemoteScienceError
+from provider_core.upload_file import UploadInputRejected
+from provider_core.upload_workspace import UploadWorkspaceExpired
 
+from secs_inference.provider.input_observation import inspection_feedback, inspection_rejection, preparation_rejection
 from secs_inference.provider.input_operations import SelectedRepresentation
 from secs_inference.provider.interpreter import InterpretationFailed, InterpretationSession, PreparationRejected
-from secs_inference.provider.outcomes import AnalysisOutcome, FailureCode, NO_STARTING_CANDIDATES_MESSAGE
-from nmr_input.errors import InputReadError
-from secs_inference.provider.worker import NativeWorkerExited, WorkerDeadlineBeforeDispatch
-from secs_inference.provider.worker_protocol import ScientificWorkerFailed, WorkerError, scientific_worker_failure
-from secs_inference.provider.sources import SourceDeadlineBeforeDispatch
+from secs_inference.provider.outcomes import AnalysisOutcome, FailureCode, NO_STARTING_CANDIDATES_MESSAGE, require_execution_report
 from secs_inference.provider.result_codec import ResultCodec
-
+from secs_inference.provider.sources import SourceDeadlineBeforeDispatch
+from secs_inference.provider.worker_model import InspectInput, PrepareInput, SecsContribution
 
 RESULT_SCHEMA_ID = "secs.elucidation.result.v1"
 
@@ -45,24 +52,18 @@ _EVIDENCE_CODEC = JsonDataclassCodec(format="secs.analysis.evidence.v2", value_t
 
 
 class SecsSession:
-    """Borrow the resident worker; release sources only after this work settles.
+    """Keep scientific choice while SDK owns call settlement and file lifetime."""
 
-    The controller owns START, phase observation, entry and terminal handoff.
-    This session owns the scientific choice and its single-use prepared handle.
-    Healthy completed searches leave the resident worker available for reuse.
-    """
-
-    def __init__(self, *, worker, sources, interpreter_settings, work_seconds, interpretation_seconds,
-                 startup_seconds, mock_index=False):
-        self.worker, self.sources, self.interpreter_settings = worker, sources, interpreter_settings
+    def __init__(self, *, new_calls, new_sources, interpreter_settings,
+                 work_seconds, interpretation_seconds, mock_index=False):
+        self.new_calls, self.new_sources = new_calls, new_sources
+        self.interpreter_settings = interpreter_settings
         self.work_seconds, self.interpretation_seconds = work_seconds, interpretation_seconds
-        self.startup_seconds = startup_seconds
         self._secrets = interpreter_settings.diagnostic_secrets
         self._mock_index = mock_index
-        self._acknowledged = self._conversation = self._prepared = None
-        self._handle = self._deadline = None
+        self.calls = self.sources = None
+        self._acknowledged = self._conversation = self._prepared = self._deadline = None
         self._choices = []
-        self._quiescent = True
         self._retired = False
 
     def _evidence(self):
@@ -74,8 +75,7 @@ class SecsSession:
         value = AnalysisEvidence(
             tuple(self._choices),
             () if self._conversation is None else tuple(self._conversation.rejections),
-            reports,
-            self.sources.evidence(),
+            reports, {} if self.sources is None else self.sources.evidence(),
         )
         return ProtectedEvidence(_EVIDENCE_CODEC.format, _EVIDENCE_CODEC.encode(value))
 
@@ -86,74 +86,64 @@ class SecsSession:
         error = DiagnosticSnapshot.from_message(message) if cause is None else cause
         return AnalysisFailure(code=code, message=message, error=error)
 
-    def _worker_crash(self, failure, phase):
-        return ObservedWorkerCrash.from_session(
-            self._acknowledged, phase=phase, owner=self, runner=failure.runner,
-            evidence=self._evidence(), cause=failure,
-        )
-
     async def prepare(self, acknowledged, instructions, *, report_condition):
         if self._acknowledged is not None or self._retired:
             raise RuntimeError("Cannot prepare SECS input: this session was already used or retired")
         self._acknowledged = acknowledged
+        report_condition.require_execution()
         try:
-            return await self._prepare(instructions, report_condition.require_execution)
-        except NativeWorkerExited as cause:
-            raise self._worker_crash(cause, "preparing") from cause
-        except WorkerError as cause:
-            if isinstance(cause, ScientificWorkerFailed):
+            self.calls = self.new_calls()
+            self.sources = self.new_sources(instructions.job_ref)
+            self._deadline = monotonic() + self.work_seconds
+            await self.sources.open(deadline=self._deadline, retire_readers=self.calls.close)
+            self._conversation = InterpretationSession(
+                self.interpreter_settings, instructions.specification_text, self.sources.members,
+                lambda source, deadline: self._inspect(source, deadline, report_condition.require_execution),
+                deadline=min(self._deadline, monotonic() + self.interpretation_seconds),
+            )
+            return await self._prepare_choice(report_condition.require_execution)
+        except UploadWorkspaceExpired as cause:
+            return self._failure(FailureCode.WORK_DEADLINE_EXCEEDED,
+                                 "The source work window ended before the scientific request was admitted.", cause)
+        except StartDeadlineExpired as cause:
+            if not self.calls.last_call_start_deadline_expired:
                 raise
-            raise AnalysisOutcomeUnresolved("Cannot confirm SECS scientific preparation outcome") from cause
-        except WorkerDeadlineBeforeDispatch as cause:
-            return self._failure(FailureCode.WORK_DEADLINE_EXCEEDED, "The scientific request deadline elapsed before the worker request was sent.", cause)
-        except (ConditionRecoveryExpired, ObservationGapExpired):
-            raise
-
-    async def _prepare(self, instructions, require_execution):
-        self._quiescent = False
-        require_execution()
-        try:
-            await self.worker.check_ready(deadline=monotonic() + self.startup_seconds,
-                                          require_execution=require_execution)
-        except (ConditionRecoveryExpired, ObservationGapExpired):
-            raise
-        except TimeoutError as cause:
-            raise AnalysisOutcomeUnresolved("Cannot confirm SECS scientific worker readiness") from cause
-        self._quiescent = True
-        require_execution()
-        # The work limit is also the fixed maximum source age. SDK teardown
-        # starts before it, using the reserve composed by the application owner.
-        self._deadline = monotonic() + self.work_seconds
-        await self.sources.open(deadline=self._deadline, retire_readers=self._retire_readers)
-        interpretation_deadline = min(self._deadline, monotonic() + self.interpretation_seconds)
-        self._conversation = InterpretationSession(
-            self.interpreter_settings, instructions.specification_text, self.sources.members,
-            lambda source, deadline: self._inspect(source, deadline, require_execution),
-            deadline=interpretation_deadline,
-        )
-        return await self._prepare_choice(require_execution)
+            return self._failure(FailureCode.WORK_DEADLINE_EXCEEDED,
+                                 "The scientific request deadline elapsed before the worker request was sent.", cause)
 
     async def _inspect(self, source, deadline, require_execution):
         try:
             await self.sources.acquire(source.upload_ref, deadline=deadline)
         except SourceDeadlineBeforeDispatch as cause:
             raise ModelWindowExpired() from cause
+        except UploadInputRejected as cause:
+            if cause.cleanup_failures:
+                raise
+            raise ToolRejected(
+                "The selected Upload could not be acquired. Choose another listed Upload within this analysis's per-file input limit."
+            ) from cause
         try:
-            response = await self._request({"operation": "inspect", "source": asdict(source)},
-                                           deadline, require_execution=require_execution)
-        except WorkerDeadlineBeforeDispatch as cause:
+            files = self.sources.selection((source.upload_ref,))
+            request = InspectInput(files, self._acknowledged.admission.execution_attempt_ref, source)
+            inspected = await self._call(SecsContribution.inspect_input, deadline=deadline,
+                                         require_execution=require_execution, scientific_input=request, files=files,
+                                         phase="preparing")
+        except StartDeadlineExpired as cause:
+            if not self.calls.last_call_start_deadline_expired:
+                raise
             raise ModelWindowExpired() from cause
-        from provider_core.conversation import ToolRejected
-        from provider_core.model_feedback import ModelFeedbackBudgetExceeded
-        from secs_inference.provider.input_observation import INVENTORY_CODEC, REJECTION_CODEC, inspection_feedback, inspection_rejection
-
-        if response["outcome"] == "input_rejected":
-            issue = REJECTION_CODEC.decode(response["rejection"].encode("utf-8"))
-            raise inspection_rejection(issue, source=source, job_ref=self.sources.job_ref,
+        except UploadInputRejected as cause:
+            if cause.cleanup_failures:
+                raise
+            change = await self.sources.reconcile()
+            if change is not None:
+                raise change from cause
+            raise ToolRejected("The verified Upload selection is no longer current. Inspect the Upload again before selecting a representation.") from cause
+        if isinstance(inspected.value, InspectionIssue):
+            raise inspection_rejection(inspected.value, source=source, job_ref=self.sources.job_ref,
                                        uploads=self.sources.membership, secrets=self._secrets)
-        inventory = INVENTORY_CODEC.decode(response["facts"].encode("utf-8"))
         try:
-            return inspection_feedback(inventory, source=source, job_ref=self.sources.job_ref,
+            return inspection_feedback(inspected.value, source=source, job_ref=self.sources.job_ref,
                                        uploads=self.sources.membership, secrets=self._secrets)
         except ModelFeedbackBudgetExceeded as error:
             raise ToolRejected(error) from error
@@ -168,149 +158,109 @@ class SecsSession:
             if change is not None:
                 rejection = PreparationRejected(change)
                 choice["reading_error"] = {"diagnostic_ref": rejection.error.occurrence}
-                if monotonic() >= self._conversation.deadline:
-                    raise InterpretationFailed("selecting an input representation", "the interpretation deadline elapsed without a usable decision")
+                self._require_interpretation_window()
                 raise rejection from change
-            response = await self._request({"operation": "prepare", "selection": choice}, self._deadline,
-                                           require_execution=require_execution)
-            if response["outcome"] == "input_rejected":
-                from secs_inference.provider.input_observation import PREPARATION_CODEC, preparation_rejection
-                from nmr_input.refs import source_document
-
-                rejected = PREPARATION_CODEC.decode(response["rejection"].encode("utf-8"))
+            try:
+                files = self.sources.selection()
+                response = await self._call(
+                    SecsContribution.prepare_input, deadline=self._deadline, require_execution=require_execution,
+                    scientific_input=PrepareInput(files, self._acknowledged.admission.execution_attempt_ref, decision),
+                    files=files, phase="preparing",
+                )
+            except UploadInputRejected as cause:
+                if cause.cleanup_failures:
+                    raise
+                change = await self.sources.reconcile()
+                rejection = PreparationRejected(change if change is not None else
+                    "The verified Upload selection is no longer current. Inspect the Upload again before selecting a representation.")
+                choice["reading_error"] = {"diagnostic_ref": rejection.error.occurrence}
+                self._require_interpretation_window()
+                raise rejection from cause
+            rejected = response.rejection
+            if rejected is not None:
                 rejection = preparation_rejection(rejected, job_ref=self.sources.job_ref,
                                                   uploads=self.sources.membership, secrets=self._secrets)
                 choice["reading_error"] = {"diagnostic_ref": rejected.diagnostic.occurrence,
                                            "sources": [source_document(source) for source in rejected.sources]}
-                if monotonic() >= self._conversation.deadline:
-                    raise InterpretationFailed("selecting an input representation", "the interpretation deadline elapsed without a usable decision")
+                self._require_interpretation_window()
                 raise rejection
-            self._handle = response["prepared_handle"]
-            self._quiescent = False
             self._prepared = PreparedAnalysis(ProtectedEvidence("secs.prepared.input.v1", _document({
                 "execution_attempt_ref": self._acknowledged.admission.execution_attempt_ref,
                 "selection": choice, "acquired_uploads": self.sources.evidence(),
             })))
             return self._prepared
-
         return await self._conversation.run(prepare)
+
+    def _require_interpretation_window(self):
+        if monotonic() >= self._conversation.deadline:
+            raise InterpretationFailed("selecting an input representation", "the interpretation deadline elapsed without a usable decision")
 
     async def execute(self, prepared, *, report_condition):
         if prepared is not self._prepared or prepared is None or self._retired:
             raise RuntimeError("Cannot execute SECS analysis: this session owns no matching unconsumed prepared input")
         self._prepared = None
-        handle, self._handle = self._handle, None
         try:
-            response = await self._request({"operation": "execute", "prepared_handle": handle}, self._deadline,
-                                           require_execution=report_condition.require_execution)
-        except NativeWorkerExited as cause:
-            raise self._worker_crash(cause, "running") from cause
-        except WorkerError as cause:
-            if isinstance(cause, ScientificWorkerFailed):
+            response = await self._call(SecsContribution.execute_prepared, deadline=self._deadline,
+                                        require_execution=report_condition.require_execution, phase="running")
+        except UploadWorkspaceExpired as cause:
+            return self._failure(FailureCode.WORK_DEADLINE_EXCEEDED,
+                                 "The source work window ended before the scientific request was admitted.", cause)
+        except StartDeadlineExpired as cause:
+            if not self.calls.last_call_start_deadline_expired:
                 raise
-            raise AnalysisOutcomeUnresolved("Cannot confirm SECS scientific execution outcome") from cause
-        except WorkerDeadlineBeforeDispatch as cause:
-            return self._failure(FailureCode.WORK_DEADLINE_EXCEEDED, "The scientific request deadline elapsed before the worker request was sent.", cause)
+            return self._failure(FailureCode.WORK_DEADLINE_EXCEEDED,
+                                 "The scientific request deadline elapsed before the worker request was sent.", cause)
+        outcome, analysis = require_execution_report(response)
         self._choices[-1]["used"] = True
-        if response["outcome"] == AnalysisOutcome.NO_STARTING_CANDIDATES:
+        if outcome is AnalysisOutcome.NO_STARTING_CANDIDATES:
             return self._failure(FailureCode.NO_STARTING_CANDIDATES, NO_STARTING_CANDIDATES_MESSAGE)
-        report = {"schema_id": RESULT_SCHEMA_ID, "outcome": response["outcome"],
-                  "input_choices": self._choices,
+        report = {"schema_id": RESULT_SCHEMA_ID, "outcome": outcome.value, "input_choices": self._choices,
                   "interpretation_rejections": self._conversation.rejections,
-                  "acquired_uploads": self.sources.evidence(), "analysis": response["analysis"]}
+                  "acquired_uploads": self.sources.evidence(), "analysis": analysis}
         if self._mock_index:
             report["mock_index"] = {"description": "Eight starting molecules; this is not a full scientific search."}
         return AnalysisSuccess(result=EncodedPayload(codec=ResultCodec(RESULT_SCHEMA_ID), value=report), evidence=self._evidence())
 
-    async def _request(self, request, deadline, *, require_execution):
-        command = request | {"attempt_ref": self._acknowledged.admission.execution_attempt_ref}
-        if request["operation"] != "execute":
-            command |= self.sources.worker_inputs()
-        was_quiescent = self._quiescent
-        self._quiescent = False
-
+    async def _call(self, method, *, deadline, require_execution, phase, scientific_input=NoInput(), files=None):
         def require_source_execution():
             require_execution()
-            self.sources.require_available()
-
+            self.sources.require_available(selection=files)
         try:
-            response = await self.worker.request(command, deadline=deadline, require_execution=require_source_execution)
-        except WorkerDeadlineBeforeDispatch:
-            self._quiescent = was_quiescent
+            return await self.calls.invoke(method=method, require_execution=require_source_execution,
+                                           start_not_after=deadline, scientific_input=scientific_input)
+        except AdmissionRejected as cause:
+            if cause.refusal.code is AdmissionCode.CLOSED:
+                self.sources.require_available(selection=files)
             raise
-        except (ConditionRecoveryExpired, ObservationGapExpired):
-            raise
-        except TimeoutError as cause:
-            raise AnalysisOutcomeUnresolved("Cannot confirm SECS scientific worker request outcome") from cause
-        if response.get("outcome") == "failed":
-            raise scientific_worker_failure(response)
-        expected = {"inspect": {"inspected", "input_rejected"},
-                    "prepare": {"prepared", "input_rejected"},
-                    "execute": {AnalysisOutcome.ANALYSED, AnalysisOutcome.NO_STARTING_CANDIDATES}}
-        if type(response.get("outcome")) is not str or response["outcome"] not in expected[request["operation"]]:
-            raise WorkerError("Cannot confirm SECS scientific work: the worker returned an unrecognized operation outcome")
-        if request["operation"] == "execute":
-            analysis = response.get("analysis")
-            if (type(analysis) is not dict or type(analysis.get("candidates")) is not list
-                    or any(type(analysis.get(field)) is not dict
-                           for field in ("retrieval", "search", "preparation", "inference"))):
-                raise WorkerError("Cannot confirm SECS scientific work: the worker returned an incomplete analysis")
-            search = analysis["search"].get("outcome")
-            if (response["outcome"] == AnalysisOutcome.NO_STARTING_CANDIDATES
-                    and (search != AnalysisOutcome.NO_STARTING_CANDIDATES or analysis["candidates"]
-                         or type(analysis["retrieval"].get("starting_candidates")) is not int
-                         or analysis["retrieval"]["starting_candidates"] != 0)):
-                raise WorkerError("Cannot confirm SECS scientific work: the worker returned inconsistent candidate evidence")
-            if (response["outcome"] == AnalysisOutcome.ANALYSED
-                    and (search != "optimized" or not analysis["candidates"]
-                         or type(analysis["retrieval"].get("starting_candidates")) is not int
-                         or analysis["retrieval"]["starting_candidates"] <= 0)):
-                raise WorkerError("Cannot confirm SECS scientific work: the worker returned inconsistent search evidence")
-            if any(type(candidate) is not dict or type(candidate.get("smiles")) is not str
-                   or type(candidate.get("score")) is not str for candidate in analysis["candidates"]):
-                raise WorkerError("Cannot confirm SECS scientific work: the worker returned invalid candidate evidence")
-        if response["outcome"] == "prepared":
-            if type(response.get("prepared_handle")) is not int or response["prepared_handle"] <= 0:
-                raise WorkerError("Cannot confirm SECS input preparation: the worker returned no valid prepared handle")
-        else:
-            self._quiescent = True
-        return response
-
-    async def _retire_readers(self, *, deadline=None):
-        """Join native retirement, whose allowance is reserved before deadline.
-
-        Application composition leaves the worker's full stop allowance before
-        transport, staged-file and filesystem retirement; this callback cannot
-        extend the SDK's absolute source lifetime.
-        """
-        if not self._quiescent:
-            try:
-                await self.worker.stop()
-            finally:
-                if self.worker.stopped:
-                    self._quiescent = True
+        except RemoteScienceError as cause:
+            if cause is not self.calls.last_failure or self.calls.host.session.original_exit is None:
+                raise
+            raise ObservedWorkerCrash.from_session(
+                self._acknowledged, phase=phase, owner=self, runner=self.calls.host.session,
+                evidence=self._evidence(), cause=cause,
+            ) from cause
 
     async def retire(self):
         if self._retired:
             return
-        failures = []
-        cleanup_failed = False
-        try:
-            await self._retire_readers()
-        except (Exception, BaseExceptionGroup) as cause:
-            cleanup_failed = not self._quiescent
-            failures.append(cause)
-        try:
+        failures = FailureCollector(message="SECS Attempt retirement retained failures")
+        with failures.capture():
+            await self._retire_resources()
+            self._retired = True
+        with failures.capture():
+            if self.calls is not None and self.calls.unreported_failure is not None:
+                raise self.calls.unreported_failure
+        failures.raise_if_any()
+
+    async def _retire_resources(self):
+        failures = FailureCollector(message="SECS Attempt resource retirement failed")
+        with failures.capture():
             if self._conversation is not None:
                 await self._conversation.retire()
-        except (Exception, BaseExceptionGroup) as cause:
-            cleanup_failed = True
-            failures.append(cause)
-        try:
-            await self.sources.retire()
-        except (Exception, BaseExceptionGroup) as cause:
-            cleanup_failed = True
-            failures.append(cause)
-        self._retired = not cleanup_failed
-        if failures:
-            raise BaseExceptionGroup("SECS Attempt retirement retained failures", failures)
+        with failures.capture():
+            if self.sources is not None:
+                await self.sources.retire()
+        with failures.capture():
+            if self.calls is not None:
+                await self.calls.close(deadline=monotonic() + self.calls.host.reader_retirement_seconds)
+        failures.raise_if_any()

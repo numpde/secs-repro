@@ -8,9 +8,7 @@ from provider_core.payload import JsonDataclassCodec
 from secs_inference.provider.input_rejection import PreparationRejection
 
 
-PREPARATION_CODEC = JsonDataclassCodec.for_type(PreparationRejection)
 INVENTORY_CODEC = JsonDataclassCodec.for_type(Inventory)
-REJECTION_CODEC = JsonDataclassCodec.for_type(InspectionIssue)
 
 
 def _feedback_owner(*, job_ref, uploads, secrets):
@@ -38,7 +36,7 @@ def inspection_rejection(issue, *, source, job_ref, uploads, secrets):
     )
 
 
-def preparation_rejection(rejection, *, job_ref, uploads, secrets):
+def preparation_rejection(rejection: PreparationRejection, *, job_ref, uploads, secrets):
     owner = _feedback_owner(job_ref=job_ref, uploads=uploads, secrets=secrets)
     if not rejection.sources:
         from provider_core.conversation import ToolRejected

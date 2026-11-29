@@ -122,7 +122,7 @@ services:
         --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch
         --status-directory /tmp/native-status --owner-session-lifetime
         --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2
-        -- python -I -m secs_inference.provider.worker_model
+        -- python -I -B -m provider_core.process_worker
     logging:
       driver: json-file
       options: {max-file: "3", max-size: 10m}

@@ -1,5 +1,7 @@
 """Recognizable multi-input Jobs at the scientific-worker boundary."""
 
+from provider_core.conversation import ToolRejected
+
 from provider_core.interpreter_settings import InterpreterSettings
 from secs_inference.provider.interpreter_config import interpreter_policy
 
@@ -51,12 +53,12 @@ class ScientificJobScenarios(WorkerCase, unittest.IsolatedAsyncioTestCase):
             deadline=monotonic() + 30,
         )
         async def prepare(choice):
-            response = self.request('prepare', selection=asdict(choice))
-            if response['outcome'] == 'input_rejected':
-                raise response['rejection_signal']
+            response = self.prepare_selection(selection=asdict(choice))
+            if isinstance(response, ToolRejected):
+                raise response
             return response
         result = await session.run(prepare)
-        self.assertEqual(result['outcome'], 'prepared')
+        self.assertIsNone(result.rejection)
         self.assertEqual(len(chat.complete.await_args_list), 2)
         self.assertIn('different elemental compositions', str(chat.complete.await_args_list[1]))
         await session.retire()
@@ -81,9 +83,9 @@ class ScientificJobScenarios(WorkerCase, unittest.IsolatedAsyncioTestCase):
             deadline=monotonic() + 30,
         )
         async def prepare(action):
-            response = self.request('prepare', selection=asdict(action))
-            if response['outcome'] == 'input_rejected':
-                raise response['rejection_signal']
+            response = self.prepare_selection(selection=asdict(action))
+            if isinstance(response, ToolRejected):
+                raise response
             return response
         with self.assertRaises(InterpretationFailed) as caught:
             await session.run(prepare)
@@ -210,8 +212,8 @@ class ScientificJobScenarios(WorkerCase, unittest.IsolatedAsyncioTestCase):
                   'formula_evidence': {'kind': 'job_specification', 'quote': 'C22H36O7'},
                   'explanation': 'Use the complete proton spectrum despite the separately reported corrupt member.'}
         rejected = self.search(selection=choice)
-        self.assertEqual(rejected['outcome'], 'input_rejected')
-        self.assertIn('processing', rejected['correction'].lower())
+        self.assertIsInstance(rejected, ToolRejected)
+        self.assertIn('processing', self.correction(rejected).lower())
         self.assertEqual(self.inference.mock_calls, [])
         self.assertEqual(self.candidates.mock_calls, [])
         response = self.search(selection={**choice, 'processing': 'as_stored'})

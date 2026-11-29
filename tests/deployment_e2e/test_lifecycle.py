@@ -234,7 +234,7 @@ class LifecycleEndToEndTests(unittest.TestCase):
                             command.index("provider_core.runner"))
             self.assertIn("python -I -m provider_core.runner --role secs", command)
             self.assertIn("--owner-session-lifetime", command)
-            self.assertIn("-- python -I -m secs_inference.provider.worker_model", command)
+            self.assertIn("-- python -I -B -m provider_core.process_worker", command)
             self.assertFalse(any("/secrets/" in target for target in worker_mounts))
             self.assertTrue(worker_mounts["/checkpoint"]["read_only"])
             self.assertFalse((root / "secrets").exists())
@@ -247,7 +247,7 @@ class LifecycleEndToEndTests(unittest.TestCase):
             mock_plan = render_deployment(root, "example")
             self.assertEqual(mock_plan["services"]["provider"]["environment"]["SECS_MOCK_INDEX"], "1")
             self.assertEqual(mock_plan["services"]["worker"]["environment"]["SECS_MOCK_INDEX"], "1")
-            self.assertIn("secs_inference.provider.mock_index_worker", " ".join(mock_plan["services"]["worker"]["command"]))
+            self.assertIn("provider_core.process_worker", " ".join(mock_plan["services"]["worker"]["command"]))
 
     def test_forwarded_api_network_is_valid_compose_input(self):
         image = os.environ["DEPLOYMENT_TEST_IMAGE"]

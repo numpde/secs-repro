@@ -1,7 +1,7 @@
 """Typed inspection crosses the worker channel before SDK model projection."""
 
 from copy import deepcopy
-from dataclasses import asdict, replace
+from dataclasses import replace
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -21,17 +21,24 @@ from nmr_input.refs import SourceRef
 from nmr_input.session import InputSession
 from provider_core.interpreter_settings import InterpreterSettings
 from provider_core.model_feedback import feedback_document
-from provider_core.upload_file import VerifiedUploadFile
+from provider_core.payload import JsonDataclassCodec
+from provider_core.upload_file import UploadFileSet, VerifiedUploadFile
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember, UploadSet
 
-from secs_inference.provider.input_observation import INVENTORY_CODEC, REJECTION_CODEC, PREPARATION_CODEC, inspection_feedback, inspection_rejection
+from secs_inference.provider.input_observation import inspection_feedback, inspection_rejection
 from secs_inference.provider.input_rejection import PreparationRejection
 from secs_inference.provider.interpreter import InterpretationSession
 from secs_inference.provider.interpreter_config import interpreter_policy
 from secs_inference.provider.session import SecsSession
-from secs_inference.provider.worker_protocol import FrameBuffer, encode
-from secs_inference.provider.worker_model import ScientificHandler, ScientificWorkerConfig
+from secs_inference.provider.worker_model import (
+    SecsContribution, SecsJobAnalysis, ScientificWorkerConfig, InspectInput, InspectionResult, PreparationResult,
+)
 from input.adapters.test_interpreter import tool
+
+
+def wire_copy(value):
+    codec = JsonDataclassCodec.for_type(type(value))
+    return codec.decode(codec.encode(value))
 
 
 class ScriptedChat:
@@ -74,18 +81,29 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         self.inputs = InputSession()
         self.inventory = self.inputs.discover(self.access, "attempt:fixture", SourceRef(self.ref))
         self.membership = UploadSet(self.job, (UploadMember(self.ref, "fixture", len(payload.getvalue()), None),))
+        path = Path(self.directory.name) / "inspection.zip"
+        path.write_bytes(payload.getvalue())
+        receipt = VerifiedUploadFile(self.job, self.ref, path.stat().st_size,
+                                     "sha256:" + sha256(path.read_bytes()).hexdigest(), path.name)
+        self.files = UploadFileSet(self.job, self.directory.name, (receipt,), 1024 * 1024, 1024 * 1024)
+
+    def session(self, invoke, settings, *, membership=None, files=None):
+        sources = SimpleNamespace(job_ref=self.job, membership=membership or self.membership,
+            acquire=AsyncMock(), reconcile=AsyncMock(return_value=None), evidence=lambda: {}, retire=AsyncMock(),
+            selection=lambda refs=None: files or self.files, require_available=lambda **_: None)
+        session = SecsSession(new_calls=None, new_sources=None, interpreter_settings=settings, work_seconds=30, interpretation_seconds=30)
+        session.calls = SimpleNamespace(invoke=invoke, close=AsyncMock(), unreported_failure=None,
+                                        host=SimpleNamespace(reader_retirement_seconds=1))
+        session.sources = sources
+        session._acknowledged = SimpleNamespace(admission=SimpleNamespace(execution_attempt_ref="attempt:fixture"))
+        return session, sources
 
     async def test_real_discovery_reaches_tool_reply_and_history_without_private_wire_data(self):
         self.assertFalse(self.inventory.complete)
         self.assertEqual(len(self.inventory.issues), 1)
         self.assertEqual(len(self.inventory.representations), 1)
-        response = {"outcome": "inspected", "facts": INVENTORY_CODEC.encode(self.inventory).decode("utf-8")}
-        packet = encode(response)
-        frames = FrameBuffer()
-        self.assertEqual(frames.feed(packet[:7]), [])
-        decoded = frames.feed(packet[7:])[0]
-        worker = SimpleNamespace(request=AsyncMock(return_value=decoded))
-        sources = SimpleNamespace(job_ref=self.job, membership=self.membership, acquire=AsyncMock(), worker_inputs=lambda: {})
+        async def invoke(**_options):
+            return wire_copy(InspectionResult(self.inventory))
         identity = self.inventory.representations[0].id
         chat = ScriptedChat(
             tool("inspect_source", {"source": {"upload_ref": self.ref, "member": None}}),
@@ -93,9 +111,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
             selection(representation_id=identity),
         )
         settings = InterpreterSettings((lambda **_: chat,), policy=interpreter_policy(timeout_seconds=10, context_bytes=1000000), secrets=())
-        session = SecsSession(worker=worker, sources=sources, interpreter_settings=settings,
-                              work_seconds=10, interpretation_seconds=10, startup_seconds=1)
-        session._acknowledged = SimpleNamespace(admission=SimpleNamespace(execution_attempt_ref="attempt:fixture"))
+        session, sources = self.session(invoke, settings)
         conversation = InterpretationSession(settings, "Find C2H6O", self.membership.members,
             lambda source, deadline: session._inspect(source, deadline, lambda: None), deadline=monotonic() + 10)
 
@@ -180,22 +196,17 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(broad.complete)
         self.assertEqual(len(broad.representations), 2048)
 
-        async def request(command, **_kwargs):
-            inventory = broad if command["source"]["member"] is None else narrow
-            packet = encode({"outcome": "inspected", "facts": INVENTORY_CODEC.encode(inventory).decode("utf-8")})
-            return FrameBuffer().feed(packet)[0]
+        async def invoke(*, scientific_input, **_kwargs):
+            inventory = broad if scientific_input.source.member is None else narrow
+            return wire_copy(InspectionResult(inventory))
 
-        sources = SimpleNamespace(job_ref=self.job, membership=membership, acquire=AsyncMock(), worker_inputs=lambda: {})
-        worker = SimpleNamespace(request=request)
         chat = ScriptedChat(
             tool("inspect_source", {"source": {"upload_ref": self.ref, "member": None}}),
             tool("inspect_source", {"source": {"upload_ref": self.ref, "member": "spectrum-0000.nmrium"}}),
             selection(representation_id=narrow.representations[0].id),
         )
         settings = InterpreterSettings((lambda **_: chat,), policy=interpreter_policy(timeout_seconds=30, context_bytes=1000000), secrets=())
-        session = SecsSession(worker=worker, sources=sources, interpreter_settings=settings,
-                              work_seconds=30, interpretation_seconds=30, startup_seconds=1)
-        session._acknowledged = SimpleNamespace(admission=SimpleNamespace(execution_attempt_ref="attempt:fixture"))
+        session, sources = self.session(invoke, settings, membership=membership)
         conversation = InterpretationSession(settings, "Find C2H6O", membership.members,
             lambda source, deadline: session._inspect(source, deadline, lambda: None), deadline=monotonic() + 30)
 
@@ -217,8 +228,8 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         narrow = self.inputs.discover(self.access, "attempt:fixture", SourceRef(self.ref, "spectrum.nmrium"))
         rejected = []
 
-        async def request(command, **_kwargs):
-            source = SourceRef(**command["source"])
+        async def invoke(*, scientific_input, **_kwargs):
+            source = scientific_input.source
             if source.member == "second-missing.jdx":
                 try:
                     with self.access.open(SourceRef(self.ref, "first-private-member.jdx")):
@@ -230,21 +241,16 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
                     except InputReadError as error:
                         issue = InspectionIssue(source, error)
                         rejected.append(issue.diagnostic.occurrence)
-                response = {"outcome": "input_rejected", "rejection": REJECTION_CODEC.encode(issue).decode("utf-8")}
-            else:
-                response = {"outcome": "inspected", "facts": INVENTORY_CODEC.encode(narrow).decode("utf-8")}
-            return FrameBuffer().feed(encode(response))[0]
+                return wire_copy(InspectionResult(issue))
+            return wire_copy(InspectionResult(narrow))
 
-        sources = SimpleNamespace(job_ref=self.job, membership=self.membership, acquire=AsyncMock(), worker_inputs=lambda: {})
         chat = ScriptedChat(
             tool("inspect_source", {"source": {"upload_ref": self.ref, "member": "second-missing.jdx"}}),
             tool("inspect_source", {"source": {"upload_ref": self.ref, "member": "spectrum.nmrium"}}),
             selection(representation_id=narrow.representations[0].id),
         )
         settings = InterpreterSettings((lambda **_: chat,), policy=interpreter_policy(timeout_seconds=10, context_bytes=1000000), secrets=())
-        session = SecsSession(worker=SimpleNamespace(request=request), sources=sources, interpreter_settings=settings,
-                              work_seconds=10, interpretation_seconds=10, startup_seconds=1)
-        session._acknowledged = SimpleNamespace(admission=SimpleNamespace(execution_attempt_ref="attempt:fixture"))
+        session, sources = self.session(invoke, settings)
         conversation = InterpretationSession(settings, "Find C2H6O", self.membership.members,
             lambda source, deadline: session._inspect(source, deadline, lambda: None), deadline=monotonic() + 10)
 
@@ -281,48 +287,36 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         path = Path(self.directory.name) / "preparation.zip"
         path.write_bytes(contents)
         receipt = VerifiedUploadFile(self.job, self.ref, len(contents), "sha256:" + sha256(contents).hexdigest(), path.name)
-        worker_inputs = {"job_ref": self.job, "directory": self.directory.name,
-                         "receipts": {self.ref: asdict(receipt)}, "max_upload_bytes": 1024 * 1024,
-                         "max_total_bytes": 1024 * 1024}
-        handler = ScientificHandler(Mock(), Mock(), ScientificWorkerConfig("unused", "unused", device="cpu"))
-        inspected = handler(worker_inputs | {"operation": "inspect", "attempt_ref": "attempt:fixture",
-                                            "source": {"upload_ref": self.ref, "member": None}})
-        inventory = INVENTORY_CODEC.decode(inspected["facts"].encode("utf-8"))
+        files = UploadFileSet(self.job, self.directory.name, (receipt,), 1024 * 1024, 1024 * 1024)
+        handler = SecsContribution(ScientificWorkerConfig("unused", "unused", device="cpu"))
+        handler.inference, handler.candidates = Mock(), Mock()
+        analysis = SecsJobAnalysis(contribution=handler)
+        analysis.initialize()
+        self.addCleanup(analysis.close)
+        inventory = handler.inspect_input(analysis=analysis,
+            request=InspectInput(files, "attempt:fixture", SourceRef(self.ref))).value
         choices = {item.metadata["nucleus"]: item.id for item in inventory.representations}
         membership = UploadSet(self.job, (UploadMember(self.ref, "fixture", len(contents), None),))
-        sources = SimpleNamespace(job_ref=self.job, membership=membership, acquire=AsyncMock(),
-                                  reconcile=AsyncMock(return_value=None), evidence=lambda: {},
-                                  retire=AsyncMock(), worker_inputs=lambda: worker_inputs)
-        worker = SimpleNamespace(stopped=False)
 
-        async def request(command, **_kwargs):
-            if unbound_diagnostic is not None and command.get("selection", {}).get("representation_id") == "unissued-selection":
-                rejection = PreparationRejection((), unbound_diagnostic)
-                response = {"outcome": "input_rejected", "rejection": PREPARATION_CODEC.encode(rejection).decode("utf-8")}
-            else:
-                response = handler(command)
-            return FrameBuffer().feed(encode(response))[0]
+        async def invoke(*, method, scientific_input, require_execution, **_kwargs):
+            require_execution()
+            if unbound_diagnostic is not None and scientific_input.selection.representation_id == "unissued-selection":
+                return wire_copy(PreparationResult(PreparationRejection((), unbound_diagnostic)))
+            return wire_copy(method(handler, analysis=analysis, request=scientific_input))
 
-        async def stop():
-            handler._prepared = None
-            worker.stopped = True
-
-        worker.request, worker.stop = request, stop
         first = "unissued-selection" if unissued else choices["13C"]
         chat = ScriptedChat(selection(representation_id=first), selection(representation_id=choices["1H"]))
         settings = InterpreterSettings((lambda **_: chat,), policy=interpreter_policy(timeout_seconds=10, context_bytes=1000000), secrets=())
-        session = SecsSession(worker=worker, sources=sources, interpreter_settings=settings,
-                              work_seconds=10, interpretation_seconds=10, startup_seconds=1)
-        session._acknowledged = SimpleNamespace(admission=SimpleNamespace(execution_attempt_ref="attempt:fixture"))
+        session, sources = self.session(invoke, settings, membership=membership, files=files)
         session._deadline = monotonic() + 10
         session._conversation = InterpretationSession(settings, "Find C2H6O", membership.members,
             lambda source, deadline: session._inspect(source, deadline, lambda: None), deadline=session._deadline)
         self.addAsyncCleanup(session.retire)
         # Formula parsing is outside this source-attribution proof; no model is loaded.
-        with patch.object(handler.input_adapter, "_verify_formula_evidence", return_value="C2H6O") as verify_formula:
+        with patch.object(analysis.input_adapter, "_verify_formula_evidence", return_value="C2H6O") as verify_formula:
             prepared = await session._prepare_choice(lambda: None)
         self.assertIs(prepared, session._prepared)
-        self.assertEqual(handler._prepared.spectrum.formula, "C2H6O")
+        self.assertEqual(analysis.prepared.formula, "C2H6O")
         self.assertEqual(verify_formula.call_count, 1 if unissued else 2)
         correction = next(message["content"] for message in chat.requests[1] if message.get("role") == "tool")
         record = session._choices[0]["reading_error"]
@@ -331,7 +325,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Unbound condition", correction)
             self.assertNotIn("UNSCOPED-READ-DETAIL", correction)
             retained = session._conversation.conversation.correction_failures[0][2]
-            self.assertIn(b"UNSCOPED-READ-DETAIL", PREPARATION_CODEC.encode(PreparationRejection((), retained)))
+            self.assertIn(b"UNSCOPED-READ-DETAIL", JsonDataclassCodec.for_type(PreparationResult).encode(PreparationResult(PreparationRejection((), retained))))
             self.assertEqual(record["sources"], [])
         elif unissued:
             self.assertIn("not issued", correction)

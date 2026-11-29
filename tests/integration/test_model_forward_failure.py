@@ -1,50 +1,16 @@
 """Only an actual model forward exception receives the owned failure fact."""
 
 import unittest
-import json
-import socket
-import threading
 from unittest.mock import Mock
 
 import numpy as np
 import torch
 
 from secs_inference.model import ModelExecutionFailed, SecsInference
-from nmr_diagnostics import Sensitivity, render
-from secs_inference.provider.worker_protocol import scientific_worker_failure, WorkerError, receive, send, serve_scientific_session
+from nmr_diagnostics import Sensitivity, render, snapshot
 
 
 class ModelForwardFailureTests(unittest.TestCase):
-    def test_actual_failed_frame_exposes_only_closed_model_fact(self):
-        model = Mock()
-        model.encode_modality.side_effect = RuntimeError("private scientific value 987654.321")
-        inference = SecsInference(model, Mock(), torch.device("cpu"), torch.float32, 2, 1, 1)
-        client, server = socket.socketpair()
-        def run():
-            try:
-                serve_scientific_session(server, lambda: lambda _: inference.embed_spectrum(np.array([1, 2], dtype=np.float32)))
-            except (OSError, WorkerError):
-                pass
-        thread = threading.Thread(target=run)
-        thread.start()
-        try:
-            self.assertEqual(receive(client), {"outcome": "ready"})
-            send(client, {"operation": "execute"})
-            frame = receive(client)
-            self.assertEqual(frame["outcome"], "failed")
-            captured = scientific_worker_failure(frame).diagnostic
-            self.assertEqual(captured.error_type, "ModelExecutionFailed")
-            self.assertEqual(captured.cause.error_type, "RuntimeError")
-            operator_view = render(captured, allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.OPERATOR}))
-            self.assertIn("modality='h_nmr'", operator_view)
-            self.assertIn("stage='forward'", operator_view)
-            self.assertNotIn("h_nmr", render(captured))
-            self.assertNotIn("987654.321", json.dumps(frame))
-        finally:
-            client.close()
-            thread.join(5)
-        self.assertFalse(thread.is_alive())
-
     def test_spectrum_and_smiles_forward_failures_keep_original_cause(self):
         for modality in ("h_nmr", "smiles"):
             with self.subTest(modality=modality):
@@ -62,6 +28,12 @@ class ModelForwardFailureTests(unittest.TestCase):
                 self.assertEqual(caught.exception.modality, modality)
                 self.assertEqual(caught.exception.stage, "forward")
                 self.assertNotIn("private model payload", str(caught.exception))
+                captured = snapshot(caught.exception)
+                operator_view = render(captured, allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.OPERATOR}))
+                self.assertIn(f"modality='{modality}'", operator_view)
+                self.assertIn("stage='forward'", operator_view)
+                self.assertNotIn(modality, render(captured))
+                self.assertNotIn("private model payload", operator_view)
 
     def test_preparation_and_result_conversion_are_not_forward_failures(self):
         model = Mock()

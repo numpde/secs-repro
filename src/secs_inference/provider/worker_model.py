@@ -1,27 +1,23 @@
-"""Load warm scientific state in the offline child, not the API controller."""
+"""Host resident SECS science with one private input session per SDK analysis."""
 
-import argparse
 from dataclasses import MISSING, asdict, dataclass, fields
 import math
-import os
-import socket
 from pathlib import Path
 import tomllib
-from typing import TYPE_CHECKING
+
+from nmr_input.access import SourceAccess
+from nmr_input.errors import InputReadError, SpectrumReadError
+from nmr_input.inspection import InspectionIssue, Inventory
+from nmr_input.refs import SourceRef
+import provider_core.scientific as sdk
 from provider_core.startup_file import read_startup_file
-from provider_core.diagnostics import describe_core_failure, failure_evidence_json, write_stderr
+from provider_core.upload_file import UploadFileSet
+
 from secs_inference.provider.configuration_error import ConfigurationError
+from secs_inference.provider.input_operations import SelectedRepresentation
+from secs_inference.provider.input_rejection import InputPreparationRejected, PreparationRejection
 from secs_inference.provider.outcomes import AnalysisOutcome, NO_STARTING_CANDIDATES_MESSAGE
-
-if TYPE_CHECKING:
-    from secs_inference.provider.input_adapter import PreparedSpectrum
-
-
-@dataclass(frozen=True, slots=True)
-class _PreparedSearch:
-    handle: int
-    attempt_ref: str
-    spectrum: "PreparedSpectrum"
+from secs_inference.provider.result_codec import ResultCodec
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,94 +48,116 @@ class ScientificWorkerConfig:
         if type(self.seed) is not int or self.seed < 0:
             raise ConfigurationError("Worker seed must be a nonnegative integer")
 
-    def __call__(self):
-        """Materialize the configured model/index once per supervised child."""
+
+@dataclass(frozen=True, slots=True)
+class InspectInput:
+    files: UploadFileSet
+    attempt_ref: str
+    source: SourceRef
+
+
+@dataclass(frozen=True, slots=True)
+class InspectionResult:
+    value: Inventory | InspectionIssue
+
+
+@dataclass(frozen=True, slots=True)
+class PrepareInput:
+    files: UploadFileSet
+    attempt_ref: str
+    selection: SelectedRepresentation
+
+
+@dataclass(frozen=True, slots=True)
+class PreparationResult:
+    rejection: PreparationRejection | None
+
+
+class SecsJobAnalysis(sdk.Analysis["SecsContribution"]):
+    """Keep discovered identities and prepared arrays within one SDK analysis."""
+
+    def initialize(self) -> None:
+        from secs_inference.provider.input_adapter import InputAdapter
+
+        self.input_adapter = InputAdapter()
+        self.prepared = None
+
+    def close(self) -> None:
+        self.prepared = None
+        self.input_adapter = None
+
+
+def _source_access(files):
+    snapshots = files.read()
+    return SourceAccess({ref: snapshot.data for ref, snapshot in snapshots.items()}, Path(files.directory))
+
+
+class SecsContribution(sdk.Contribution):
+    """Load the resident model once and consume each analysis input once."""
+
+    analysis_type = SecsJobAnalysis
+
+    def __init__(self, config: ScientificWorkerConfig):
+        super().__init__()
+        self.config = config
+        self.inference = self.candidates = None
+
+    def initialize(self, *, assets: sdk.AssetAccess) -> None:
         import faiss
         import torch
         from secs.elucidation import FaissCandidateSource
         from secs_inference.model import SecsInference
 
-        faiss.omp_set_num_threads(self.threads)
-        torch.set_num_threads(self.threads)
-        root = Path(self.checkpoint_directory)
-        inference = SecsInference.load(
-            root / "manifest.json", molformer_lock=self.molformer_lock,
-            device=self.device, compute_dtype={"float32": torch.float32, "bfloat16": torch.bfloat16}[self.compute_dtype],
-            smiles_batch_size=self.smiles_batch_size,
+        faiss.omp_set_num_threads(self.config.threads)
+        torch.set_num_threads(self.config.threads)
+        root = Path(self.config.checkpoint_directory)
+        self.inference = SecsInference.load(
+            root / "manifest.json", molformer_lock=self.config.molformer_lock,
+            device=self.config.device, compute_dtype={"float32": torch.float32, "bfloat16": torch.bfloat16}[self.config.compute_dtype],
+            smiles_batch_size=self.config.smiles_batch_size,
         )
-        candidates = FaissCandidateSource.from_files(
+        self.candidates = FaissCandidateSource.from_files(
             root / "candidates/smiles.faiss", root / "candidates/candidates.parquet",
-            n_neighbours=self.neighbours,
+            n_neighbours=self.config.neighbours,
         )
-        return ScientificHandler(inference, candidates, self)
 
+    def close(self) -> None:
+        self.inference = self.candidates = None
 
-class ScientificHandler:
-    """Run explicit reads and inference; translate only owner-identified input errors."""
-
-    def __init__(self, inference, candidates, config: ScientificWorkerConfig):
-        from secs_inference.provider.input_adapter import InputAdapter
-
-        self.inference = inference
-        self.candidates = candidates
-        self.config = config
-        self.input_adapter = InputAdapter()
-        self._prepared = None
-        self._next_handle = 0
-
-    def __call__(self, command: dict) -> dict:
-        from secs_inference.provider.input_rejection import InputPreparationRejected
-        from nmr_input.refs import SourceRef
-        from nmr_input.errors import InputReadError
-        from nmr_input.access import SourceAccess
-        from nmr_input.errors import SpectrumReadError
-
-        if command["operation"] == "execute":
-            prepared = self._prepared
-            if (prepared is None or command["attempt_ref"] != prepared.attempt_ref
-                    or type(command.get("prepared_handle")) is not int
-                    or command["prepared_handle"] != prepared.handle):
-                raise ValueError("Cannot execute prepared input: no matching prepared handle belongs to this Attempt")
-            # Consumption precedes model dispatch. Even an unexpected scientific
-            # failure cannot make this request eligible for another search.
-            self._prepared = None
-            analysis = self._execute(prepared.spectrum, prepared.spectrum.formula)
-            outcome = (AnalysisOutcome.NO_STARTING_CANDIDATES
-                       if analysis["search"]["outcome"] == AnalysisOutcome.NO_STARTING_CANDIDATES
-                       else AnalysisOutcome.ANALYSED)
-            return {"outcome": outcome.value, "analysis": analysis}
-        if self._prepared is not None:
-            raise ValueError("Cannot prepare or inspect input: this worker still owns an unconsumed prepared request")
+    @sdk.operation()
+    def inspect_input(self, *, analysis: SecsJobAnalysis, request: InspectInput) -> InspectionResult:
+        if analysis.prepared is not None:
+            raise RuntimeError("Cannot inspect SECS input: this analysis owns an unconsumed prepared spectrum")
+        access = _source_access(request.files)
         try:
-            access = SourceAccess(_read_upload_snapshots(command), Path(command["directory"]))
-            if command["operation"] == "inspect":
-                facts = self.input_adapter.inputs.discover(
-                    access,
-                    command["attempt_ref"],
-                    SourceRef(**command["source"]),
-                )
-                from secs_inference.provider.input_observation import INVENTORY_CODEC
-
-                return {"outcome": "inspected", "facts": INVENTORY_CODEC.encode(facts).decode("utf-8")}
-            if command["operation"] != "prepare":
-                raise AssertionError("No scientific operation is bound to the worker request")
-            spectrum = self.input_adapter.prepare(access, command["attempt_ref"], command["selection"])
-            spectrum.values.flags.writeable = False
-            self._next_handle += 1
-            self._prepared = _PreparedSearch(self._next_handle, command["attempt_ref"], spectrum)
-            return {"outcome": "prepared", "prepared_handle": self._prepared.handle}
-        except InputPreparationRejected as error:
-            from secs_inference.provider.input_observation import PREPARATION_CODEC
-
-            return {"outcome": "input_rejected", "rejection": PREPARATION_CODEC.encode(error.rejection).decode("utf-8")}
+            return InspectionResult(analysis.input_adapter.inputs.discover(access, request.attempt_ref, request.source))
         except (InputReadError, SpectrumReadError) as error:
-            if command["operation"] == "inspect":
-                from nmr_input.inspection import InspectionIssue
-                from secs_inference.provider.input_observation import REJECTION_CODEC
+            return InspectionResult(InspectionIssue(request.source, error))
 
-                issue = InspectionIssue(SourceRef(**command["source"]), error)
-                return {"outcome": "input_rejected", "rejection": REJECTION_CODEC.encode(issue).decode("utf-8")}
-            raise
+    @sdk.operation()
+    def prepare_input(self, *, analysis: SecsJobAnalysis, request: PrepareInput) -> PreparationResult:
+        if analysis.prepared is not None:
+            raise RuntimeError("Cannot prepare SECS input: this analysis owns an unconsumed prepared spectrum")
+        access = _source_access(request.files)
+        try:
+            prepared = analysis.input_adapter.prepare(access, request.attempt_ref, request.selection)
+        except InputPreparationRejected as error:
+            return PreparationResult(error.rejection)
+        prepared.values.flags.writeable = False
+        analysis.prepared = prepared
+        return PreparationResult(None)
+
+    @sdk.operation(result_codec=ResultCodec("secs.elucidation.analysis.v1"))
+    def execute_prepared(self, *, analysis: SecsJobAnalysis) -> dict:
+        prepared = analysis.prepared
+        if prepared is None:
+            raise RuntimeError("Cannot execute SECS: this analysis has no unconsumed prepared spectrum")
+        analysis.prepared = None
+        result = self._execute(prepared, prepared.formula)
+        outcome = (AnalysisOutcome.NO_STARTING_CANDIDATES
+                   if result["search"]["outcome"] == AnalysisOutcome.NO_STARTING_CANDIDATES
+                   else AnalysisOutcome.ANALYSED)
+        return {"outcome": outcome.value, "analysis": result}
 
     def _execute(self, prepared, formula):
         """Search the exact admitted in-memory input without reopening sources."""
@@ -192,82 +210,67 @@ class ScientificHandler:
         }
 
 
-def _read_upload_snapshots(command):
-    """Read each granted file once per request; parsers receive checked immutable bytes."""
-    from provider_core.upload_file import VerifiedUploadFile, read_upload_files
+class MockIndexContribution(SecsContribution):
+    """Use the real checkpoint and the fixed eight-molecule demonstration index."""
 
-    receipts = {ref: VerifiedUploadFile(**document) for ref, document in command["receipts"].items()}
-    descriptor = os.open(command["directory"], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    try:
-        snapshots = read_upload_files(
-            receipts, job_ref=command["job_ref"], directory_fd=descriptor,
-            maximum_bytes=command["max_upload_bytes"], maximum_total_bytes=command["max_total_bytes"],
+    def initialize(self, *, assets: sdk.AssetAccess) -> None:
+        import faiss
+        import numpy as np
+        import torch
+        from secs.elucidation import FaissCandidateSource
+        from secs.utils.elucidation import smiles_to_molecular_formula
+        from secs_inference.model import SecsInference
+
+        faiss.omp_set_num_threads(2)
+        torch.set_num_threads(2)
+        self.inference = SecsInference.load(
+            "/checkpoint/manifest.json", molformer_lock="/input/molformer.lock.toml",
+            device="cpu", compute_dtype=torch.float32, smiles_batch_size=8,
         )
-        return {ref: snapshot.data for ref, snapshot in snapshots.items()}
-    finally:
-        os.close(descriptor)
+        smiles = ["NCc1ccc(Cl)cc1", "NCc1cc(Cl)ccc1", "NCc1ccccc1Cl", "CNc1ccc(Cl)cc1",
+                  "Cc1cc(Cl)ccc1N", "CCO", "CCC", "CCN"]
+        embeddings = self.inference.embed_smiles(smiles).copy()
+        faiss.normalize_L2(embeddings)
+        index = faiss.IndexFlatIP(embeddings.shape[1])
+        index.add(embeddings)
+        self.candidates = FaissCandidateSource(
+            index, np.array(smiles), np.array([smiles_to_molecular_formula(item) for item in smiles]),
+            n_neighbours=8,
+        )
 
 
-def main(arguments=None) -> int:
-    """Serve science on inherited descriptors; the SDK owns the child lifetime."""
-    from secs_inference.provider.worker_protocol import WorkerError, serve_scientific_session
-
-    parser = argparse.ArgumentParser(description="Serve SECS scientific requests on the SDK-granted socket")
-    parser.add_argument("--session-fd", type=int, required=True)
-    parser.add_argument("--lease-fd", type=int, required=True)
-    parser.add_argument("--operation", required=True)
-    options = parser.parse_args(arguments)
-
-    path = Path("/tmp/native-config/worker.toml")
-    maximum_config_bytes = 65536
-    operation = f"reading scientific worker configuration from {path}"
+def _configuration(*, mock_index):
+    raw = read_startup_file(Path("/tmp/native-config/worker.toml"), maximum_bytes=65536)
     try:
-        raw = read_startup_file(path, maximum_bytes=maximum_config_bytes)
-        operation = f"parsing scientific worker configuration from {path}"
-        try:
-            document = tomllib.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-            raise ConfigurationError("Worker configuration must be UTF-8 text with valid TOML syntax") from error
-        operation = f"configuring the scientific worker from {path}"
-        if document.get("mock_index", False) is not False:
-            raise ConfigurationError("The full scientific worker cannot run with a mock index")
-        document.pop("mock_index", None)
-        if document.get("mock_runner", False) is not False:
-            raise ConfigurationError("The full scientific worker cannot run as a mock runner")
-        document.pop("mock_runner", None)
-        try:
-            config = ScientificWorkerConfig(**document)
-        except TypeError as error:
-            settings = fields(ScientificWorkerConfig)
-            required = tuple(setting.name for setting in settings if setting.default is MISSING)
-            allowed = tuple(setting.name for setting in settings)
-            raise ConfigurationError(t"Worker configuration requires {required=}; supported fields are {allowed=}") from error
-        operation = "adopting the inherited scientific socket and lifetime lease"
-        if options.session_fd < 0 or options.lease_fd < 0 or options.session_fd == options.lease_fd:
-            raise ConfigurationError("Scientific session and lifetime lease require distinct open descriptors")
-        # Keep the inherited lease open until process exit, including model work.
-        # It grants no controller/API authority and is never a scientific message.
-        os.fstat(options.lease_fd)
-        connection = socket.socket(fileno=options.session_fd)
-        operation = "serving the loaded scientific handler"
-        serve_scientific_session(connection, config)
-    except Exception as error:
-        def owned_details(cause, text, diagnostic_window):
-            if isinstance(cause, WorkerError):
-                return {"message": text(str(cause), 1024)}
-            return describe_core_failure(cause, text, diagnostic_window)
-
-        try:
-            write_stderr(failure_evidence_json(
-                {"operation": operation, "failure": error}, secrets=(), maximum_bytes=65535,
-                describe_owner=owned_details,
-            ) + b"\n")
-        except BaseException as reporting:
-            retained = BaseExceptionGroup("Scientific startup and diagnostic output failed", (error, reporting))
-            raise SystemExit(1) from retained
-        return 1
-    return 0
+        document = tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise ConfigurationError("Worker configuration must be UTF-8 text with valid TOML syntax") from error
+    if document.pop("mock_runner", False) is not False:
+        raise ConfigurationError("The scientific contribution cannot run as a mock runner")
+    if document.pop("mock_index", False) is not mock_index:
+        raise ConfigurationError("The scientific contribution mode differs from the captured worker configuration")
+    if mock_index:
+        if document != {"device": "cpu"}:
+            raise ConfigurationError("Mock index configuration requires CPU and its fixed search settings")
+        return ScientificWorkerConfig(
+            "/checkpoint", "/input/molformer.lock.toml", device="cpu", compute_dtype="float32",
+            smiles_batch_size=8, threads=2, neighbours=8, initial_population_size=8,
+            population_size=8, offspring_size=8, max_generations=1,
+        )
+    try:
+        return ScientificWorkerConfig(**document)
+    except TypeError as error:
+        settings = fields(ScientificWorkerConfig)
+        required = tuple(setting.name for setting in settings if setting.default is MISSING)
+        allowed = tuple(setting.name for setting in settings)
+        raise ConfigurationError(t"Worker configuration requires {required=}; supported fields are {allowed=}") from error
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def construct(*, startup: dict) -> SecsContribution:
+    """Adopt only the captured full-science deployment in the offline child."""
+    return SecsContribution(_configuration(mock_index=False))
+
+
+def construct_mock_index(*, startup: dict) -> MockIndexContribution:
+    """Adopt only the captured demonstration-index deployment in the offline child."""
+    return MockIndexContribution(_configuration(mock_index=True))

@@ -16,9 +16,11 @@ class InterpreterConfigTests(TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ('10-strong', '00-fast'):
-                (root / (name + '.toml')).write_text(
+                path = root / (name + '.toml')
+                path.write_text(
                     'url = "https://model.example/v1/chat/completions"\n'
                     'model = "model"\nkey_file = "/run/secrets/provider/interpreters/model.key"\n')
+                path.chmod(0o600)
             (root / 'ignored.toml.example').write_text('not TOML')
             endpoints = read_endpoints(root, read_startup_file)
             self.assertEqual([endpoint.name for endpoint in endpoints], ['00-fast', '10-strong'])
@@ -46,9 +48,11 @@ class InterpreterConfigTests(TestCase):
                 key = keys / (name + '.key')
                 key.write_text(name + '-key')
                 key.chmod(0o600)
-                (root / (name + '.toml')).write_text(
+                path = root / (name + '.toml')
+                path.write_text(
                     f'url = "https://{name}.example/v1/chat/completions"\n'
                     f'model = "{name}"\nkey_file = "{key}"\n')
+                path.chmod(0o600)
             with patch('secs_inference.provider.main.INTERPRETER_DIRECTORY', root), \
                     patch('secs_inference.provider.interpreter_config.KEY_DIRECTORY', keys):
                 settings = _read_chat_settings(30, 2)

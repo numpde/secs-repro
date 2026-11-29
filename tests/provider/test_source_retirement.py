@@ -16,15 +16,15 @@ class SourceRetirementTests(unittest.IsolatedAsyncioTestCase):
         chat = SimpleNamespace(retire=AsyncMock(side_effect=failure))
         sources = SimpleNamespace(retire=AsyncMock())
         session = SecsSession(
-            worker=object(),
-            sources=sources,
+            new_calls=lambda: None,
+            new_sources=lambda _job: sources,
             work_seconds=1,
             interpretation_seconds=1,
-            startup_seconds=1,
             interpreter_settings=InterpreterSettings((lambda **_: None,), policy=interpreter_policy(timeout_seconds=1, context_bytes=1000000), secrets=()),
         )
+        session.sources = sources
         session._conversation = chat
         with self.assertRaises(BaseExceptionGroup) as caught:
             await session.retire()
         sources.retire.assert_awaited_once_with()
-        self.assertIs(caught.exception.exceptions[0], failure)
+        self.assertIs(caught.exception.exceptions[0], failure.exceptions[0])

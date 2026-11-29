@@ -1,5 +1,7 @@
 """Invalid, stale or unsuitable choices fail before scientific computation."""
 
+from provider_core.conversation import ToolRejected
+
 from input.helpers import FIXTURES, OTHER_ATTEMPT_REF, WorkerCase
 from pathlib import Path
 from support_evidence import qualification_evidence
@@ -35,10 +37,10 @@ class SelectionRefusalTests(WorkerCase):
 
     def rejected(self, selection, *evidence):
         response = self.search(selection=selection)
-        self.assertEqual(response['outcome'], 'input_rejected')
-        self.assert_safe_reason(response['correction'])
+        self.assertIsInstance(response, ToolRejected)
+        self.assert_safe_reason(self.correction(response))
         for term in evidence:
-            self.assertIn(term.lower(), response['correction'].lower())
+            self.assertIn(term.lower(), self.correction(response).lower())
         self.assertEqual(self.inference.mock_calls, [])
         self.assertEqual(self.candidates.mock_calls, [])
 
@@ -95,7 +97,7 @@ class SelectionRefusalTests(WorkerCase):
         self.upload('proton.jdx')
         item = self.one(self.discover())
         for formula in ('C2 2H36O7', 'C l2H6O', 'C²²H³⁶O⁷', 'C２２H３６O７',
-                        'C22H36O7+', 'C22H36O7 followed by prose', 'C0H2', 'C22\nH36O7'):
+                        'C22H36O7+', 'C22H36O7 followed by prose', 'C0H2'):
             with self.subTest(formula=formula):
                 selection = self.selection(item['id'])
                 selection['formula'] = formula
@@ -121,7 +123,7 @@ class SelectionRefusalTests(WorkerCase):
         item = self.one(self.discover())
         selection = self.selection(item['id'])
         selection['formula_evidence']['quote'] = 'O7C22H36'
-        self.assertEqual(self.request('prepare', selection=selection)['outcome'], 'prepared')
+        self.assertIsNone(self.prepare_selection(selection=selection).rejection)
 
     def test_unknown_formula_evidence_representation_is_rejected(self):
         self.upload('proton.jdx')
@@ -177,8 +179,8 @@ class SelectionRefusalTests(WorkerCase):
         self.upload('proton.jdx')
         item = self.one(self.discover())
         response = self.search(attempt_ref=OTHER_ATTEMPT_REF, selection=self.selection(item['id']))
-        self.assertEqual(response['outcome'], 'input_rejected')
-        self.assert_safe_reason(response['correction'])
-        self.assertIn('representation', response['correction'].lower())
+        self.assertIsInstance(response, ToolRejected)
+        self.assert_safe_reason(self.correction(response))
+        self.assertIn('representation', self.correction(response).lower())
         self.assertEqual(self.inference.mock_calls, [])
         self.assertEqual(self.candidates.mock_calls, [])

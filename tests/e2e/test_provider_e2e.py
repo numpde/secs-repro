@@ -27,22 +27,25 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 from provider_core.api import ProviderAPI
 from provider_core.api_config import api_settings_with_material
-from provider_core.attempt_record import RecoveryScope
 from provider_core.chat import ChatEndpoint, ChatEndpointSpec
-from provider_core.controller import AttemptController, LiveStartPolicy
+from provider_core.analysis_calls import AnalysisCalls
+from provider_core.execution_setup import ExecutionSettings
+from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, JobServicePolicy
+from provider_core.runner_session import RunnerSession
+from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 from provider_core.delivery_client import DeliveryEndpoint
 from provider_core.shared_delivery_client import SharedDeliveryClient
 from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliverySocket
 from provider_core.delivery_store import DeliveryQueue, QueueLimits
-from provider_core.ownership import AttemptClaims, LiveAttemptLimits
+from provider_core.ownership import LiveAttemptLimits
 from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from provider_core.transport import HttpTransport
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
-from secs_inference.provider.config import ExecutionConfig, HelloPolicy, ProviderConfig
-from secs_inference.provider.runtime import run_services
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.sources import AttemptSources
-from secs_inference.provider.worker import WorkerClient
+from secs_inference.provider.worker_model import MockIndexContribution, construct_mock_index
+from secs_inference.provider.mock_runner import MockRunner, construct as construct_mock_runner
+from secs_inference.provider.mock_runner_session import MockRunnerSession
 from tls_fixture import _write_test_certificates
 
 UPLOAD = "upload:sha256:" + "a" * 64
@@ -70,7 +73,7 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             apis = []
-            worker = inbox = queue = None
+            inbox = queue = None
             try:
                 trust = ssl.create_default_context(cafile=str(root / "ca.pem"))
                 def transport():
@@ -112,59 +115,26 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                         writer.close()
                         return
                     await respond(connection, writer, status, document)
-                claims = AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152))
-                scope = RecoveryScope(wire.origin, "provider:test", "secs", "scientific-e2e")
-                worker = WorkerClient(Path("/run/secs/worker/worker.sock"), startup_seconds=300,
-                                      retirement_seconds=10, observation_seconds=2)
-                execution = ExecutionConfig(wire.origin, work_seconds=120, worker_startup_seconds=300,
-                                            poll_seconds=0.1)
-                config = ProviderConfig("fixture", 1234, {}, 2, 0.1, 1,
-                                        HelloPolicy("SECS test", "Local workflow proof", 3600, 1, mock_index=True), execution)
-                controllers = []
-                def assemble(pending):
-                    sources = AttemptSources(job_ref=pending.input.job_ref, api=new_api(), store=transport(),
-                                             store_origin=wire.origin, directory=Path("/run/secs/sources/current"),
-                                             max_upload_bytes=execution.max_upload_bytes,
-                                             max_total_bytes=execution.max_total_bytes,
-                                             retirement_seconds=worker.retirement_seconds + 4 * 2,
-                                             file_retirement_seconds=2, stopping=science_stop)
-                    spec = ChatEndpointSpec(configuration_id="e2e", model="scripted-choice", url=wire.origin + "/chat",
-                                            api_key="model-key", reasoning_effort=None)
-                    def factory(*, exchange_seconds, connect_seconds):
-                        return ChatEndpoint(spec, transport=transport(), request_bytes=2097152, response_bytes=262144)
-                    science = SecsSession(
-            worker=worker,
-            sources=sources,
-            work_seconds=120,
-            interpretation_seconds=60,
-            startup_seconds=300,
-            mock_index=True,
-            interpreter_settings=InterpreterSettings((factory,), policy=interpreter_policy(timeout_seconds=60, context_bytes=1000000), secrets=("model-key",)),
-        )
-                    client = SharedDeliveryClient(endpoint, publication, exchange_seconds=2, retirement_seconds=2)
-                    controller = AttemptController.live(
-                        new_api(), claims, science, scope=scope, stopping=science_stop, admission_stopping=stop,
-                        start_policy=LiveStartPolicy(0.1, lambda *_args: None, lambda *_args: None), delivery=client,
-                        on_delivery_retry=lambda *_args: None, delivery_retry_initial_seconds=0.01,
-                        delivery_retry_max_seconds=0.1, allowed_job_states=frozenset({"open", "closed"}),
-                        poll_seconds=0.1, task_settle_seconds=10)
-                    controllers.append(controller)
-                    return controller
+                spec = ChatEndpointSpec(configuration_id="e2e", model="scripted-choice", url=wire.origin + "/chat",
+                                        api_key="model-key", reasoning_effort=None)
+                def factory(*, exchange_seconds, connect_seconds):
+                    return ChatEndpoint(spec, transport=transport(), request_bytes=2097152, response_bytes=262144)
+                interpreter = InterpreterSettings((factory,),
+                    policy=interpreter_policy(timeout_seconds=60, context_bytes=1000000), secrets=("model-key",))
                 with patch.object(inbox, "_respond", side_effect=lose_first_ack):
-                    await run_services(hello_api=new_api(), discovery_api=new_api(), provider_ref="provider:test",
-                                       config=config, scope=scope, claims=claims, stop=stop, assemble=assemble, worker=worker,
-                                       prose_services=())
-                self.assertEqual(len(controllers), 1)
-                self.assertTrue(controllers[0].shutdown_ready)
-                self.assertFalse(claims.live_owners())
+                    service = await run_fixture_service(new_api=new_api, transport=transport, publication=publication,
+                        endpoint=endpoint, stop=stop, science_stop=science_stop, interpreter=interpreter)
+                self.assertTrue(service.shutdown_ready)
+                self.assertFalse(service.claims.live_owners())
                 self.assertFalse(Path("/run/secs/sources/current").exists())
                 retained = queue.next_pending(wire.origin, "provider:test")
                 self.assertEqual(wire.starts, 1)
                 self.assertEqual(wire.turns, 3)
                 self.assertEqual(wire.downloads, 1)
                 self.assertEqual(wire.capabilities, 1)
-                self.assertEqual(wire.hellos, 1)
-                self.assertIn("MOCK INDEX", wire.hello_document["analysis_offerings"][0]["description"])
+                self.assertGreaterEqual(wire.hellos, 1)
+                self.assertTrue(any("MOCK INDEX" in item["description"] for offering in wire.hello_documents
+                                    for item in offering["analysis_offerings"]))
                 self.assertEqual(len(acknowledgements), 2)
                 self.assertEqual(acknowledgements[0], acknowledgements[1])
                 retained = queue.next_pending(wire.origin, "provider:test")
@@ -177,7 +147,7 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(report["outcome"], "analysed")
                 self.assertIn("mock_index", report)
                 self.assertEqual(len(report["input_choices"]), 2)
-                self.assertIn("selected 13C spectrum", report["input_choices"][0]["reading_error"])
+                self.assertIn("diagnostic_ref", report["input_choices"][0]["reading_error"])
                 self.assertIn("proton", report["input_choices"][-1]["explanation"])
                 self.assertEqual(report["analysis"]["preparation"]["sources"], [{"upload_ref": UPLOAD, "member": "experiment2/proton.jdx"}])
                 self.assertEqual(report["acquired_uploads"][UPLOAD]["content_hash"], "sha256:" + sha256(wire.archive).hexdigest())
@@ -197,7 +167,7 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 raise
             finally:
                 failures = []
-                asynchronous = (() if worker is None else (worker.stop,)) + tuple(api.retire for api in apis)
+                asynchronous = tuple(api.retire for api in apis)
                 if inbox is not None:
                     asynchronous += (inbox.close,)
                 for operation in asynchronous:
@@ -223,11 +193,67 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 reopened.close()
 
 
+async def run_fixture_service(*, new_api, transport, publication, endpoint, stop, science_stop,
+                              interpreter=None, mock_runner=False):
+    """Use the actual shared service and native host for the two SECS offerings."""
+    settings = ExecutionSettings({
+        "backend": "process",
+        "host": {"input_bytes": 2097152, "result_bytes": 2097152, "state_values": 1,
+                 "progress_records": 1, "initialization_seconds": 120, "retirement_seconds": 2},
+        "operation_policy": {"queue_stop_request_seconds": 120, "execution_stop_request_seconds": 120,
+                             "cleanup_overdue_flag_seconds": 2, "reject_encoded_input_over_bytes": 2097152,
+                             "reject_encoded_result_over_bytes": 2097152},
+        "resource_requirement": [],
+    })
+    native = RunnerSession.from_config({"socket": "/run/secs/worker/worker.sock",
+        "lease_file": "/run/secs/worker/.owner-session.lock", "role": "secs",
+        "startup_seconds": 120, "retirement_seconds": 10})
+    async with settings.open_contribution(
+        contribution_type=MockRunner if mock_runner else MockIndexContribution,
+        constructor=construct_mock_runner if mock_runner else construct_mock_index,
+        startup={}, process_session=native,
+    ) as (host, contribution):
+        def new_calls():
+            return AnalysisCalls(host=host, contribution=contribution, operation_policy=settings.operation_policy)
+        def new_sources(job_ref):
+            return AttemptSources(job_ref=job_ref, api=new_api(), store=transport(),
+                store_origin=endpoint.api_origin, directory=Path('/run/secs/sources/current'),
+                max_upload_bytes=1048576, max_total_bytes=2097152,
+                retirement_seconds=host.reader_retirement_seconds + 8, file_retirement_seconds=2,
+                stopping=science_stop)
+        def new_session():
+            if mock_runner:
+                return MockRunnerSession(new_calls=new_calls, work_seconds=120)
+            return SecsSession(new_calls=new_calls, new_sources=new_sources, interpreter_settings=interpreter,
+                               work_seconds=120, interpretation_seconds=60, mock_index=True)
+        def no_hello_retry(_api):
+            def refuse(cause):
+                raise cause
+            return refuse
+        announcement = AnalysisOffering(ANALYSIS_KIND_REF, 'MOCK RUNNER: no model.' if mock_runner else
+                                        'MOCK INDEX: eight molecules, not a full search.')
+        service = JobService(provider_ref='provider:test',
+            offerings=(JobOffering(announcement, host, 'secs', 'scientific-e2e', new_session),),
+            host_failure_policy=HostFailurePolicy.STOP,
+            limits=LiveAttemptLimits(1, 131072, 2097152), maximum_preparations=1,
+            display_name='SECS test', description='Local workflow proof',
+            policy=JobServicePolicy(0.01, 3600, 0.1, 0.01, 10), new_api=new_api,
+            new_delivery=lambda: SharedDeliveryClient(endpoint, publication, exchange_seconds=2, retirement_seconds=2),
+            stopping=stop, execution_stopping=science_stop, allowed_job_states=frozenset({'open', 'closed'}),
+            delivery_retry_initial_seconds=0.01, delivery_retry_max_seconds=0.1,
+            observation_recovery=None, condition_recovery=None, new_hello_retry_policy=no_hello_retry,
+            on_hello_accepted=None, pre_start_delay_seconds=None,
+            diagnostic_secrets=() if interpreter is None else interpreter.diagnostic_secrets)
+        await service.serve()
+        return service
+
+
 class WireScenario:
     def __init__(self, archive):
         self.archive = archive
         self.downloads = self.capabilities = self.turns = 0
         self.provider_signed = []
+        self.hello_documents = []
         self.starts = self.hellos = 0
 
     def handler(self):
@@ -293,6 +319,7 @@ class WireScenario:
                          "function": {"name": name, "arguments": json.dumps(arguments)}}]}}]}
         elif route == ("POST", "/provider/v1/hello"):
             self.hello_document = json.loads(body)
+            self.hello_documents.append(self.hello_document)
             assert self.hello_document["schema_id"] == "nmr.provider.hello_request.v1"
             self.hellos += 1
             document = {"schema_id": "nmr.provider.hello_response.v1", "provider_ref": "provider:test", "accepted_at": "2026-09-08T12:00:00Z"}

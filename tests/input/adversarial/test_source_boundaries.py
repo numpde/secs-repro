@@ -1,8 +1,10 @@
 """Untrusted source locators cannot escape Job membership or archive identity."""
 
+from provider_core.conversation import ToolRejected
+
 from provider_core.model_feedback import ModelFeedbackBudgetExceeded
 from nmr_diagnostics import render
-from secs_inference.provider.input_observation import REJECTION_CODEC
+from nmr_input.inspection import InspectionIssue
 import errno
 from stat import S_IFIFO, S_IFLNK
 from unittest.mock import patch
@@ -14,11 +16,10 @@ from input.helpers import FIXTURES, WorkerCase
 
 class SourceBoundaryTests(WorkerCase):
     def rejected(self, response, *terms):
-        self.assertEqual(response['outcome'], 'input_rejected')
-        self.assertNotIn('facts', response, 'Source admission failed before an inventory existed')
-        self.assert_safe_reason(response['correction'])
+        self.assertIsInstance(response, ToolRejected)
+        self.assert_safe_reason(self.correction(response))
         for term in terms:
-            self.assertIn(term.lower(), response['correction'].lower())
+            self.assertIn(term.lower(), self.correction(response).lower())
         self.assertEqual(self.inference.mock_calls, [])
         self.assertEqual(self.candidates.mock_calls, [])
 
@@ -26,9 +27,9 @@ class SourceBoundaryTests(WorkerCase):
         self.upload('proton.jdx')
         for ref in ('upload:other-job', str(FIXTURES / 'proton.jdx'), '../../etc/passwd'):
             with self.subTest(source=ref):
-                response = self.worker_request('inspect', source={'upload_ref': ref, 'member': None})
-                self.assertEqual(response['outcome'], 'input_rejected')
-                rejection = REJECTION_CODEC.decode(response['rejection'].encode('utf-8'))
+                response = self.inspect_raw(source={'upload_ref': ref, 'member': None})
+                self.assertIsInstance(response, InspectionIssue)
+                rejection = response
                 self.assertEqual(rejection.source.upload_ref, ref)
                 self.assertIn('not present', render(rejection.diagnostic))
                 self.assertEqual(self.inference.mock_calls, [])
@@ -39,7 +40,7 @@ class SourceBoundaryTests(WorkerCase):
             warnings.simplefilter('ignore', UserWarning)
             self.archive([('same.jdx', (FIXTURES / 'proton.jdx').read_bytes()),
                           ('same.jdx', (FIXTURES / 'carbon.jdx').read_bytes())])
-        response = self.request('inspect', source={'upload_ref': 'upload:sample', 'member': 'same.jdx'})
+        response = self.inspect_source(source={'upload_ref': 'upload:sample', 'member': 'same.jdx'})
         self.rejected(response, 'same.jdx', 'matching_member_count=2')
 
     def test_nonregular_archive_members_are_rejected(self):
@@ -52,7 +53,7 @@ class SourceBoundaryTests(WorkerCase):
                 with ZipFile(path, 'w') as archive:
                     archive.writestr(member, b'/etc/passwd')
                 self.files['upload:sample'] = str(path)
-                response = self.request('inspect', source={'upload_ref': 'upload:sample', 'member': 'spectrum.jdx'})
+                response = self.inspect_source(source={'upload_ref': 'upload:sample', 'member': 'spectrum.jdx'})
                 self.rejected(response, 'regular file')
 
     def test_storage_fault_is_not_reported_as_bad_scientific_input(self):
@@ -60,7 +61,7 @@ class SourceBoundaryTests(WorkerCase):
         failure = OSError(errno.EIO, 'simulated storage failure')
         with patch('nmr_input.access.SourceAccess.open', side_effect=failure):
             with self.assertRaises(OSError) as caught:
-                self.request('inspect', source={'upload_ref': 'upload:sample', 'member': None})
+                self.inspect_source(source={'upload_ref': 'upload:sample', 'member': None})
         self.assertIs(caught.exception, failure)
         self.assertEqual(self.inference.mock_calls, [])
 
@@ -88,12 +89,12 @@ class SourceBoundaryTests(WorkerCase):
                     # Formula evidence is independent of this parser I/O proof;
                     # avoid importing its unrelated resident-model dependencies.
                     with (patch('nmr_input.formats.read_bruker_pdata', side_effect=remove_parser_file),
-                          patch.object(self.worker.input_adapter, '_verify_formula_evidence', return_value='C2H6O')):
+                          patch.object(self.analysis.input_adapter, '_verify_formula_evidence', return_value='C2H6O')):
                         with self.assertRaises(FileNotFoundError) as caught:
                             if operation == 'inspect':
-                                self.worker_request('inspect', source={'upload_ref': 'upload:sample', 'member': None})
+                                self.inspect_raw(source={'upload_ref': 'upload:sample', 'member': None})
                             else:
-                                self.worker_request('prepare', selection=selection)
+                                self.prepare_selection(selection=selection)
                     self.assertEqual(caught.exception.errno, errno.ENOENT)
                     self.assertEqual(self.inference.mock_calls, [])
                     self.assertEqual(self.candidates.mock_calls, [])
@@ -102,15 +103,15 @@ class SourceBoundaryTests(WorkerCase):
         self.archive([(f'note-{i}.txt', b'') for i in range(4097)])
         with patch('nmr_input.access.ZipFile',
                    side_effect=AssertionError('central directory was loaded')):
-            response = self.request('inspect', source={'upload_ref': 'upload:sample', 'member': None})
+            response = self.inspect_source(source={'upload_ref': 'upload:sample', 'member': None})
         self.rejected(response, '4096', 'limit')
-        self.assertNotIn('no matching', response['correction'].lower())
+        self.assertNotIn('no matching', self.correction(response).lower())
 
     def test_many_valid_representations_fail_with_a_bounded_inventory_message(self):
         peak_table = (b'##TITLE=peak table\n##JCAMPDX=5.00\n##DATATYPE=NMR PEAK TABLE\n'
                       b'##.OBSERVE NUCLEUS=^1H\n##NPOINTS=1\n##PEAK TABLE=(XY..XY)\n1,1\n##END=\n')
         self.upload('many.jdx', contents=peak_table * 2048)
         with self.assertRaises(ModelFeedbackBudgetExceeded) as caught:
-            self.request('inspect', source={'upload_ref': 'upload:sample', 'member': None})
+            self.inspect_source(source={'upload_ref': 'upload:sample', 'member': None})
         self.assertEqual(caught.exception.maximum_bytes, 256 * 1024)
         self.assertGreater(caught.exception.encoded_bytes, caught.exception.maximum_bytes)

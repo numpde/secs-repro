@@ -1,6 +1,11 @@
 """Expose the explicitly model-less offering through the ordinary SDK host."""
 
+from pathlib import Path
+import tomllib
+
 import provider_core.scientific as sdk
+from provider_core.startup_file import read_startup_file
+from secs_inference.provider.configuration_error import ConfigurationError
 
 from secs_inference.provider.result_codec import ResultCodec
 
@@ -19,4 +24,11 @@ class MockRunner(sdk.Contribution):
 
 def construct(*, startup: dict) -> MockRunner:
     """Construct the selected mock offering inside the SDK scientific worker."""
+    raw = read_startup_file(Path("/tmp/native-config/worker.toml"), maximum_bytes=65536)
+    try:
+        document = tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise ConfigurationError("Worker configuration must be UTF-8 text with valid TOML syntax") from error
+    if document.get("mock_runner", False) is not True or document.get("device") != "cpu":
+        raise ConfigurationError("The mock runner contribution requires its captured CPU mock deployment")
     return MockRunner()

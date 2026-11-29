@@ -28,7 +28,7 @@ def science_child():
         distribution("secs-inference").locate_file("secs_inference/model.py")
     ).resolve()
     import_module("provider_core.upload_file")
-    import_module("secs_inference.provider.worker")
+    import_module("secs_inference.provider.worker_model")
     assert all(find_spec(name) is None for name in ("httpx", "httpcore", "cryptography", "http_sf", "tomli_w"))
     lease = os.fstat(arguments.lease_fd)
     facts = {"pid": os.getpid(), "prefix": sys.prefix, "executable": sys.executable,

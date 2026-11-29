@@ -14,7 +14,7 @@ from provider_core.execution import ObservationGapExpired
 from provider_core.interpreter import ModelWindowExpired
 from secs_inference.provider.input_operations import SelectedRepresentation
 from secs_inference.provider.interpreter import InterpretationFailed, InterpretationSession, PreparationRejected
-from secs_inference.provider.worker import WorkerDeadlineBeforeDispatch
+from provider_core.hosting import StartDeadlineExpired
 
 
 def call(name, arguments, identity):
@@ -56,7 +56,7 @@ class ScriptedCarrier:
 
 class AsyncInterpretationTests(unittest.IsolatedAsyncioTestCase):
     async def test_pre_dispatch_deadline_survives_interpreter_deadline(self):
-        refusal = WorkerDeadlineBeforeDispatch("fixture no-write deadline")
+        refusal = StartDeadlineExpired("fixture no-write deadline")
         async def inspect(_source):
             await asyncio.sleep(0.06)
             raise refusal
@@ -64,7 +64,7 @@ class AsyncInterpretationTests(unittest.IsolatedAsyncioTestCase):
             "source": {"upload_ref": "upload:chosen", "member": None}}, "inspect")])
         session = self.session(chat, inspect)
         session.deadline = monotonic() + 0.05
-        with self.assertRaises(WorkerDeadlineBeforeDispatch) as caught:
+        with self.assertRaises(StartDeadlineExpired) as caught:
             await session.run(_accept_selection)
         self.assertIs(caught.exception, refusal)
 

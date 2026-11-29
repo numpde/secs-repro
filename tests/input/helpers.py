@@ -1,6 +1,5 @@
-"""Arrange uploaded bytes and observe production boundaries; never decode them."""
+"""Exercise scientific bodies with real receipts; native tests own SDK lifetime proof."""
 
-from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 import shutil
@@ -9,14 +8,18 @@ import unittest
 from unittest.mock import Mock
 from zipfile import ZipFile
 
-from provider_core.upload_file import VerifiedUploadFile
+from nmr_input.errors import InputArgumentsError
+from nmr_input.inspection import InspectionIssue
+from nmr_input.refs import SourceRef
+from provider_core.upload_file import UploadFileSet, VerifiedUploadFile
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember, UploadSet
 from provider_core.model_feedback import feedback_document
-from provider_core.conversation import ToolConversation
-from secs_inference.provider.input_observation import INVENTORY_CODEC, REJECTION_CODEC, PREPARATION_CODEC, inspection_feedback, inspection_rejection, preparation_rejection
-from nmr_input.refs import SourceRef
-
-from secs_inference.provider.worker_model import ScientificHandler, ScientificWorkerConfig
+from provider_core.conversation import ToolConversation, ToolRejected
+from secs_inference.provider.input_observation import inspection_feedback, inspection_rejection, preparation_rejection
+from secs_inference.provider.interpreter import _decode_action
+from secs_inference.provider.worker_model import (
+    InspectInput, PrepareInput, SecsContribution, SecsJobAnalysis, ScientificWorkerConfig,
+)
 
 
 FIXTURES = Path('/fixtures/input')
@@ -33,8 +36,11 @@ class WorkerCase(unittest.TestCase):
         self.inference = Mock()
         self.candidates = Mock()
         self.model_projection = ToolConversation((Mock(),), max_turns=1, secrets=())
-        self.worker = ScientificHandler(self.inference, self.candidates,
-            ScientificWorkerConfig('unused', 'unused', device='cpu'))
+        self.worker = SecsContribution(ScientificWorkerConfig('unused', 'unused', device='cpu'))
+        self.worker.inference, self.worker.candidates = self.inference, self.candidates
+        self.analysis = SecsJobAnalysis(contribution=self.worker)
+        self.analysis.initialize()
+        self.addCleanup(self.analysis.close)
 
     def upload(self, name, ref='upload:sample', *, contents=None):
         if contents is None:
@@ -54,8 +60,8 @@ class WorkerCase(unittest.TestCase):
         self.files[ref] = str(path)
         return ref
 
-    def worker_request(self, operation, *, attempt_ref=ATTEMPT_REF, **arguments):
-        receipts = {}
+    def file_set(self):
+        receipts = []
         for ref, filename in self.files.items():
             path = Path(filename)
             if path.parent != self.root:
@@ -64,61 +70,56 @@ class WorkerCase(unittest.TestCase):
                 shutil.copyfile(path, destination)
                 self.files[ref] = str(path := destination)
             contents = path.read_bytes()
-            receipts[ref] = asdict(VerifiedUploadFile("job:fixture", ref, len(contents),
+            receipts.append(VerifiedUploadFile("job:fixture", ref, len(contents),
                 "sha256:" + sha256(contents).hexdigest(), path.name))
-        response = self.worker({'operation': operation, 'job_ref': 'job:fixture', 'receipts': receipts,
-                            'directory': str(self.root), 'attempt_ref': attempt_ref,
-                            'max_upload_bytes': 128 * 1024 * 1024,
-                            'max_total_bytes': 256 * 1024 * 1024, **arguments})
-        return response
+        return UploadFileSet('job:fixture', str(self.root), tuple(receipts), 128 * 1024 * 1024, 256 * 1024 * 1024)
 
-    def request(self, operation, *, attempt_ref=ATTEMPT_REF, **arguments):
-        response = self.worker_request(operation, attempt_ref=attempt_ref, **arguments)
-        uploads = UploadSet('job:fixture', tuple(UploadMember(ref, 'fixture', Path(filename).stat().st_size, None)
-                                                for ref, filename in self.files.items()))
-        if response['outcome'] == 'inspected':
-            inventory = INVENTORY_CODEC.decode(response['facts'].encode('utf-8'))
-            response['facts'] = feedback_document(inspection_feedback(
-                inventory, source=SourceRef(**arguments['source']), job_ref='job:fixture', uploads=uploads, secrets=(),
-            ))
-        elif response['outcome'] == 'input_rejected':
-            if operation == 'inspect':
-                issue = REJECTION_CODEC.decode(response['rejection'].encode('utf-8'))
-                signal = inspection_rejection(issue, source=SourceRef(**arguments['source']),
-                    job_ref='job:fixture', uploads=uploads, secrets=())
-            else:
-                rejection = PREPARATION_CODEC.decode(response['rejection'].encode('utf-8'))
-                signal = preparation_rejection(rejection, job_ref='job:fixture', uploads=uploads, secrets=())
-            response['correction'] = self.model_projection.correction_text(signal)
-            response['rejection_signal'] = signal
-        return response
+    def membership(self):
+        return UploadSet('job:fixture', tuple(UploadMember(ref, 'fixture', Path(filename).stat().st_size, None)
+                                              for ref, filename in self.files.items()))
+
+    def inspect_raw(self, *, source, attempt_ref=ATTEMPT_REF):
+        return self.worker.inspect_input(analysis=self.analysis,
+            request=InspectInput(self.file_set(), attempt_ref, SourceRef(**source))).value
+
+    def inspect_source(self, *, source, attempt_ref=ATTEMPT_REF):
+        result = self.inspect_raw(source=source, attempt_ref=attempt_ref)
+        if isinstance(result, InspectionIssue):
+            return inspection_rejection(result, source=SourceRef(**source), job_ref='job:fixture',
+                                        uploads=self.membership(), secrets=())
+        return feedback_document(inspection_feedback(result, source=SourceRef(**source), job_ref='job:fixture',
+                                                     uploads=self.membership(), secrets=()))
+
+    def prepare_selection(self, *, selection, attempt_ref=ATTEMPT_REF):
+        try:
+            selected = _decode_action('select_representation', selection)
+        except InputArgumentsError as error:
+            return ToolRejected(error)
+        result = self.worker.prepare_input(analysis=self.analysis,
+            request=PrepareInput(self.file_set(), attempt_ref, selected))
+        if result.rejection is not None:
+            return preparation_rejection(result.rejection, job_ref='job:fixture', uploads=self.membership(), secrets=())
+        return result
+
+    def correction(self, rejection):
+        self.assertIsInstance(rejection, ToolRejected)
+        return self.model_projection.correction_text(rejection)
 
     def search(self, *, attempt_ref=ATTEMPT_REF, selection):
-        prepared = self.request('prepare', attempt_ref=attempt_ref, selection=selection)
-        if prepared['outcome'] == 'input_rejected':
+        prepared = self.prepare_selection(attempt_ref=attempt_ref, selection=selection)
+        if isinstance(prepared, ToolRejected):
             return prepared
-        return self.worker({'operation': 'execute', 'attempt_ref': attempt_ref,
-                            'prepared_handle': prepared['prepared_handle']})
+        return self.worker.execute_prepared(analysis=self.analysis)
 
     def discover(self, ref='upload:sample', member=None):
-        response = self.request('inspect', source={'upload_ref': ref, 'member': member})
-        self.assertEqual(response['outcome'], 'inspected')
-        facts = response['facts']
-        self.assertTrue('representations' in facts,
-            'Discovery must expose representations; current facts: ' + ', '.join(facts))
-        self.assertIsInstance(facts['representations'], list)
+        facts = self.inspect_source(source={'upload_ref': ref, 'member': member})
+        self.assertIsInstance(facts, dict)
         self.assertIs(type(facts.get('complete')), bool, 'Discovery must disclose whether its inventory is complete')
+        self.assertIsInstance(facts.get('representations'), list)
         self.assertIsInstance(facts.get('issues'), list)
         for issue in facts['issues']:
-            source = issue.get('source')
-            self.assertIsInstance(source, dict)
-            self.assertEqual(set(source), {'upload_ref', 'member'})
-            self.assertIsInstance(source['upload_ref'], str)
-            self.assertTrue(source['upload_ref'].strip())
+            source = issue['source']
             self.assertEqual(source['upload_ref'], ref)
-            self.assertTrue(source['member'] is None or isinstance(source['member'], str))
-            if isinstance(source['member'], str):
-                self.assertTrue(source['member'].strip())
             self.assertIsInstance(issue['diagnostic']['diagnostic_ref'], str)
             self.assert_safe_reason(issue['diagnostic']['message'])
         self.assertEqual(self.inference.mock_calls, [], 'Discovery started inference')

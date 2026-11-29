@@ -1,5 +1,7 @@
 """SECS preparation assertions for the reviewed Cheminfo corpus."""
 
+from provider_core.conversation import ToolRejected
+
 import numpy as np
 
 from input.helpers import WorkerCase
@@ -70,9 +72,9 @@ class CheminfoCase(CheminfoFixtures, WorkerCase):
         self.candidates.propose.assert_called_once()
 
     def assert_rejected(self, response, *keywords):
-        self.assertEqual(response['outcome'], 'input_rejected')
-        self.assert_safe_reason(response['correction'])
+        self.assertIsInstance(response, ToolRejected)
+        self.assert_safe_reason(self.correction(response))
         for keyword in keywords:
-            self.assertIn(keyword.lower(), response['correction'].lower())
+            self.assertIn(keyword.lower(), self.correction(response).lower())
         self.assertEqual(self.inference.mock_calls, [])
         self.assertEqual(self.candidates.mock_calls, [])

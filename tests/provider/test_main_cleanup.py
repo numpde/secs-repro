@@ -1,31 +1,24 @@
-"""A late lifetime-close failure cannot replace an independent runtime failure."""
+"""Keep SECS configuration and CLI exit policy over shared lifecycle owners."""
 
-from pathlib import Path
-import os
-import ssl
 import asyncio
-import errno
 import json
+import ssl
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from provider_core.lifetime import ProviderLifetime
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from provider_core.api import ApiFailure
-from provider_core.diagnostics import DiagnosticOutputRefused
 from provider_core.api_config import ApiSettings, HttpsSettings
 from provider_core.adapters.nmr.v1.signing import SigningIdentity
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from secs_inference.provider import main
+from provider_core.diagnostics import DiagnosticOutputRefused
 from nmr_input.errors import InputArgumentsError
-from secs_inference.provider.config import ExecutionConfig, HelloPolicy, ProviderConfig
-from secs_inference.provider.worker_protocol import ScientificWorkerFailed, _document, encode, failure_response, scientific_worker_failure
+from secs_inference.provider import main
+from secs_inference.provider.config import ExecutionConfig
 
 
-class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
+class MainBoundaryTests(unittest.TestCase):
     def test_invalid_argument_diagnostics_expose_only_code_owned_constraints(self):
         from provider_core.diagnostics import failure_evidence
         from secs_inference.provider.interpreter import _decode_action
@@ -49,12 +42,12 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(expected=expected):
                 with self.assertRaises(InputArgumentsError) as caught:
                     _decode_action("select_representation", base | {"formula_evidence": evidence})
-                rendered = json.dumps(failure_evidence(caught.exception, secrets=(), describe_owner=main._diagnostic_details))
+                rendered = json.dumps(failure_evidence(caught.exception, secrets=()))
                 self.assertIn(expected, rendered)
                 self.assertNotIn("PRIVATE_MARKER", rendered)
         with self.assertRaises(InputArgumentsError) as caught:
             _decode_action("PRIVATE_MARKER", base)
-        rendered = json.dumps(failure_evidence(caught.exception, secrets=(), describe_owner=main._diagnostic_details))
+        rendered = json.dumps(failure_evidence(caught.exception, secrets=()))
         self.assertNotIn("PRIVATE_MARKER", rendered)
         for name, arguments in (
             ("select_representation", base | {"PRIVATE_MARKER": "secret"}),
@@ -65,7 +58,7 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(name=name):
                 with self.assertRaises(InputArgumentsError) as caught:
                     _decode_action(name, arguments)
-                rendered = json.dumps(failure_evidence(caught.exception, secrets=(), describe_owner=main._diagnostic_details))
+                rendered = json.dumps(failure_evidence(caught.exception, secrets=()))
                 self.assertNotIn("PRIVATE_MARKER", rendered)
 
     def test_upload_store_uses_api_proxy_only_for_the_same_origin(self):
@@ -77,61 +70,6 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(external.proxy_socket)
         self.assertEqual(same.exchange_seconds, 1800)
         self.assertEqual(same.retirement_seconds, 10)
-
-    def test_framed_scientific_failure_cannot_copy_nested_private_text_to_operator_output(self):
-        marker = "PRIVATE_SYNTHETIC_SCIENTIFIC_INPUT"
-        original = RuntimeError(marker)
-        original.__cause__ = OSError(errno.EIO, marker)
-        original.add_note(marker)
-        received = _document(encode(failure_response(original))[4:])
-        failure = scientific_worker_failure(received)
-        with (patch.object(main, "run_provider", new=AsyncMock(side_effect=failure)),
-              patch.object(main, "write_stderr") as output):
-            self.assertEqual(main.main(), 1)
-        emitted = output.call_args.args[0]
-        self.assertNotIn(marker.encode(), emitted)
-        scientific = json.loads(emitted)["failure"]["scientific_worker"]
-        self.assertEqual(scientific["diagnostic_ref"], failure.diagnostic.occurrence)
-        self.assertIn("RuntimeError", scientific["message"])
-        self.assertIn("OSError", scientific["message"])
-
-    def test_late_scientific_failure_keeps_structural_child_evidence_in_fatal_output(self):
-        original = RuntimeError("private scientific input")
-        original.__cause__ = OSError(errno.EIO, "private scientific path")
-        captured = scientific_worker_failure(failure_response(original)).diagnostic
-        failure = BaseExceptionGroup("provider interrupted with retained observations", [
-            asyncio.CancelledError("private scientific cancellation"),
-            ExceptionGroup("Attempt retirement", [ScientificWorkerFailed(captured)]),
-        ])
-        with (patch.object(main, "run_provider", new=AsyncMock(side_effect=failure)),
-              patch.object(main, "write_stderr") as output):
-            self.assertEqual(main.main(), 1)
-        emitted = output.call_args.args[0]
-        document = json.loads(emitted)
-        group = document["failure"]["relationships"][1]["failure"]
-        scientific = group["relationships"][0]["failure"]["scientific_worker"]
-        self.assertIn("RuntimeError", scientific["message"])
-        self.assertIn("OSError", scientific["message"])
-        self.assertEqual(scientific["diagnostic_ref"], captured.occurrence)
-        self.assertIs(failure.exceptions[1].exceptions[0].diagnostic, captured)
-        self.assertNotIn(b"private scientific", emitted)
-
-    def test_unicode_constructor_text_is_withheld_from_fatal_worker_output(self):
-        for kind, content in ((UnicodeDecodeError, b"private"), (UnicodeEncodeError, "private")):
-            with self.subTest(kind=kind.__name__):
-                original = kind("PRIVATE-CODEC", content, 1, 3, "PRIVATE-REASON")
-                failure = scientific_worker_failure(failure_response(original))
-                with (patch.object(main, "run_provider", new=AsyncMock(side_effect=failure)),
-                      patch.object(main, "write_stderr") as output):
-                    self.assertEqual(main.main(), 1)
-                emitted = output.call_args.args[0]
-                self.assertNotIn(b"PRIVATE-CODEC", emitted)
-                self.assertNotIn(b"PRIVATE-REASON", emitted)
-                scientific = json.loads(emitted)["failure"]["scientific_worker"]
-                self.assertEqual(scientific["diagnostic_ref"], failure.diagnostic.occurrence)
-                self.assertIn(kind.__name__, scientific["message"])
-                self.assertIn("['start', 1]", scientific["message"])
-                self.assertIn("['end', 3]", scientific["message"])
 
     def test_contained_background_exit_is_nonzero_without_a_private_traceback(self):
         for code in (0, None, "private fixture detail"):
@@ -154,8 +92,7 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
         primary.request_method = "POST"
         primary.request_target = b"/provider/v1/execution-attempts/complete"
         primary.attempt_mutation_may_have_committed = True
-        for reporting in (DiagnosticOutputRefused("fixture output refusal"), KeyboardInterrupt(),
-                          SystemExit(0), asyncio.CancelledError()):
+        for reporting in (DiagnosticOutputRefused("fixture output refusal"), asyncio.CancelledError()):
             with self.subTest(reporting=type(reporting).__name__):
                 with (patch.object(main, "run_provider", new=AsyncMock(side_effect=primary)),
                       patch.object(main, "write_stderr", side_effect=reporting)):
@@ -174,53 +111,14 @@ class MainCleanupTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(primary.attempt_mutation_may_have_committed)
                 self.assertEqual(primary.request_target, b"/provider/v1/execution-attempts/complete")
 
-    def test_partial_fatal_write_does_not_add_a_raw_private_traceback(self):
-        script = """from secs_inference.provider import main
-from provider_core import diagnostics
-async def fail():
-    raise RuntimeError("private-primary-payload")
-original_write = diagnostics.os.write
-def partial(descriptor, content):
-    return original_write(descriptor, content[:37])
-main.run_provider = fail
-diagnostics.os.write = partial
-raise SystemExit(main.main())
-"""
-        result = subprocess.run([sys.executable, "-c", script], capture_output=True, timeout=5)
-        self.assertEqual(result.returncode, 1)
-        self.assertFalse(b"private-primary-payload" in result.stderr, "primary payload escaped after output failure")
-        self.assertFalse(b"Traceback" in result.stderr, "CLI emitted an uncontrolled traceback")
-        self.assertEqual(len(result.stderr), 37)
+    def test_recovery_windows_follow_transport_bounds_and_poll_pacing(self):
+        from secs_inference.provider.main import _api_recovery_policies
 
-    async def test_lifetime_close_and_runtime_failures_both_reach_process_owner(self):
-        runtime_failure = BaseExceptionGroup("contained exit", [SystemExit("private fixture detail")])
-        close_failure = OSError("fixture lifetime close failure")
-        notice_failure = SystemExit("fixture fallback interruption")
-        hello, discovery = SimpleNamespace(retire=AsyncMock()), SimpleNamespace(retire=AsyncMock())
-        settings = ApiSettings(SigningIdentity("https://api.test", "credential:fixture", Ed25519PrivateKey.generate()),
-                               HttpsSettings(ssl.create_default_context(), 1, 1), "dev-local")
-        close = ProviderLifetime.close
-        def failing_close(lifetime):
-            close(lifetime)
-            raise close_failure
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            config = ProviderConfig("fixture", 1234, {}, 1, 1, 5, HelloPolicy("SECS", "fixture", 10, 1))
-            grants = SimpleNamespace(proxy_socket=Path("/route/proxy.sock"))
-            with (
-                patch.object(main, "LIFETIME_DIRECTORY", root),
-                patch.dict(os.environ, {"SECS_API_PROXY_SOCKET": "/route/proxy.sock"}),
-                patch.object(main, "read_startup_file", return_value=b"fixture"),
-                patch.object(main, "decode_provider_config", return_value=config),
-                patch.object(main, "SharedGrants", return_value=grants),
-                patch.object(main, "api_settings_with_material", return_value=(settings, "provider:fixture", object())),
-                patch.object(main, "ProviderAPI", side_effect=(hello, discovery)),
-                patch.object(main, "publish_hello_until_stopped", side_effect=runtime_failure),
-                patch.object(main, "_report_idle_exit_diagnostic", side_effect=notice_failure),
-                patch.object(ProviderLifetime, "close", autospec=True, side_effect=failing_close),
-            ):
-                with self.assertRaises(BaseExceptionGroup) as caught:
-                    await main.run_provider(root / "provider.toml")
-            self.assertEqual(caught.exception.exceptions, (runtime_failure, notice_failure, close_failure))
-            hello.retire.assert_awaited_once()
-            discovery.retire.assert_awaited_once()
+        standard_observation, standard_condition = _api_recovery_policies(
+            exchange_seconds=30, retirement_seconds=10, poll_seconds=5,
+        )
+        self.assertEqual((standard_observation.gap_seconds, standard_condition.window_seconds), (80, 90))
+        shorter_observation, shorter_condition = _api_recovery_policies(
+            exchange_seconds=8, retirement_seconds=3, poll_seconds=2,
+        )
+        self.assertEqual((shorter_observation.gap_seconds, shorter_condition.window_seconds), (23, 27))

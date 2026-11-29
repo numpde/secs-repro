@@ -12,7 +12,7 @@ from secs_inference.provider.input_rejection import InputPreparationRejected
 from nmr_input.refs import SourceRef
 from nmr_input.session import InputSession
 from secs_inference.provider.input_operations import (
-    FORMULA_COMPOSITION_MISMATCH, QUOTED_FORMULA_UNPARSEABLE, SELECTED_FORMULA_UNPARSEABLE,
+    FORMULA_COMPOSITION_MISMATCH, QUOTED_FORMULA_UNPARSEABLE, SELECTED_FORMULA_UNPARSEABLE, SelectedRepresentation,
 )
 from secs_inference.provider.formula_notation import normalize_formula_notation
 from secs_inference.spectra.secs import prepare_secs_spectrum
@@ -40,31 +40,14 @@ class InputAdapter:
         self,
         access: SourceAccess,
         attempt_ref: str,
-        selection: dict,
+        selection: SelectedRepresentation,
     ) -> PreparedSpectrum:
         """Verify one issued representation and prepare exactly that choice."""
         sources = ()
         try:
-            required = {"representation_id", "formula", "formula_evidence", "processing", "explanation"}
-            if type(selection) is not dict or set(selection) != required:
-                missing = required - set(selection) if type(selection) is dict else required
-                if "representation_id" in missing:
-                    raise InputReadError("Cannot execute this selection: a representation identity is required")
-                if "formula" in missing:
-                    raise InputReadError("Cannot execute this selection: a molecular formula is required")
-                if "formula_evidence" in missing:
-                    raise InputReadError("Cannot execute this selection: formula evidence is required")
-                if "processing" in missing:
-                    raise InputReadError("Cannot execute this selection: an explicit processing choice is required")
-                raise InputReadError("Cannot execute this selection: its fields do not match the selection contract")
-            for field in ("representation_id", "formula", "processing", "explanation"):
-                if type(selection[field]) is not str or not selection[field].strip():
-                    with sensitivity(Sensitivity.PUBLIC):
-                        raise InputReadError(t"Cannot execute this selection: {field=} must be nonempty text")
-
-            resolved = self.inputs.resolve(access, attempt_ref, selection["representation_id"])
+            resolved = self.inputs.resolve(access, attempt_ref, selection.representation_id)
             representation = resolved.representation
-            formula = self._verify_formula_evidence(access, attempt_ref, selection["formula"], selection["formula_evidence"])
+            formula = self._verify_formula_evidence(access, attempt_ref, selection.formula, selection.formula_evidence)
             sources = tuple(component.source for component in representation.components)
             with sensitivity(Sensitivity.INPUT, independent=True):
                 metadata = representation.metadata
@@ -74,7 +57,7 @@ class InputAdapter:
                 if kind == "peak_table":
                     raise InputReadError("Cannot execute the selected peak table: SECS requires 1H spectrum data")
                 if kind == "fid":
-                    if selection["processing"] != "auto":
+                    if selection.processing != "auto":
                         raise InputReadError("Cannot execute the selected FID as stored: SECS requires processing")
                 dimension = metadata.get("dimension")
                 if dimension != 1:
@@ -82,13 +65,13 @@ class InputAdapter:
                 nucleus = metadata.get("nucleus")
                 if nucleus != "1H":
                     raise InputReadError(t"Cannot execute this spectrum with {nucleus=}: SECS requires 1H spectrum data")
-                if kind != "fid" and selection["processing"] != "as_stored":
+                if kind != "fid" and selection.processing != "as_stored":
                     raise InputReadError("Cannot execute the selected processed spectrum: processing must be as_stored")
 
-                decoded = resolved.decode(access.directory, processing=selection["processing"])
+                decoded = resolved.decode(access.directory, processing=selection.processing)
                 values = prepare_secs_spectrum(decoded.spectrum)
                 return PreparedSpectrum(
-                    selection["representation_id"],
+                    selection.representation_id,
                     sources,
                     values,
                     formula,

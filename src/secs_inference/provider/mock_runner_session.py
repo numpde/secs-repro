@@ -1,27 +1,29 @@
-"""Bind a no-computation runner to the ordinary Attempt lifecycle."""
+"""Run the model-less contribution through the SDK's ordinary Attempt owner."""
 
 import json
 from time import monotonic
 
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, AnalysisSuccess, ObservedWorkerCrash, PreparedAnalysis
 from provider_core.attempt_record import ProtectedEvidence
+from provider_core.failure_collection import FailureCollector
+from provider_core.hosting import StartDeadlineExpired
 from provider_core.payload import EncodedPayload
+from provider_core.process_wire import RemoteScienceError
+
+from secs_inference.provider.mock_runner import MESSAGE, RESULT_SCHEMA_ID, MockRunner
 from secs_inference.provider.outcomes import FailureCode
 from secs_inference.provider.result_codec import ResultCodec
-from provider_core.execution import ConditionRecoveryExpired, ObservationGapExpired
-
-from secs_inference.provider.worker import NativeWorkerExited, WorkerDeadlineBeforeDispatch
-from secs_inference.provider.worker_protocol import WorkerError, scientific_worker_failure
-from secs_inference.provider.mock_runner import MESSAGE as _MESSAGE, RESULT_SCHEMA_ID
 
 
 class MockRunnerSession:
-    """Keep the SDK's real Attempt and native ownership while doing no science."""
+    """Prepare literal provenance and consume one marked, model-less call."""
 
-    def __init__(self, *, worker, work_seconds, startup_seconds):
-        self.worker, self.work_seconds, self.startup_seconds = worker, work_seconds, startup_seconds
+    def __init__(self, *, new_calls, work_seconds):
+        self.new_calls = new_calls
+        self.work_seconds = work_seconds
+        self.calls = None
         self._acknowledged = self._prepared = self._deadline = None
-        self._quiescent, self._retired = True, False
+        self._retired = False
 
     def _evidence(self):
         admission = self._acknowledged.admission
@@ -30,76 +32,51 @@ class MockRunnerSession:
                              sort_keys=True, separators=(",", ":")).encode()
         return ProtectedEvidence("secs.mock_runner.evidence.v1", content)
 
-    def _crash(self, error, phase):
-        return ObservedWorkerCrash.from_session(self._acknowledged, phase=phase, owner=self,
-                                               runner=error.runner, evidence=self._evidence(), cause=error)
-
-    async def _request(self, command, *, phase, require_execution):
-        self._quiescent = False
-        try:
-            response = await self.worker.request(command, deadline=self._deadline, require_execution=require_execution)
-        except NativeWorkerExited as error:
-            raise self._crash(error, phase) from error
-        except WorkerDeadlineBeforeDispatch as error:
-            return AnalysisFailure(code=FailureCode.WORK_DEADLINE_EXCEEDED, message=_MESSAGE + " The request expired before dispatch.", error=error)
-        except (ConditionRecoveryExpired, ObservationGapExpired):
-            raise
-        except (WorkerError, TimeoutError) as error:
-            raise AnalysisOutcomeUnresolved("Cannot confirm the mock runner request outcome") from error
-        if response.get("outcome") == "failed":
-            try:
-                failure = scientific_worker_failure(response)
-            except WorkerError as error:
-                raise AnalysisOutcomeUnresolved("Cannot confirm mock runner failure") from error
-            return AnalysisFailure(code=FailureCode.MOCK_RUNNER_FAILED, message=_MESSAGE + " The runner reported an error.", error=failure.diagnostic)
-        return response
-
     async def prepare(self, acknowledged, instructions, *, report_condition):
         if self._acknowledged is not None or self._retired:
             raise RuntimeError("Cannot prepare mock runner: the session was already used or retired")
         self._acknowledged = acknowledged
-        self._quiescent = False
-        try:
-            await self.worker.check_ready(deadline=monotonic() + self.startup_seconds,
-                                          require_execution=report_condition.require_execution)
-        except NativeWorkerExited as error:
-            raise self._crash(error, "preparing") from error
-        except (ConditionRecoveryExpired, ObservationGapExpired):
-            raise
-        except (WorkerError, TimeoutError) as error:
-            raise AnalysisOutcomeUnresolved("Cannot confirm mock runner readiness") from error
-        self._quiescent = True
+        report_condition.require_execution()
+        self.calls = self.new_calls()
         self._deadline = monotonic() + self.work_seconds
-        response = await self._request({"operation": "prepare", "attempt_ref": acknowledged.admission.execution_attempt_ref},
-                                       phase="preparing", require_execution=report_condition.require_execution)
-        if isinstance(response, AnalysisFailure):
-            return response
-        if response != {"outcome": "prepared", "prepared_handle": 1}:
-            raise AnalysisOutcomeUnresolved("Cannot confirm mock runner preparation")
         self._prepared = PreparedAnalysis(self._evidence())
-        self._quiescent = False
         return self._prepared
 
     async def execute(self, prepared, *, report_condition):
         if prepared is not self._prepared or prepared is None or self._retired:
             raise RuntimeError("Cannot execute mock runner: no matching prepared input is owned")
         self._prepared = None
-        response = await self._request({"operation": "execute", "prepared_handle": 1,
-                                        "attempt_ref": self._acknowledged.admission.execution_attempt_ref},
-                                       phase="running", require_execution=report_condition.require_execution)
-        if isinstance(response, AnalysisFailure):
-            return response
-        if response != {"outcome": "mock", "message": "No model or scientific analysis was run."}:
-            raise AnalysisOutcomeUnresolved("Cannot confirm mock runner result")
-        self._quiescent = True
-        report = {"schema_id": RESULT_SCHEMA_ID, "mock_runner": True, "message": _MESSAGE}
-        return AnalysisSuccess(result=EncodedPayload(codec=ResultCodec(RESULT_SCHEMA_ID), value=report),
+        try:
+            response = await self.calls.invoke(method=MockRunner.run,
+                                               require_execution=report_condition.require_execution,
+                                               start_not_after=self._deadline)
+        except StartDeadlineExpired as cause:
+            if not self.calls.last_call_start_deadline_expired:
+                raise
+            return AnalysisFailure(code=FailureCode.WORK_DEADLINE_EXCEEDED,
+                                   message=MESSAGE + " The request expired before dispatch.", error=cause)
+        except RemoteScienceError as cause:
+            if cause is not self.calls.last_failure or self.calls.host.session.original_exit is None:
+                raise
+            raise ObservedWorkerCrash.from_session(
+                self._acknowledged, phase="running", owner=self, runner=self.calls.host.session,
+                evidence=self._evidence(), cause=cause,
+            ) from cause
+        expected = {"schema_id": RESULT_SCHEMA_ID, "mock_runner": True, "message": MESSAGE}
+        if type(response) is not dict or response.get("mock_runner") is not True or response != expected:
+            raise AnalysisOutcomeUnresolved("Cannot confirm the marked mock runner result")
+        return AnalysisSuccess(result=EncodedPayload(codec=ResultCodec(RESULT_SCHEMA_ID), value=response),
                                evidence=self._evidence())
 
     async def retire(self):
         if self._retired:
             return
-        if not self._quiescent:
-            await self.worker.stop()
-            self._quiescent = True
-        self._retired = True
+        failures = FailureCollector(message="Mock runner retirement retained failures")
+        with failures.capture():
+            if self.calls is not None:
+                await self.calls.close(deadline=monotonic() + self.calls.host.reader_retirement_seconds)
+            self._retired = True
+        with failures.capture():
+            if self.calls is not None and self.calls.unreported_failure is not None:
+                raise self.calls.unreported_failure
+        failures.raise_if_any()

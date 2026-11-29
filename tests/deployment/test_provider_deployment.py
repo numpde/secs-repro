@@ -270,7 +270,7 @@ class ProviderDeploymentTests(unittest.TestCase):
             (config / "provider.toml").write_text("[hello]\n")
             (config / "provider.toml").chmod(0o600)
             def plan(*_args):
-                return {"services": {"provider": {}, "worker": {"command": ["python -m secs_inference.provider.worker_model"]}}}
+                return {"services": {"provider": {}, "worker": {"command": ["python -I -B -m provider_core.process_worker"]}}}
             with patch("deployment.provider_deployment._project") as project, \
                  patch.object(ComposeProject, "render", side_effect=plan) as render, \
                  patch("deployment.provider_deployment._apply_provider_network"), \
@@ -279,7 +279,8 @@ class ProviderDeploymentTests(unittest.TestCase):
                 selected = _render_deployment(root, "example", config, {}, True)
                 self.assertEqual(render.call_args.args[2]["WORKER_CONFIG_FILE"], str(mock))
                 self.assertEqual(selected["services"]["provider"]["environment"]["SECS_MOCK_INDEX"], "1")
-                self.assertIn("mock_index_worker", selected["services"]["worker"]["command"][0])
+                self.assertEqual(selected["services"]["worker"]["command"],
+                                 ["python -I -B -m provider_core.process_worker"])
                 ordinary = _render_deployment(root, "example", config, {})
                 self.assertEqual(render.call_args.args[2]["WORKER_CONFIG_FILE"], str(full))
                 self.assertEqual(ordinary["services"]["provider"]["environment"]["SECS_MOCK_INDEX"], "0")

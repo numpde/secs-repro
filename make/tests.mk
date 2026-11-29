@@ -34,14 +34,14 @@ test/input/image:
 
 .PHONY: test/integration test/integration/challenges test/support
 .PHONY: test/integration/challenges/bruker
-.PHONY: test/integration/bruker-reference test/provider test/provider/diagnostics
+.PHONY: test/integration/bruker-reference test/provider test/provider/configuration
 .PHONY: test/integration/jcamp-reference test/qualification-tools
 .PHONY: test/input test/input/normative test/input/adversarial test/input/scenarios
 .PHONY: test/reference-decoder-spike
 DOCKER_MAKE_TARGETS += test/input test/input/normative test/input/adversarial test/input/scenarios \
 	test/integration test/integration/challenges test/integration/challenges/bruker \
 	test/integration/bruker-reference test/integration/jcamp-reference \
-	test/qualification-tools test/support test/reference-decoder-spike test/provider test/provider/diagnostics \
+	test/qualification-tools test/support test/reference-decoder-spike test/provider test/provider/configuration \
 	test/provider/e2e test/provider/mock-runner/e2e
 
 test/input: private INPUT_TEST_START := /tests/input
@@ -197,7 +197,7 @@ test/integration/challenges test/integration/challenges/bruker:
 		-P /tests/test_published_challenges.py -v "$(CHALLENGE_TEST)"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
-test/provider test/provider/diagnostics:
+test/provider test/provider/configuration:
 	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"
 	@tests_dir=$$(realpath -e tests/provider)
@@ -210,11 +210,10 @@ test/provider test/provider/diagnostics:
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/e2e/tls_fixture.py",dst=/test-support/tls_fixture.py,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/config/provider.toml.example",dst=/workspace/config/provider.toml.example,readonly \
 		--mount type=bind,src="$$tests_dir",dst=/workspace/tests/provider,readonly \
-		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/integration/native_worker_fixture.py",dst=/workspace/tests/integration/native_worker_fixture.py,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/contracts",dst=/workspace/contracts,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/builds/provider/wheelhouse.lock",dst=/workspace/wheelhouse.lock,readonly \
 		--entrypoint python "$$provider_image" \
-		-m unittest discover -v -s /workspace/tests/provider -p '$(if $(filter test/provider/diagnostics,$@),test_diagnostics.py,test_*.py)'
+		-m unittest discover -v -s /workspace/tests/provider -p '$(if $(filter test/provider/configuration,$@),test_worker_config_admission.py,test_*.py)'
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 test/qualification-tools:
@@ -307,9 +306,11 @@ test/provider/mock-runner/e2e:
 		--tmpfs /run/secs:rw,nosuid,nodev,noexec,size=8m,uid=$(HOST_UID),gid=$(HOST_GID),mode=700 \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/e2e",dst=/tests,readonly \
 		--entrypoint /bin/sh "$$provider_image" -c '
-		mkdir -m 700 /run/secs/worker /run/secs/sources /tmp/native-scratch /tmp/native-status
+		mkdir -m 700 /run/secs/worker /run/secs/sources /tmp/native-config /tmp/native-scratch /tmp/native-status
+		printf "device = \"cpu\"\nmock_runner = true\n" > /tmp/native-config/worker.toml
+		chmod 600 /tmp/native-config/worker.toml
 		touch /run/secs/worker/.owner-session.lock; chmod 600 /run/secs/worker/.owner-session.lock
-		python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -m secs_inference.provider.mock_runner_worker &
+		python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -B -m provider_core.process_worker &
 		runner=$$!
 		trap "kill $$runner 2>/dev/null || true; wait $$runner 2>/dev/null || true" EXIT
 		python -m unittest discover -v -s /tests -p test_mock_runner_e2e.py'
@@ -373,11 +374,10 @@ test/provider/e2e:
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/materialize_molformer_cache.py",dst=/opt/materialize.py,readonly \
 		--mount type=bind,src="$$cache_dir",dst=/cache,readonly \
 		--mount type=bind,src="$$checkpoint_dir",dst=/checkpoint,readonly \
-		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/e2e/worker_fixture.py",dst=/tests/worker_fixture.py,readonly \
 		--mount type=bind,src="$$stage/sources",dst=/run/secs/sources \
 		--mount type=bind,src="$$stage/socket",dst=/run/secs/worker \
 		--entrypoint /bin/sh "$$cpu_image" \
-		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && mkdir -m 700 /tmp/native-scratch /tmp/native-status && exec python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I /tests/worker_fixture.py' >/dev/null
+		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && mkdir -m 700 /tmp/native-config /tmp/native-scratch /tmp/native-status && printf "device = \"cpu\"\nmock_index = true\n" > /tmp/native-config/worker.toml && chmod 600 /tmp/native-config/worker.toml && exec python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -B -m provider_core.process_worker' >/dev/null
 	controller_started=1
 	$(DOCKER) run --cidfile "$$stage/controller.cid" --init --pull never --network none --read-only \
 		--user "$$controller_user" --cap-drop ALL --security-opt no-new-privileges:true \

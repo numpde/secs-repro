@@ -15,20 +15,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 from provider_core.api import ProviderAPI
 from provider_core.api_config import api_settings_with_material
-from provider_core.attempt_record import RecoveryScope
-from provider_core.controller import AttemptController, LiveStartPolicy
 from provider_core.delivery_client import DeliveryEndpoint
 from provider_core.delivery_store import DeliveryQueue, QueueLimits
-from provider_core.ownership import AttemptClaims, LiveAttemptLimits
-from provider_core.shared_delivery_client import SharedDeliveryClient
 from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliverySocket
 from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from provider_core.transport import HttpTransport
-from secs_inference.provider.config import ExecutionConfig, HelloPolicy, ProviderConfig
-from secs_inference.provider.mock_runner_session import MockRunnerSession
-from secs_inference.provider.runtime import run_services
-from secs_inference.provider.worker import WorkerClient
-from test_provider_e2e import WireScenario
+from test_provider_e2e import WireScenario, run_fixture_service
 from tls_fixture import _write_test_certificates
 
 
@@ -46,7 +38,7 @@ class MockRunnerEndToEndTests(unittest.IsolatedAsyncioTestCase):
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             apis = []
-            worker = inbox = queue = None
+            inbox = queue = None
             try:
                 trust = ssl.create_default_context(cafile=str(root / "ca.pem"))
                 def transport():
@@ -88,39 +80,19 @@ class MockRunnerEndToEndTests(unittest.IsolatedAsyncioTestCase):
                         writer.close()
                         return
                     await respond(connection, writer, status, document)
-                claims = AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152))
-                scope = RecoveryScope(wire.origin, "provider:test", "secs", "scientific-e2e")
-                worker = WorkerClient(Path("/run/secs/worker/worker.sock"), startup_seconds=300,
-                                      retirement_seconds=10, observation_seconds=2)
-                execution = ExecutionConfig(wire.origin, work_seconds=120, worker_startup_seconds=300,
-                                            poll_seconds=0.1)
-                config = ProviderConfig("fixture", 1234, {}, 2, 0.1, 1,
-                                        HelloPolicy("SECS test", "Local workflow proof", 3600, 1, mock_runner=True), execution)
-                controllers = []
-                def assemble(pending):
-                    science = MockRunnerSession(worker=worker, work_seconds=30, startup_seconds=30)
-                    client = SharedDeliveryClient(endpoint, publication, exchange_seconds=2, retirement_seconds=2)
-                    controller = AttemptController.live(
-                        new_api(), claims, science, scope=scope, stopping=science_stop, admission_stopping=stop,
-                        start_policy=LiveStartPolicy(0.1, lambda *_args: None, lambda *_args: None), delivery=client,
-                        on_delivery_retry=lambda *_args: None, delivery_retry_initial_seconds=0.01,
-                        delivery_retry_max_seconds=0.1, allowed_job_states=frozenset({"open", "closed"}),
-                        poll_seconds=0.1, task_settle_seconds=10)
-                    controllers.append(controller)
-                    return controller
                 with patch.object(inbox, "_respond", side_effect=lose_first_ack):
-                    await run_services(hello_api=new_api(), discovery_api=new_api(), provider_ref="provider:test",
-                                       config=config, scope=scope, claims=claims, stop=stop, assemble=assemble, worker=worker,
-                                       prose_services=())
-                self.assertEqual(len(controllers), 1)
-                self.assertTrue(controllers[0].shutdown_ready)
-                self.assertFalse(claims.live_owners())
+                    service = await run_fixture_service(new_api=new_api, transport=transport, publication=publication,
+                        endpoint=endpoint, stop=stop, science_stop=science_stop, mock_runner=True)
+                self.assertTrue(service.shutdown_ready)
+                self.assertFalse(service.claims.live_owners())
                 self.assertFalse(Path("/run/secs/sources/current").exists())
                 retained = queue.next_pending(wire.origin, "provider:test")
                 self.assertEqual(wire.starts, 1)
                 self.assertEqual(wire.turns, 0)
                 self.assertEqual(wire.downloads, 0)
                 self.assertEqual(wire.capabilities, 0)
+                self.assertTrue(any("MOCK RUNNER" in item["description"] for offering in wire.hello_documents
+                                    for item in offering["analysis_offerings"]))
                 self.assertEqual(len(acknowledgements), 2)
                 self.assertEqual(acknowledgements[0], acknowledgements[1])
                 self.assertIsNotNone(retained)
@@ -139,7 +111,7 @@ class MockRunnerEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 raise
             finally:
                 failures = []
-                asynchronous = (() if worker is None else (worker.stop,)) + tuple(api.retire for api in apis)
+                asynchronous = tuple(api.retire for api in apis)
                 if inbox is not None:
                     asynchronous += (inbox.close,)
                 for operation in asynchronous:

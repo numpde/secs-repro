@@ -5,7 +5,9 @@ SECS deployed as an NMR API provider.
 [Documentation, attribution, and license](https://numpde.github.io/secs-repro/).
 
 The provider uses the shared [provider-core SDK](https://github.com/numpde/nmr-provider-tools/tree/main/packages/provider-core)
-for Attempt control, verified transfers, native supervision and durable delivery.
+for Attempt control, verified transfers, source-cache validity, typed scientific calls,
+native supervision, Hello publication and durable delivery. SECS retains scientific
+selection, preparation and interpretation policy.
 Each named deployment keeps its shared socket grant in
 `config/deployments/<name>/provider.toml` under `[shared]`: set the project name
 and socket group ID to the values used by the shared services. These select the
@@ -31,7 +33,7 @@ new provider validates model URLs, key contents and TLS trust when it starts,
 after the old deployment has drained. Check those settings before an update.
 The launcher borrows the independently managed API proxy and outbox sockets.
 `network.toml` separately controls interpreter and upload-store egress.
-The public dependency declarations select provider-core 0.9.0,
+The public dependency declarations select provider-core 0.10.0,
 nmr-diagnostics 0.1.1 and nmr-input 0.2.3 on Python 3.14. The API and native
 environments use separate locks; the native environment omits API-only extras.
 The SDK includes a bounded structured diagnostic beside the existing failure
@@ -40,17 +42,22 @@ code and message. Authorized API readback requests it with
 Python 3.14 support covers the CPU route. The retained GPU profile and lock
 still select Python 3.12 and require a separate migration before they can build
 with the new shared base. GPU builds and deployments are outside this update.
-The scientific image retains its own dependency pins. This worker protocol change
+The scientific image retains its own dependency pins. This provider runtime change
 requires rebuilding both API and scientific images for an eventual update through
 the existing `UPDATE_WORKER=cpu` path.
+The SDK keeps one analysis across inspection, correction and preparation, and
+releases each result before the next call. A failed native host stops the provider;
+the deployment supervisor owns restarting it. SIGTERM stops new admission and
+lets already acknowledged work and selected reports settle before shutdown.
 The SDK captures interpreter endpoint material at startup and settles each conversation before its source resources close.
 While the provider runs, source copies have a fixed removal deadline of
-`execution.work_seconds` (1800 seconds by default), starting once the worker is
-ready. Reads and membership refreshes never extend that deadline. The SDK stops
-source admission early to reserve native
+`execution.work_seconds` (1800 seconds by default), starting once for each
+acknowledged Attempt before source acquisition. Reads and membership refreshes
+never extend that deadline. The SDK stops source admission early to reserve native
 retirement, API and store retirement, staged-file cleanup and final filesystem
-cleanup. With the default settings these five phases reserve 50 seconds in
-total. Unconfirmed reader retirement or deletion is an operational failure;
+cleanup. The reserve uses the actual host reader-retirement allowance plus
+the configured API, store, staged-file and filesystem allowances. Unconfirmed
+reader retirement or deletion is an operational failure;
 files stay owned until cleanup can be confirmed.
 The source volume persists after a provider crash. The current deployment has no
 independent storage expiry owner, so it cannot guarantee removal by that deadline

@@ -1,171 +1,151 @@
-"""Fixed source expiry gates actual dispatch and joins readers before removal."""
+"""The real SECS dispatch guard and reader callback share the SDK's fixed lifetime."""
 
 import asyncio
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import select
-import socket
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
+from provider_core.analysis_calls import AnalysisCalls
+from provider_core.execution_setup import ExecutionSettings
+from provider_core.runner_session import RunnerSession
+from provider_core.process_wire import RemoteScienceError
+from provider_core.scientific import Contribution, operation
+from provider_core.upload_file import UploadFileSet
 from provider_core.upload_workspace import UploadWorkspaceExpired
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadSet
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.sources import AttemptSources
-from secs_inference.provider.worker import WorkerClient, WorkerError
-from secs_inference.provider.worker_protocol import encode, receive_async
 from test_sdk_session import admission
 
 
+@dataclass(frozen=True, slots=True)
+class Result:
+    closed: bool
+
+
+class HeldReader(Contribution):
+    def __init__(self, root):
+        super().__init__()
+        self.root = Path(root)
+
+    @operation()
+    def hold(self, *, files: UploadFileSet) -> Result:
+        import time
+        files.read()
+        # This fixture file proves reader custody; acquisition/digest semantics
+        # are exercised by the SDK's FileSet tests and scientific input tests.
+        with (Path(files.directory) / "held").open("rb") as reader:
+            (self.root / "reading").write_text(str(os.getpid()))
+            while True:
+                reader.seek(0)
+                reader.read()
+                time.sleep(0.01)
+
+
+def construct(*, startup):
+    return HeldReader(startup["root"])
+
+
 class SourceExpiryTests(unittest.IsolatedAsyncioTestCase):
-    def session(self, root, worker, *, retirement_seconds=1, file_retirement_seconds=0.1):
-        sources = AttemptSources(
-            job_ref="job:chosen", api=object(), store=object(), store_origin="https://store.example",
-            directory=root / "sources", max_upload_bytes=10, max_total_bytes=20,
-            retirement_seconds=retirement_seconds, file_retirement_seconds=file_retirement_seconds,
-            stopping=asyncio.Event(),
-        )
-        session = SecsSession(worker=worker, sources=sources,
-                              interpreter_settings=SimpleNamespace(diagnostic_secrets=()),
-                              work_seconds=10, interpretation_seconds=10, startup_seconds=5)
-        session._acknowledged, _ = admission()
-        return session
-
-    async def open_sources(self, session, *, expires_at, retire_readers=None, retire_uploads=None):
-        uploads = SimpleNamespace(inspect=AsyncMock(return_value=UploadSet("job:chosen", ())),
-                                  retire=retire_uploads or AsyncMock())
-        with patch("secs_inference.provider.sources.JobUploads", return_value=uploads):
-            await session.sources.open(deadline=expires_at,
-                                       retire_readers=retire_readers or session._retire_readers)
-
-    async def channel(self, root):
-        left, right = socket.socketpair()
-        left.setblocking(False)
-        right.setblocking(False)
-        worker = WorkerClient(root / "worker.sock", startup_seconds=5,
-                              retirement_seconds=1, observation_seconds=0.1)
-        worker._reader, worker._writer = await asyncio.open_connection(sock=left)
-        reader, writer = await asyncio.open_connection(sock=right)
-        commands = []
-        async def serve():
-            try:
-                while True:
-                    command = await receive_async(reader)
-                    commands.append(command["operation"])
-                    writer.write(encode({"outcome": "ready" if command["operation"] == "ready" else "inspected"}))
-                    await writer.drain()
-            except asyncio.IncompleteReadError:
-                pass
-            finally:
-                writer.close()
-                await writer.wait_closed()
-        peer = asyncio.create_task(serve())
-        self.addAsyncCleanup(peer_cleanup, worker, peer)
-        return worker, commands
-
-    async def test_idle_expiry_refuses_source_dispatch_but_preserves_warm_channel(self):
+    async def test_fixed_expiry_closes_real_calls_before_unlink_and_refuses_later_secs_dispatch(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            worker, commands = await self.channel(root)
-            session = self.session(root, worker)
-            await self.open_sources(session, expires_at=monotonic() + 1.15)
-            await asyncio.wait_for(session.sources._workspace.wait_closed(), 2)
-            self.assertFalse(session.sources.directory.exists())
-            self.assertEqual(await worker.request({"operation": "ready"}, deadline=monotonic() + 1),
-                             {"outcome": "ready"})
-            with self.assertRaises(UploadWorkspaceExpired):
-                await session._request({"operation": "inspect"}, monotonic() + 1,
-                                       require_execution=lambda: None)
-            self.assertEqual(commands, ["ready"])
-
-    async def test_expiry_between_request_and_final_write_refuses_the_frame(self):
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            worker, commands = await self.channel(root)
-            session = self.session(root, worker)
-            waiting, retiring, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
-            original = worker._exchange
-            async def delayed_exchange(*arguments):
-                waiting.set()
-                await retiring.wait()
-                return await original(*arguments)
-            async def retire_readers(*, deadline):
-                retiring.set()
-                await release.wait()
-                await session._retire_readers(deadline=deadline)
-            worker._exchange = delayed_exchange
-            await self.open_sources(session, expires_at=monotonic() + 1.15, retire_readers=retire_readers)
-            request = asyncio.create_task(session._request({"operation": "inspect"}, monotonic() + 2,
-                                                           require_execution=lambda: None))
-            try:
-                await asyncio.wait_for(waiting.wait(), 1)
-                with self.assertRaises(UploadWorkspaceExpired):
-                    await asyncio.wait_for(request, 1)
-                self.assertEqual(commands, [])
-            finally:
-                release.set()
-                await session.sources.retire()
-
-    async def test_expiry_kills_and_reaps_original_reader_before_unlink(self):
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            for part in ("ipc", "scratch", "status"):
-                (root / part).mkdir(mode=0o700)
+            for name in ("ipc", "scratch", "status"):
+                (root / name).mkdir(mode=0o700)
+            lease = root / "ipc/.owner-session.lock"
+            lease.touch(mode=0o600)
+            identity = lease.stat()
             endpoint = root / "ipc/worker.sock"
-            (endpoint.parent / ".owner-session.lock").touch(mode=0o600)
-            pid_file = root / "worker.pid"
-            worker = WorkerClient(endpoint, startup_seconds=5, retirement_seconds=10, observation_seconds=2)
-            fixture = Path(__file__).parents[1] / "integration/native_worker_fixture.py"
-            with (root / "supervisor.log").open("wb") as log:
-                owner = await asyncio.create_subprocess_exec(
-                    sys.executable, "-I", "-m", "provider_core.runner", "--role", "secs",
+            settings = ExecutionSettings({
+                "backend": "process",
+                "host": {"input_bytes": 4096, "result_bytes": 4096, "state_values": 1,
+                         "progress_records": 1, "initialization_seconds": 3, "retirement_seconds": 0.2},
+                "operation_policy": {"queue_stop_request_seconds": 0.2, "execution_stop_request_seconds": 0.2,
+                                     "cleanup_overdue_flag_seconds": 0.2, "reject_encoded_input_over_bytes": 4096,
+                                     "reject_encoded_result_over_bytes": 4096},
+                "resource_requirement": [],
+            })
+            native = RunnerSession(endpoint, role="secs-source-expiry",
+                expected_lock_identity=(identity.st_dev, identity.st_ino), startup_seconds=3, retirement_seconds=3)
+            with (root / "native.log").open("wb") as log:
+                runner = await asyncio.create_subprocess_exec(
+                    sys.executable, "-I", "-m", "provider_core.runner", "--role", "secs-source-expiry",
                     "--socket", str(endpoint), "--scratch", str(root / "scratch"),
                     "--status-directory", str(root / "status"), "--owner-session-lifetime",
-                    "--startup-seconds", "2", "--terminate-seconds", "2", "--kill-seconds", "2",
-                    "--cleanup-seconds", "2", "--", sys.executable, "-I", str(fixture),
-                    "--mode", "held_source", "--pid-file", str(pid_file), stdout=log, stderr=log,
-                )
-                descriptor = request = None
+                    "--startup-seconds", "2", "--terminate-seconds", "0.2", "--kill-seconds", "0.2",
+                    "--cleanup-seconds", "0.2", "--", sys.executable, "-B", "-c",
+                    "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                    "from provider_core.process_worker import main; raise SystemExit(main())",
+                    env=os.environ | {"PYTHONPATH": str(Path(__file__).parent) + os.pathsep + os.environ.get("PYTHONPATH", "")},
+                    stdout=log, stderr=log)
+                pending = descriptor = None
                 try:
-                    await worker.check_ready(deadline=monotonic() + 5)
-                    descriptor = os.pidfd_open(int(pid_file.read_text()))
-                    # Match main's production native/transport/file/filesystem
-                    # reserves, while this fixture does not perform HTTP I/O.
-                    session = self.session(root, worker, retirement_seconds=50, file_retirement_seconds=10)
-                    source = session.sources.directory / "held.bin"
-                    async def retired_uploads():
-                        self.assertTrue(select.select([descriptor], [], [], 0)[0], "Reader is still alive")
-                        self.assertTrue(worker.native.session.retirement.scratch_released)
-                        self.assertTrue(source.exists(), "File was removed before native retirement")
-                        self.assertLess(worker.native.retirement_deadline, expires_at - 30)
-                    expires_at = monotonic() + 50.5
-                    await self.open_sources(session, expires_at=expires_at, retire_uploads=retired_uploads)
-                    source.write_bytes(b"x")
-                    request = asyncio.create_task(session._request({"operation": "inspect"}, monotonic() + 5,
-                                                                   require_execution=lambda: None))
-                    async with asyncio.timeout(1):
-                        while not Path(str(pid_file) + ".reading").exists():
-                            await asyncio.sleep(0.01)
-                    await asyncio.wait_for(session.sources._workspace.wait_closed(), 5)
-                    self.assertLessEqual(monotonic(), expires_at)
-                    self.assertFalse(source.parent.exists())
-                    with self.assertRaises(WorkerError):
-                        await request
+                    host = settings.create_host(process_session=native)
+                    await host.__aenter__()
+                    contribution = await settings.start_contribution(host=host,
+                        contribution_type=HeldReader, constructor=construct, startup={"root": str(root)})
+                    try:
+                        calls = AnalysisCalls(host=host, contribution=contribution,
+                                              operation_policy=settings.operation_policy)
+                        api = SimpleNamespace(uploads=AsyncMock(return_value=UploadSet("job:fixture", ())),
+                                              retire=AsyncMock(), retirement_confirmed=True)
+                        store = SimpleNamespace(retire=AsyncMock(), retirement_confirmed=True)
+                        sources = AttemptSources(job_ref="job:fixture", api=api, store=store,
+                            store_origin="https://store.test", directory=root / "sources", max_upload_bytes=10,
+                            max_total_bytes=20, retirement_seconds=5, file_retirement_seconds=0.2,
+                            stopping=asyncio.Event())
+                        session = SecsSession(new_calls=lambda: calls, new_sources=lambda _job: sources,
+                            interpreter_settings=SimpleNamespace(diagnostic_secrets=()), work_seconds=6,
+                            interpretation_seconds=6)
+                        session.calls, session.sources = calls, sources
+                        session._acknowledged, _ = admission()
+                        async def retire_api():
+                            self.assertTrue((sources.directory / "held").exists(), "File removed before API retirement")
+                            self.assertTrue(select.select([descriptor], [], [], 0)[0],
+                                            "Reader process has not exited before source deletion")
+                        api.retire = retire_api
+                        expiry = monotonic() + 6
+                        await sources.open(deadline=expiry, retire_readers=calls.close)
+                        (sources.directory / "held").write_bytes(b"fixture")
+                        files = sources.selection()
+                        pending = asyncio.create_task(session._call(HeldReader.hold, files=files,
+                            scientific_input=files, deadline=expiry, require_execution=lambda: None, phase="preparing"))
+                        async with asyncio.timeout(2):
+                            while not (root / "reading").exists():
+                                if pending.done():
+                                    await pending
+                                await asyncio.sleep(0.01)
+                        descriptor = os.pidfd_open(int((root / "reading").read_text()))
+                        await asyncio.wait_for(sources._workspace.wait_closed(), 5)
+                        self.assertTrue(select.select([descriptor], [], [], 0)[0], "Reader process has not exited after source retirement")
+                        self.assertFalse(sources.directory.exists())
+                        self.assertLess(monotonic(), expiry)
+                        self.assertTrue(native.retirement.scratch_released)
+                        with self.assertRaises(RemoteScienceError) as failed:
+                            await pending
+                        self.assertIs(failed.exception, calls.last_failure)
+                        with self.assertRaises(UploadWorkspaceExpired):
+                            await session._call(HeldReader.hold, files=files, scientific_input=files,
+                                deadline=monotonic() + 1, require_execution=lambda: None, phase="preparing")
+                        self.assertTrue((await calls.close(deadline=monotonic() + 2)).settled)
+                    finally:
+                        settled = await host.retire_worker(deadline=monotonic() + 3)
+                        self.assertTrue(settled.settled)
+                        self.assertTrue(settled.failures, "Forced retirement lost its historical failures")
+                        native.close()
                 finally:
-                    await asyncio.wait_for(worker.stop(), 12)
-                    if request is not None:
-                        await asyncio.gather(request, return_exceptions=True)
+                    if pending is not None and not pending.done():
+                        pending.cancel()
+                        await asyncio.gather(pending, return_exceptions=True)
                     if descriptor is not None:
                         os.close(descriptor)
-                    if owner.returncode is None:
-                        owner.terminate()
-                    await asyncio.wait_for(owner.wait(), 10)
-
-
-async def peer_cleanup(worker, peer):
-    await worker.stop()
-    await peer
+                    if runner.returncode is None:
+                        runner.terminate()
+                    await asyncio.wait_for(runner.wait(), 5)

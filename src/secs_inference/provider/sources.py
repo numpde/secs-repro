@@ -38,7 +38,6 @@ class AttemptSources:
         self.retirement_seconds, self.stopping = retirement_seconds, stopping
         self.file_retirement_seconds = file_retirement_seconds
         self.membership = None
-        self._invalidated = set()
         self._workspace = None
 
     @property
@@ -61,22 +60,21 @@ class AttemptSources:
         self._workspace.open()
         self.membership = await self._workspace.inspect()
 
-    def require_available(self):
-        self._workspace.require_available()
+    def require_available(self, *, selection=None):
+        self._workspace.require_available(selection=selection)
+
+    def selection(self, refs=None):
+        return self._workspace.selection(refs)
 
     async def acquire(self, ref, *, deadline):
+        self.require_available()
         if monotonic() >= deadline:
             raise SourceDeadlineBeforeDispatch()
-        self.require_available()
         if not any(member.upload_ref == ref for member in self.members):
             raise InputReadError("Choose an Upload listed for this Job; the selected identity is not in that list.")
-        if ref in self._workspace.receipts and ref not in self._invalidated:
-            return self._workspace.receipts[ref]
         try:
             async with asyncio.timeout_at(deadline):
-                receipt = await self._workspace.acquire(ref)
-                self._invalidated.discard(ref)
-                return receipt
+                return await self._workspace.acquire(ref)
         except UploadFailed as failure:
             if failure.cleanup_failures:
                 raise
@@ -95,7 +93,6 @@ class AttemptSources:
         self.membership = membership
         if current == previous:
             return None
-        self._invalidated.update(ref for ref, member in previous.items() if current.get(ref) != member)
         return SourceSetChanged(membership.members)
 
     async def reconcile(self):
@@ -105,14 +102,6 @@ class AttemptSources:
         receipts = {} if self._workspace is None else self._workspace.receipts
         return {ref: {"byte_length": receipt.byte_length, "content_hash": receipt.content_hash}
                 for ref, receipt in receipts.items()}
-
-    def worker_inputs(self):
-        members = {member.upload_ref for member in self.members}
-        receipts = {ref: receipt for ref, receipt in self._workspace.receipts.items()
-                    if ref in members and ref not in self._invalidated}
-        return {"job_ref": self.job_ref, "directory": str(self.directory),
-                "receipts": {ref: asdict(receipt) for ref, receipt in receipts.items()},
-                "max_upload_bytes": self.max_upload_bytes, "max_total_bytes": self.max_total_bytes}
 
     async def retire(self):
         if self._workspace is not None:

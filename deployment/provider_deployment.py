@@ -460,14 +460,10 @@ def _render_deployment(repository: Path, name: str, config: Path, network: dict,
                              "--socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch "
                              "--status-directory /tmp/native-status --owner-session-lifetime "
                              "--startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 "
-                             "-- python -I -m secs_inference.provider.mock_runner_worker"]
+                             "-- python -I -B -m provider_core.process_worker"]
     if mock_index:
         for role in ("provider", "worker"):
             plan["services"][role].setdefault("labels", {})["io.secs.mock-index"] = "eight-molecule"
-        command = worker["command"]
-        if type(command) is not list or len(command) != 1 or command[0].count("secs_inference.provider.worker_model") != 1:
-            raise ValueError("Cannot select mock index: the worker command differs from the maintained recipe.")
-        command[0] = command[0].replace("secs_inference.provider.worker_model", "secs_inference.provider.mock_index_worker")
     if gpu_uuid is not None:
         plan["services"]["worker"]["deploy"] = {"resources": {"reservations": {"devices": [
             {"driver": "nvidia", "device_ids": [gpu_uuid], "capabilities": ["gpu"]}
