@@ -1,5 +1,5 @@
 # Adapted from nmrpeak-repro: the provider owns network credentials; the
-# scientific worker has no network and receives only private input paths.
+# scientific worker has no network and owns transient source files in its scratch.
 services:
   provider:
     image: "${PROVIDER_IMAGE_REF:?set the built provider image ID}"
@@ -32,10 +32,6 @@ services:
       - type: volume
         source: lifetime
         target: /state
-        volume: {nocopy: true}
-      - type: volume
-        source: sources
-        target: /run/secs/sources
         volume: {nocopy: true}
       - type: volume
         source: session
@@ -105,10 +101,6 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: volume
-        source: sources
-        target: /run/secs/sources
-        volume: {nocopy: true}
-      - type: volume
         source: session
         target: /run/secs/worker
         volume: {nocopy: true}
@@ -120,13 +112,15 @@ services:
         python -I -m secs_inference.provider.worker_config_snapshot &&
         exec python -I -m provider_core.runner --role secs
         --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch
-        --status-directory /tmp/native-status --owner-session-lifetime
+        --status-directory /tmp/native-status --owner-session-lifetime --source-cache
         --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2
         -- python -I -B -m provider_core.process_worker
     logging:
       driver: json-file
       options: {max-file: "3", max-size: 10m}
 
+  # Keep this deployed role ID so existing stopped deployments remain admissible.
+  # It now owns only session-directory ownership, not source storage.
   sources-init:
     image: "${PROVIDER_IMAGE_REF:?set the built provider image ID}"
     user: "0:0"
@@ -141,12 +135,8 @@ services:
     cap_add: [CHOWN]
     security_opt: [no-new-privileges:true]
     entrypoint: [python, -P, -m, secs_inference.provider.volume_init]
-    command: [sources, "${PROVIDER_UID}", "${PROVIDER_GID}"]
+    command: [session-root, "${PROVIDER_UID}", "${PROVIDER_GID}"]
     volumes:
-      - type: volume
-        source: sources
-        target: /sources
-        volume: {nocopy: true}
       - type: volume
         source: session
         target: /session
@@ -175,8 +165,6 @@ services:
         volume: {nocopy: true}
 
 volumes:
-  sources:
-    labels: {io.secs.deployment: "${SECS_DEPLOYMENT}", io.secs.checkout: "${SECS_CHECKOUT}"}
   lifetime:
     labels: {io.secs.deployment: "${SECS_DEPLOYMENT}", io.secs.checkout: "${SECS_CHECKOUT}"}
     driver: local

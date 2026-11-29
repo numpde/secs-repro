@@ -624,12 +624,10 @@ def _admit_runtime_volumes(project: ComposeProject, plan: dict, name: str) -> No
     inventory = project.inventory()
     grants = {
         "lifetime": {"provider": ("/state", True)},
-        "sources": {"provider": ("/run/secs/sources", True), "worker": ("/run/secs/sources", True),
-                    "sources-init": ("/sources", True)},
         "session": {"provider": ("/run/secs/worker", False), "worker": ("/run/secs/worker", True),
                     "sources-init": ("/session", True), "session-init": ("/session", True)},
     }
-    for role in ("lifetime", "sources", "session"):
+    for role in ("lifetime", "session"):
         volume = plan["volumes"][role]["name"]
         if volume not in present:
             continue

@@ -87,7 +87,8 @@ class LifecycleEndToEndTests(unittest.TestCase):
             plan = project.render(source / "compose/provider.yml", env_file, environment)
             for role in ("provider", "worker"):
                 service = plan["services"][role]
-                service["entrypoint"] = ["python", "-I", "-c", "import time; time.sleep(300)"]
+                service["entrypoint"] = ["python", "-I", "-c",
+                    "import signal,sys,time; signal.signal(signal.SIGTERM, lambda *_: sys.exit(0)); time.sleep(300)"]
                 service.pop("command", None)
                 service.pop("deploy", None)
                 service["network_mode"] = "none"
@@ -101,7 +102,7 @@ class LifecycleEndToEndTests(unittest.TestCase):
                 _admit_runtime_volumes(project, plan, "example")
                 foreign = project.command(
                     "run", "--detach", "--network", "none", "--read-only", "--cap-drop", "ALL",
-                    "--mount", f"type=volume,src={plan['volumes']['sources']['name']},dst=/foreign,readonly",
+                    "--mount", f"type=volume,src={plan['volumes']['session']['name']},dst=/foreign,readonly",
                     "--entrypoint", "python", image, "-I", "-c", "import time; time.sleep(300)",
                 ).decode().strip()
                 try:
@@ -131,28 +132,26 @@ class LifecycleEndToEndTests(unittest.TestCase):
         image = os.environ["DEPLOYMENT_TEST_IMAGE"]
         with lifecycle_workspace() as temporary:
             project = ComposeProject(Path(temporary), "volume-test-" + uuid4().hex[:12], ())
-            sources = project.name + "-sources"
             session = project.name + "-session"
             created = []
             try:
-                for volume in (sources, session):
+                for volume in (session,):
                     project.command("volume", "create", volume)
                     created.append(volume)
-                mounts = ("--mount", f"type=volume,src={sources},dst=/sources",
-                          "--mount", f"type=volume,src={session},dst=/session")
+                mounts = ("--mount", f"type=volume,src={session},dst=/session")
                 root = ("run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
                         "--cap-add", "CHOWN", "--user", "0:0", *mounts, "--entrypoint", "python", image,
-                        "-P", "-m", "secs_inference.provider.volume_init", "sources", str(os.getuid()), str(os.getgid()))
+                        "-P", "-m", "secs_inference.provider.volume_init", "session-root", str(os.getuid()), str(os.getgid()))
                 owner = ("run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
                          "--user", f"{os.getuid()}:{os.getgid()}", *mounts, "--entrypoint", "python", image)
                 project.command(*root)
                 project.command(*owner, "-P", "-m", "secs_inference.provider.volume_init", "session")
-                script = "import os; from pathlib import Path; p=Path('/session/.owner-session.lock'); print(p.stat().st_ino); Path('/sources/retained').touch()"
+                script = "import os; from pathlib import Path; p=Path('/session/.owner-session.lock'); print(p.stat().st_ino); Path('/session/retained').touch()"
                 inode = project.command(*owner, "-I", "-c", script).strip()
                 project.command(*root)
                 project.command(*owner, "-P", "-m", "secs_inference.provider.volume_init", "session")
                 self.assertEqual(inode, project.command(*owner, "-I", "-c", script).strip())
-                project.command(*owner, "-I", "-c", "import os; os.chmod('/sources', 0o755)")
+                project.command(*owner, "-I", "-c", "import os; os.chmod('/session', 0o755)")
                 with self.assertRaises(RuntimeError):
                     project.command(*root)
             finally:
@@ -234,6 +233,10 @@ class LifecycleEndToEndTests(unittest.TestCase):
                             command.index("provider_core.runner"))
             self.assertIn("python -I -m provider_core.runner --role secs", command)
             self.assertIn("--owner-session-lifetime", command)
+            self.assertIn("--source-cache", command)
+            self.assertNotIn("sources", plan["volumes"])
+            self.assertNotIn("/run/secs/sources", provider_mounts)
+            self.assertNotIn("/run/secs/sources", worker_mounts)
             self.assertIn("-- python -I -B -m provider_core.process_worker", command)
             self.assertFalse(any("/secrets/" in target for target in worker_mounts))
             self.assertTrue(worker_mounts["/checkpoint"]["read_only"])
@@ -247,7 +250,10 @@ class LifecycleEndToEndTests(unittest.TestCase):
             mock_plan = render_deployment(root, "example")
             self.assertEqual(mock_plan["services"]["provider"]["environment"]["SECS_MOCK_INDEX"], "1")
             self.assertEqual(mock_plan["services"]["worker"]["environment"]["SECS_MOCK_INDEX"], "1")
-            self.assertIn("provider_core.process_worker", " ".join(mock_plan["services"]["worker"]["command"]))
+            self.assertIn("--source-cache", " ".join(mock_plan["services"]["worker"]["command"]))
+            (config / "worker.toml").write_text('device = "cpu"\nmock_runner = true\n')
+            runner_plan = render_deployment(root, "example")
+            self.assertNotIn("--source-cache", " ".join(runner_plan["services"]["worker"]["command"]))
 
     def test_forwarded_api_network_is_valid_compose_input(self):
         image = os.environ["DEPLOYMENT_TEST_IMAGE"]

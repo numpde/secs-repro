@@ -126,7 +126,6 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                         endpoint=endpoint, stop=stop, science_stop=science_stop, interpreter=interpreter)
                 self.assertTrue(service.shutdown_ready)
                 self.assertFalse(service.claims.live_owners())
-                self.assertFalse(Path("/run/secs/sources/current").exists())
                 retained = queue.next_pending(wire.origin, "provider:test")
                 self.assertEqual(wire.starts, 1)
                 self.assertEqual(wire.turns, 3)
@@ -217,9 +216,9 @@ async def run_fixture_service(*, new_api, transport, publication, endpoint, stop
             return AnalysisCalls(host=host, contribution=contribution, operation_policy=settings.operation_policy)
         def new_sources(job_ref):
             return AttemptSources(job_ref=job_ref, api=new_api(), store=transport(),
-                store_origin=endpoint.api_origin, directory=Path('/run/secs/sources/current'),
+                store_origin=endpoint.api_origin,
                 max_upload_bytes=1048576, max_total_bytes=2097152,
-                retirement_seconds=host.reader_retirement_seconds + 8, file_retirement_seconds=2,
+                retirement_seconds=host.reader_retirement_seconds + 4 + host.session.retirement_seconds,
                 stopping=science_stop)
         def new_session():
             if mock_runner:

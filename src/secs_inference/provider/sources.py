@@ -2,7 +2,6 @@
 
 import asyncio
 from dataclasses import asdict
-from pathlib import Path
 from time import monotonic
 
 from provider_core.api import ApiFailure
@@ -30,13 +29,12 @@ class SourceDeadlineBeforeDispatch(Exception):
 class AttemptSources:
     """Keep scientific membership and selection around SDK-owned acquisition."""
 
-    def __init__(self, *, job_ref, api, store, store_origin, directory: Path,
-                 max_upload_bytes, max_total_bytes, retirement_seconds, file_retirement_seconds, stopping):
+    def __init__(self, *, job_ref, api, store, store_origin,
+                 max_upload_bytes, max_total_bytes, retirement_seconds, stopping):
         self.job_ref, self.api, self.store = job_ref, api, store
-        self.store_origin, self.directory = store_origin, directory
+        self.store_origin = store_origin
         self.max_upload_bytes, self.max_total_bytes = max_upload_bytes, max_total_bytes
         self.retirement_seconds, self.stopping = retirement_seconds, stopping
-        self.file_retirement_seconds = file_retirement_seconds
         self.membership = None
         self._workspace = None
 
@@ -44,20 +42,19 @@ class AttemptSources:
     def members(self):
         return () if self.membership is None else self.membership.members
 
-    async def open(self, *, deadline, retire_readers):
+    async def open(self, *, source, retire_readers):
         self.uploads = JobUploads(
             self.job_ref, api=self.api, store=self.store, store_origin=self.store_origin,
             limits=UploadLimits(per_source_bytes=self.max_upload_bytes, total_bytes=self.max_total_bytes,
-                                requests=1024, seconds=deadline - monotonic()),
+                                requests=1024, seconds=source.expires_at - monotonic()),
             recovery=UploadRecovery(maximum_attempts=3, initial_seconds=1, maximum_seconds=300,
                                     stopping=self.stopping, on_retry=lambda failure, seconds: None),
         )
         self._workspace = UploadWorkspace(
-            self.directory, uploads=self.uploads, retirement_seconds=self.retirement_seconds,
-            file_retirement_seconds=self.file_retirement_seconds, expires_at=deadline,
+            source, uploads=self.uploads, retirement_seconds=self.retirement_seconds,
             retire_readers=retire_readers,
         )
-        self._workspace.open()
+        await self._workspace.open()
         self.membership = await self._workspace.inspect()
 
     def require_available(self, *, selection=None):

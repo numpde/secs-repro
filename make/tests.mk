@@ -306,7 +306,7 @@ test/provider/mock-runner/e2e:
 		--tmpfs /run/secs:rw,nosuid,nodev,noexec,size=8m,uid=$(HOST_UID),gid=$(HOST_GID),mode=700 \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/e2e",dst=/tests,readonly \
 		--entrypoint /bin/sh "$$provider_image" -c '
-		mkdir -m 700 /run/secs/worker /run/secs/sources /tmp/native-config /tmp/native-scratch /tmp/native-status
+		mkdir -m 700 /run/secs/worker /tmp/native-config /tmp/native-scratch /tmp/native-status
 		printf "device = \"cpu\"\nmock_runner = true\n" > /tmp/native-config/worker.toml
 		chmod 600 /tmp/native-config/worker.toml
 		touch /run/secs/worker/.owner-session.lock; chmod 600 /run/secs/worker/.owner-session.lock
@@ -353,7 +353,7 @@ test/provider/e2e:
 		exit "$$status"
 	}
 	trap cleanup EXIT
-	mkdir -m 700 "$$stage/sources" "$$stage/socket" "$$stage/state"
+	mkdir -m 700 "$$stage/socket" "$$stage/state"
 
 	touch "$$stage/socket/.owner-session.lock"
 	chmod 600 "$$stage/socket/.owner-session.lock"
@@ -374,10 +374,9 @@ test/provider/e2e:
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tools/materialize_molformer_cache.py",dst=/opt/materialize.py,readonly \
 		--mount type=bind,src="$$cache_dir",dst=/cache,readonly \
 		--mount type=bind,src="$$checkpoint_dir",dst=/checkpoint,readonly \
-		--mount type=bind,src="$$stage/sources",dst=/run/secs/sources \
 		--mount type=bind,src="$$stage/socket",dst=/run/secs/worker \
 		--entrypoint /bin/sh "$$cpu_image" \
-		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && mkdir -m 700 /tmp/native-config /tmp/native-scratch /tmp/native-status && printf "device = \"cpu\"\nmock_index = true\n" > /tmp/native-config/worker.toml && chmod 600 /tmp/native-config/worker.toml && exec python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -B -m provider_core.process_worker' >/dev/null
+		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && mkdir -m 700 /tmp/native-config /tmp/native-scratch /tmp/native-status && printf "device = \"cpu\"\nmock_index = true\n" > /tmp/native-config/worker.toml && chmod 600 /tmp/native-config/worker.toml && exec python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --source-cache --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -B -m provider_core.process_worker' >/dev/null
 	controller_started=1
 	$(DOCKER) run --cidfile "$$stage/controller.cid" --init --pull never --network none --read-only \
 		--user "$$controller_user" --cap-drop ALL --security-opt no-new-privileges:true \
@@ -386,7 +385,6 @@ test/provider/e2e:
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/e2e/test_provider_e2e.py",dst=/tests/e2e/test_provider_e2e.py,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/e2e/tls_fixture.py",dst=/tests/e2e/tls_fixture.py,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/fixtures",dst=/fixtures,readonly \
-		--mount type=bind,src="$$stage/sources",dst=/run/secs/sources \
 		--mount type=bind,src="$$stage/socket",dst=/run/secs/worker,readonly \
 		--mount type=bind,src="$$stage/state",dst=/state \
 		--entrypoint python "$$provider_image" \

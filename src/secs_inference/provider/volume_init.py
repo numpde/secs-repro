@@ -6,14 +6,14 @@ import stat
 import sys
 
 
-def initialize_sources(path, uid, gid):
+def initialize_session_root(path, uid, gid):
     facts = path.lstat()
     if not stat.S_ISDIR(facts.st_mode):
-        raise ValueError("SECS source volume must be a directory")
+        raise ValueError("SECS session volume must be a directory")
     if (facts.st_uid, facts.st_gid, stat.S_IMODE(facts.st_mode)) == (uid, gid, 0o700):
         return
     if facts.st_uid != 0 or any(path.iterdir()):
-        raise ValueError("Cannot initialize a populated or foreign SECS source volume")
+        raise ValueError("Cannot initialize a populated or foreign SECS session volume")
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         os.fchmod(fd, 0o700)
@@ -36,9 +36,8 @@ def initialize_session(path):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "sources":
-        initialize_sources(Path("/sources"), int(sys.argv[2]), int(sys.argv[3]))
-        initialize_sources(Path("/session"), int(sys.argv[2]), int(sys.argv[3]))
+    if sys.argv[1] == "session-root":
+        initialize_session_root(Path("/session"), int(sys.argv[2]), int(sys.argv[3]))
     elif sys.argv[1] == "session":
         initialize_session(Path("/session"))
     else:

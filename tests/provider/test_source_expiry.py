@@ -1,25 +1,33 @@
 """The real SECS dispatch guard and reader callback share the SDK's fixed lifetime."""
 
 import asyncio
+from base64 import b64encode
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from dataclasses import dataclass
 import os
 from pathlib import Path
 import select
+import ssl
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
+import httpcore
+
+from provider_core.analysis import ObservedWorkerCrash
 from provider_core.analysis_calls import AnalysisCalls
 from provider_core.execution_setup import ExecutionSettings
 from provider_core.runner_session import RunnerSession
 from provider_core.process_wire import RemoteScienceError
 from provider_core.scientific import Contribution, operation
+from provider_core.transport import HttpTransport
 from provider_core.upload_file import UploadFileSet
 from provider_core.upload_workspace import UploadWorkspaceExpired
-from provider_core.validation.upstream.nmr.v1.upload_response import UploadSet
+from provider_core.validation.upstream.nmr.v1.upload_response import ReadGrant, UploadMember, UploadSet
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.sources import AttemptSources
 from test_sdk_session import admission
@@ -39,9 +47,10 @@ class HeldReader(Contribution):
     def hold(self, *, files: UploadFileSet) -> Result:
         import time
         files.read()
-        # This fixture file proves reader custody; acquisition/digest semantics
-        # are exercised by the SDK's FileSet tests and scientific input tests.
-        with (Path(files.directory) / "held").open("rb") as reader:
+        # Retain the acquired file after its verified snapshot so the real SDK
+        # close callback must establish reader exit before source retirement.
+        receipt, = files.receipts
+        with (Path(files.directory) / receipt.name).open("rb") as reader:
             (self.root / "reading").write_text(str(os.getpid()))
             while True:
                 reader.seek(0)
@@ -51,6 +60,25 @@ class HeldReader(Contribution):
 
 def construct(*, startup):
     return HeldReader(startup["root"])
+
+
+class Body:
+    async def __aiter__(self):
+        yield b"x"
+
+    async def aclose(self):
+        pass
+
+
+class StoreReply:
+    async def handle_async_request(self, request):
+        digest = b64encode(sha256(b"x").digest())
+        return httpcore.Response(200, headers=[(b"content-type", b"application/octet-stream"),
+            (b"cache-control", b"no-store"), (b"content-length", b"1"),
+            (b"content-digest", b"sha-256=:" + digest + b":")], content=Body())
+
+    async def aclose(self):
+        pass
 
 
 class SourceExpiryTests(unittest.IsolatedAsyncioTestCase):
@@ -78,7 +106,7 @@ class SourceExpiryTests(unittest.IsolatedAsyncioTestCase):
                 runner = await asyncio.create_subprocess_exec(
                     sys.executable, "-I", "-m", "provider_core.runner", "--role", "secs-source-expiry",
                     "--socket", str(endpoint), "--scratch", str(root / "scratch"),
-                    "--status-directory", str(root / "status"), "--owner-session-lifetime",
+                    "--status-directory", str(root / "status"), "--owner-session-lifetime", "--source-cache",
                     "--startup-seconds", "2", "--terminate-seconds", "0.2", "--kill-seconds", "0.2",
                     "--cleanup-seconds", "0.2", "--", sys.executable, "-B", "-c",
                     "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
@@ -94,26 +122,33 @@ class SourceExpiryTests(unittest.IsolatedAsyncioTestCase):
                     try:
                         calls = AnalysisCalls(host=host, contribution=contribution,
                                               operation_policy=settings.operation_policy)
-                        api = SimpleNamespace(uploads=AsyncMock(return_value=UploadSet("job:fixture", ())),
-                                              retire=AsyncMock(), retirement_confirmed=True)
-                        store = SimpleNamespace(retire=AsyncMock(), retirement_confirmed=True)
+                        ref = "upload:sha256:" + sha256(b"x").hexdigest()
+                        digest = "sha256:" + sha256(b"x").hexdigest()
+                        api = SimpleNamespace(uploads=AsyncMock(return_value=UploadSet("job:fixture", (
+                            UploadMember(ref, "fixture", 1, digest),))),
+                            read_grant=AsyncMock(return_value=ReadGrant("job:fixture", ref, 1, digest,
+                                "https://store.test/upload/v1/uploads/" + ref + "/bytes", "fixture-capability",
+                                datetime.now(UTC) + timedelta(minutes=1))),
+                            retire=AsyncMock(), retirement_confirmed=True)
+                        store = HttpTransport(trust=ssl.create_default_context(), exchange_seconds=1,
+                                              retirement_seconds=0.2)
                         sources = AttemptSources(job_ref="job:fixture", api=api, store=store,
-                            store_origin="https://store.test", directory=root / "sources", max_upload_bytes=10,
-                            max_total_bytes=20, retirement_seconds=5, file_retirement_seconds=0.2,
-                            stopping=asyncio.Event())
+                            store_origin="https://store.test", max_upload_bytes=10, max_total_bytes=20,
+                            retirement_seconds=5, stopping=asyncio.Event())
                         session = SecsSession(new_calls=lambda: calls, new_sources=lambda _job: sources,
                             interpreter_settings=SimpleNamespace(diagnostic_secrets=()), work_seconds=6,
                             interpretation_seconds=6)
                         session.calls, session.sources = calls, sources
                         session._acknowledged, _ = admission()
                         async def retire_api():
-                            self.assertTrue((sources.directory / "held").exists(), "File removed before API retirement")
                             self.assertTrue(select.select([descriptor], [], [], 0)[0],
-                                            "Reader process has not exited before source deletion")
+                                            "Reader process has not exited before API retirement")
                         api.retire = retire_api
                         expiry = monotonic() + 6
-                        await sources.open(deadline=expiry, retire_readers=calls.close)
-                        (sources.directory / "held").write_bytes(b"fixture")
+                        source = calls.source_workspace(expires_at=expiry)
+                        await sources.open(source=source, retire_readers=calls.close)
+                        with patch("provider_core.transport.httpcore.AsyncConnectionPool", return_value=StoreReply()):
+                            receipt = await sources.acquire(ref, deadline=expiry)
                         files = sources.selection()
                         pending = asyncio.create_task(session._call(HeldReader.hold, files=files,
                             scientific_input=files, deadline=expiry, require_execution=lambda: None, phase="preparing"))
@@ -125,12 +160,14 @@ class SourceExpiryTests(unittest.IsolatedAsyncioTestCase):
                         descriptor = os.pidfd_open(int((root / "reading").read_text()))
                         await asyncio.wait_for(sources._workspace.wait_closed(), 5)
                         self.assertTrue(select.select([descriptor], [], [], 0)[0], "Reader process has not exited after source retirement")
-                        self.assertFalse(sources.directory.exists())
+                        self.assertTrue(source.closed)
+                        self.assertEqual(sources.evidence()[ref]["content_hash"], receipt.content_hash)
                         self.assertLess(monotonic(), expiry)
                         self.assertTrue(native.retirement.scratch_released)
-                        with self.assertRaises(RemoteScienceError) as failed:
+                        with self.assertRaises((RemoteScienceError, ObservedWorkerCrash)) as failed:
                             await pending
-                        self.assertIs(failed.exception, calls.last_failure)
+                        original = failed.exception.cause if isinstance(failed.exception, ObservedWorkerCrash) else failed.exception
+                        self.assertIs(original, calls.last_failure)
                         with self.assertRaises(UploadWorkspaceExpired):
                             await session._call(HeldReader.hold, files=files, scientific_input=files,
                                 deadline=monotonic() + 1, require_execution=lambda: None, phase="preparing")

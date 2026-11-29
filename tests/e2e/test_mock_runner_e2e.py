@@ -85,7 +85,6 @@ class MockRunnerEndToEndTests(unittest.IsolatedAsyncioTestCase):
                         endpoint=endpoint, stop=stop, science_stop=science_stop, mock_runner=True)
                 self.assertTrue(service.shutdown_ready)
                 self.assertFalse(service.claims.live_owners())
-                self.assertFalse(Path("/run/secs/sources/current").exists())
                 retained = queue.next_pending(wire.origin, "provider:test")
                 self.assertEqual(wire.starts, 1)
                 self.assertEqual(wire.turns, 0)

@@ -1,7 +1,6 @@
 """SECS reselects only after actual membership changes; SDK owns cache validity."""
 
 import asyncio
-from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
 import unittest
@@ -18,9 +17,9 @@ from secs_inference.provider.sources import AttemptSources, SourceDeadlineBefore
 class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
     def sources(self):
         return AttemptSources(job_ref="job:fixture", api=object(), store=object(),
-                              store_origin="https://store.example", directory=Path("/unused"),
+                              store_origin="https://store.example",
                               max_upload_bytes=10, max_total_bytes=20, retirement_seconds=1,
-                              file_retirement_seconds=1, stopping=asyncio.Event())
+                              stopping=asyncio.Event())
 
     async def test_expired_model_window_does_not_start_upload_transfer(self):
         sources = self.sources()

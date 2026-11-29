@@ -95,7 +95,8 @@ class SecsSession:
             self.calls = self.new_calls()
             self.sources = self.new_sources(instructions.job_ref)
             self._deadline = monotonic() + self.work_seconds
-            await self.sources.open(deadline=self._deadline, retire_readers=self.calls.close)
+            source = self.calls.source_workspace(expires_at=self._deadline)
+            await self.sources.open(source=source, retire_readers=self.calls.close)
             self._conversation = InterpretationSession(
                 self.interpreter_settings, instructions.specification_text, self.sources.members,
                 lambda source, deadline: self._inspect(source, deadline, report_condition.require_execution),

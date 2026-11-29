@@ -56,6 +56,9 @@ class Calls:
         self.last_call_start_deadline_expired = False
         self.host = SimpleNamespace(reader_retirement_seconds=1, session=SimpleNamespace(original_exit=None))
 
+    def source_workspace(self, *, expires_at):
+        return SimpleNamespace(expires_at=expires_at)
+
     async def invoke(self, *, method, scientific_input=NoInput(), require_execution, start_not_after):
         try:
             require_execution()
@@ -83,7 +86,7 @@ class Sources:
         self.unavailable = self.retirement_failure = None
         self.callback = None
 
-    async def open(self, *, deadline, retire_readers):
+    async def open(self, *, source, retire_readers):
         self.callback = retire_readers
         self.events.append("sources-open")
 

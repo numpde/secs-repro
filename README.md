@@ -33,7 +33,7 @@ new provider validates model URLs, key contents and TLS trust when it starts,
 after the old deployment has drained. Check those settings before an update.
 The launcher borrows the independently managed API proxy and outbox sockets.
 `network.toml` separately controls interpreter and upload-store egress.
-The public dependency declarations select provider-core 0.10.0,
+The public dependency declarations select provider-core 0.11.0,
 nmr-diagnostics 0.1.1 and nmr-input 0.2.3 on Python 3.14. The API and native
 environments use separate locks; the native environment omits API-only extras.
 The SDK includes a bounded structured diagnostic beside the existing failure
@@ -50,18 +50,29 @@ releases each result before the next call. A failed native host stops the provid
 the deployment supervisor owns restarting it. SIGTERM stops new admission and
 lets already acknowledged work and selected reports settle before shutdown.
 The SDK captures interpreter endpoint material at startup and settles each conversation before its source resources close.
-While the provider runs, source copies have a fixed removal deadline of
-`execution.work_seconds` (1800 seconds by default), starting once for each
-acknowledged Attempt before source acquisition. Reads and membership refreshes
-never extend that deadline. The SDK stops source admission early to reserve native
-retirement, API and store retirement, staged-file cleanup and final filesystem
-cleanup. The reserve uses the actual host reader-retirement allowance plus
-the configured API, store, staged-file and filesystem allowances. Unconfirmed
-reader retirement or deletion is an operational failure;
-files stay owned until cleanup can be confirmed.
-The source volume persists after a provider crash. The current deployment has no
-independent storage expiry owner, so it cannot guarantee removal by that deadline
-after provider death.
+The source-reading worker runs with the SDK's `--source-cache` profile. Acquisition
+credentials remain API-side; bounded chunks cross private IPC and source file
+and directory descriptors remain in the native worker. The API container has
+no source-cache mount. Mock-runner mode does not enable this profile.
+
+Source copies have a fixed deadline of `execution.work_seconds` (1800 seconds by
+default), set once for each acknowledged Attempt before acquisition. Reads and
+membership refreshes never extend it. The SDK begins graceful retirement early,
+reserving reader, API and store settlement plus a native-close allowance. This is
+headroom, not a second per-phase timeout. The independent runner enforces native
+retirement before the fixed deadline even if the provider is stopped or dead.
+A blocked reader sacrifices the single warm host; normal source close preserves
+it. Missed deadlines and uncertain cleanup remain operational failures.
+The qualified Linux x86-64 profile permits shared-FD threads and refuses process
+creation. Initialization and scientific dependencies must remain compatible with
+that profile. Runner or host failure still requires an external runtime/storage
+lifetime owner; this update does not certify deployment expiry in those cases.
+
+The old persistent source volume is no longer mounted or initialized. Updating
+does not delete its existing contents; inspect and retire any retained data
+separately after confirming the old deployment is drained. The deployed Compose
+role name `sources-init` remains for inventory continuity, but now initializes
+only session-directory ownership before `session-init` creates its lock.
 SECS owns the prompt in `provider/prompts/interpreter.md` and the explicit limits
 in `provider/interpreter_policy.toml`, relative to `src/secs_inference`.
 Select a shared package cache with `WHEELHOUSE=/path/to/wheelhouse` for dependency

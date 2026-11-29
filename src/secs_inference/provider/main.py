@@ -38,7 +38,6 @@ from secs_inference.provider.worker_model import SecsContribution, MockIndexCont
 
 _LOG = logging.getLogger(__name__)
 LIFETIME_DIRECTORY = Path("/state")
-SOURCE_DIRECTORY = Path("/run/secs/sources")
 WORKER_SOCKET = Path("/run/secs/worker/worker.sock")
 
 
@@ -229,19 +228,19 @@ async def run_provider(config_path=CONFIG_PATH):
             def new_session():
                 return MockRunnerSession(new_calls=new_calls, work_seconds=execution.work_seconds)
         else:
-            file_retirement_seconds = store_http.retirement_seconds
-            filesystem_retirement_seconds = store_http.retirement_seconds
+            # Native close shares the fixed expiry; the session allowance is
+            # graceful headroom here, not another per-phase RPC timeout.
             source_retirement_seconds = (
                 host.reader_retirement_seconds + settings.http.retirement_seconds
-                + store_http.retirement_seconds + file_retirement_seconds + filesystem_retirement_seconds
+                + store_http.retirement_seconds + host.session.retirement_seconds
             )
             def new_sources(job_ref):
                 return AttemptSources(
                     job_ref=job_ref, api=clients.new_api(), store=store_http.new_transport(),
-                    store_origin=execution.upload_store_origin, directory=SOURCE_DIRECTORY / token_hex(16),
+                    store_origin=execution.upload_store_origin,
                     max_upload_bytes=execution.max_upload_bytes, max_total_bytes=execution.max_total_bytes,
                     retirement_seconds=source_retirement_seconds,
-                    file_retirement_seconds=file_retirement_seconds, stopping=science_stopping,
+                    stopping=science_stopping,
                 )
             def new_session():
                 return SecsSession(new_calls=new_calls, new_sources=new_sources, interpreter_settings=interpreter_settings,

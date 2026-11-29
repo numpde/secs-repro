@@ -463,29 +463,29 @@ class ProviderDeploymentTests(unittest.TestCase):
         project.repository = Path("/workspace")
         project.inventory.return_value = {}
         plan = {"volumes": {role: {"name": "secs-example_" + role}
-                            for role in ("lifetime", "sources", "session")}}
+                            for role in ("lifetime", "session")}}
         labels = {"com.docker.compose.project": project.name,
-                  "com.docker.compose.volume": "sources", "io.secs.deployment": "example",
+                  "com.docker.compose.volume": "session", "io.secs.deployment": "example",
                   "io.secs.checkout": "/workspace"}
-        volume = {"Name": "secs-example_sources", "Labels": labels, "Driver": "local", "Options": None}
-        project.command.side_effect = (b"secs-example_sources\n", json.dumps([volume]).encode(), b"")
+        volume = {"Name": "secs-example_session", "Labels": labels, "Driver": "local", "Options": None}
+        project.command.side_effect = (b"secs-example_session\n", json.dumps([volume]).encode(), b"")
         _admit_runtime_volumes(project, plan, "example")
         labels["io.secs.deployment"] = "other"
-        project.command.side_effect = (b"secs-example_sources\n", json.dumps([volume]).encode())
+        project.command.side_effect = (b"secs-example_session\n", json.dumps([volume]).encode())
         with self.assertRaisesRegex(ValueError, "ownership labels differ"):
             _admit_runtime_volumes(project, plan, "example")
         labels["io.secs.deployment"] = "example"
         labels["io.secs.checkout"] = "/other-checkout"
-        project.command.side_effect = (b"secs-example_sources\n", json.dumps([volume]).encode())
+        project.command.side_effect = (b"secs-example_session\n", json.dumps([volume]).encode())
         with self.assertRaisesRegex(ValueError, "ownership labels differ"):
             _admit_runtime_volumes(project, plan, "example")
         labels["io.secs.checkout"] = "/workspace"
         volume["Options"] = {"type": "tmpfs"}
-        project.command.side_effect = (b"secs-example_sources\n", json.dumps([volume]).encode())
+        project.command.side_effect = (b"secs-example_session\n", json.dumps([volume]).encode())
         with self.assertRaisesRegex(ValueError, "driver or options differ"):
             _admit_runtime_volumes(project, plan, "example")
         volume["Options"] = None
-        project.command.side_effect = (b"secs-example_sources\n", json.dumps([volume]).encode(), b"f" * 64 + b"\n")
+        project.command.side_effect = (b"secs-example_session\n", json.dumps([volume]).encode(), b"f" * 64 + b"\n")
         with self.assertRaisesRegex(ValueError, "foreign or ambiguous container"):
             _admit_runtime_volumes(project, plan, "example")
 
@@ -494,7 +494,7 @@ class ProviderDeploymentTests(unittest.TestCase):
         project.name = "secs-example"
         project.repository = Path("/workspace")
         plan = {"volumes": {role: {"name": "secs-example_" + role}
-                            for role in ("lifetime", "sources", "session")}}
+                            for role in ("lifetime", "session")}}
         name = "secs-example_session"
         labels = {"com.docker.compose.project": project.name, "com.docker.compose.volume": "session",
                   "io.secs.deployment": "example", "io.secs.checkout": "/workspace"}
@@ -590,7 +590,7 @@ class ProviderDeploymentTests(unittest.TestCase):
             _admit_worker_image(project, plan)
 
     def test_shared_grants_cannot_shadow_scientific_or_configuration_mounts(self):
-        for socket_path in ("/run/secs/sources/delivery.sock", "/run/secs/delivery.sock"):
+        for socket_path in ("/run/secs/worker/delivery.sock", "/run/secs/delivery.sock"):
             with self.subTest(socket=socket_path), TemporaryDirectory() as temporary:
                 config = Path(temporary)
                 (config / "provider.toml").write_text('schema_id="secs.provider.config.v5"\n[shared]\nproject="fixture"\ngid=1000\n')
@@ -600,13 +600,13 @@ class ProviderDeploymentTests(unittest.TestCase):
                               "proxy_socket": "/route/proxy.sock", "outbox_socket": socket_path, "socket_group_id": 1000}
                 project = Mock()
                 project.command.return_value = json.dumps(projection).encode()
-                mounts = [{"type": "bind", "target": "/run/secs/sources", "source": "/owned/sources"}]
+                mounts = [{"type": "bind", "target": "/run/secs/worker", "source": "/owned/socket"}]
                 plan = {"services": {"provider": {"image": "sha256:" + "a" * 64, "volumes": mounts.copy()}}}
                 with self.assertRaisesRegex(ValueError, "overlap"):
                     _apply_shared_grants(plan, project, config, config)
                 self.assertEqual(plan["services"]["provider"]["volumes"], mounts)
 
-    def test_shared_grants_preserve_existing_groups_and_scientific_mounts(self):
+    def test_shared_grants_preserve_existing_groups_and_session_mounts(self):
         with TemporaryDirectory() as temporary:
             config = Path(temporary)
             (config / "provider.toml").write_text('schema_id="secs.provider.config.v5"\n[shared]\nproject="fixture"\ngid=1234\n')
@@ -621,9 +621,9 @@ class ProviderDeploymentTests(unittest.TestCase):
             }
             project = Mock()
             project.command.return_value = json.dumps(projection).encode()
-            mount = {"type": "volume", "source": "sources", "target": "/run/secs/sources"}
+            mount = {"type": "volume", "source": "session", "target": "/run/secs/worker"}
             plan = {"services": {"provider": {"image": "image", "volumes": [mount], "group_add": ["42"]}},
-                    "volumes": {"sources": {}}}
+                    "volumes": {"session": {}}}
             _apply_shared_grants(plan, project, config, config)
             provider = plan["services"]["provider"]
             self.assertEqual(provider["group_add"], ["42", "1234"])
