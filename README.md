@@ -31,9 +31,12 @@ new provider validates model URLs, key contents and TLS trust when it starts,
 after the old deployment has drained. Check those settings before an update.
 The launcher borrows the independently managed API proxy and outbox sockets.
 `network.toml` separately controls interpreter and upload-store egress.
-The public dependency declarations select provider-core 0.8.0,
-nmr-diagnostics 0.1.0 and nmr-input 0.2.2 on Python 3.14. The API and native
+The public dependency declarations select provider-core 0.9.0,
+nmr-diagnostics 0.1.1 and nmr-input 0.2.3 on Python 3.14. The API and native
 environments use separate locks; the native environment omits API-only extras.
+The SDK includes a bounded structured diagnostic beside the existing failure
+code and message. Authorized API readback requests it with
+`include_diagnostic=true`; this requires the corresponding API update.
 Python 3.14 support covers the CPU route. The retained GPU profile and lock
 still select Python 3.12 and require a separate migration before they can build
 with the new shared base. GPU builds and deployments are outside this update.

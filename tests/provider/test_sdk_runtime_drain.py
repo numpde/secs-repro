@@ -397,7 +397,17 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     await controller.run(pending)
                 exchange._writer.write.assert_not_called()
-                self.assertEqual(queue.next_pending(ORIGIN, PROVIDER).operation, TerminalOperation.FAIL)
+                terminal = queue.next_pending(ORIGIN, PROVIDER)
+                self.assertEqual(terminal.operation, TerminalOperation.FAIL)
+                document = json.loads(terminal.body)
+                self.assertEqual(document['failure_code'], 'work_deadline_exceeded')
+                graph = document['failure_diagnostic']
+                self.assertEqual(graph['schema_id'], 'nmr.failure_diagnostic.v1')
+                root_failure = graph['nodes'][graph['root']]
+                self.assertEqual(root_failure['error_type'], 'WorkerDeadlineBeforeDispatch')
+                self.assertIn(root_failure['occurrence'], document['failure_message'])
+                self.assertNotIn(str(root), terminal.body.decode())
+                self.assertLessEqual(len(terminal.body), 16384)
                 self.assertFalse(worker.stopped)
                 self.assertIn(("sources-retire", True), events)
             finally:

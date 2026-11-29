@@ -3,7 +3,7 @@ name = "secs-provider"
 version = "1"
 requires-python = "==3.14.10"
 dependencies = [
-    "nmr-input==0.2.2",
+    "nmr-input==0.2.3",
     # Preserve this installation environment while migrating its build tool.
     "annotated-types==0.8.0",
     "anyio==4.15.1",
@@ -21,14 +21,14 @@ dependencies = [
     "typing-extensions==4.16.0",
     "tomli-w==1.2.0",
     "typing-inspection==0.4.5",
-    "provider-core[api]==0.8.0",
+    "provider-core[api]==0.9.0",
 ]
 
 [tool.wheelhouse]
 index = "https://pypi.org/simple"
 
 [tool.wheelhouse.sources]
-provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/1f1468bfb0663d5b208a2d511fda3c4ba623e0c4/simple/provider-core.html"}
+provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/9fa9585ca2a6834c4345bf477cfcf49b53f4cb2c/simple/provider-core.html"}
 
-nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/7bc2f4fb19cf29f5b37d66431848cb5d88749897/simple/nmr-input.html"}
-nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/91c52cdf1f6e449bc774bec4fa3d19ebeb599455/simple/nmr-diagnostics.html"}
+nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/d05913e1a60b8474aa39710f743356c7d61d18dd/simple/nmr-input.html"}
+nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/874d4448df97ed47ae5a86864eb088948709628f/simple/nmr-diagnostics.html"}
