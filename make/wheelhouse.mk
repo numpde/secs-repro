@@ -25,7 +25,7 @@ wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check:
 	fi
 	case "$@" in
 		wheelhouse/prepare)
-			mapfile -t exact_packages < <(python3 -c 'import sys,tomllib; p=tomllib.load(open(sys.argv[1],"rb")); print("\n".join(name for name, source in p["tool"]["wheelhouse"].get("sources",{}).items() if isinstance(source,dict) and "wheel" in source))' "$$stage/input/pyproject.toml")
+			mapfile -t exact_packages < <(python3 -c 'import sys,tomllib; p=tomllib.load(open(sys.argv[1],"rb")); print("\n".join(name for name, source in p["tool"]["wheelhouse"].get("sources",{}).items() if isinstance(source,dict) and "wheel" in source), end="")' "$$stage/input/pyproject.toml")
 			for package in "$${exact_packages[@]}"; do
 				wheelhouse_run "$(PYTHON_BASE)" "$$stage/input" online '' acquire --project /input/pyproject.toml --package "$$package" --pool /pool
 			done ;;
