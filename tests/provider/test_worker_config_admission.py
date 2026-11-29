@@ -3,14 +3,45 @@
 import errno
 import json
 from pathlib import Path
+import socket
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from secs_inference.provider import worker_model
+from nmr_diagnostics import Sensitivity, render
+from provider_core.diagnostic_reporting import admit_diagnostic
+from provider_core.process_wire import frame, receive
+from secs_inference.provider import main, worker_model
+from secs_inference.provider.configuration_error import ConfigurationError
+from secs_inference.provider.interpreter_config import decode_endpoint
 
 
 class WorkerConfigAdmissionTests(unittest.TestCase):
+    def test_sdk_transport_preserves_configuration_reason_without_public_operator_labels(self):
+        endpoint_name = 'operator-endpoint-fixture'
+        def malformed_endpoint(*arguments):
+            return (decode_endpoint(endpoint_name, b'key = PRIVATE_PAYLOAD_CANARY'),)
+        with patch.object(main, 'read_endpoints', side_effect=malformed_endpoint):
+            with self.assertRaises(ConfigurationError) as caught:
+                main._read_chat_settings(10, 1)
+        original = admit_diagnostic(caught.exception)[0]
+        client, server = socket.socketpair()
+        try:
+            client.sendall(frame(caught.exception))
+            received = admit_diagnostic(receive(server))[0]
+        finally:
+            client.close()
+            server.close()
+        self.assertEqual(received.occurrence, original.occurrence)
+        operator = render(received, allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.OPERATOR}))
+        self.assertIn('is not valid TOML', operator)
+        self.assertIn(endpoint_name, operator)
+        self.assertIn('TOMLDecodeError', operator)
+        self.assertNotIn('PRIVATE_PAYLOAD_CANARY', operator)
+        public = render(received, allowed=frozenset({Sensitivity.PUBLIC}))
+        self.assertNotIn(endpoint_name, public)
+        self.assertNotIn('PRIVATE_PAYLOAD_CANARY', public)
+
     def test_missing_configuration_reports_safe_original_cause(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "private-worker-path.toml"

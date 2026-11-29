@@ -26,7 +26,7 @@ from provider_core.uploads import require_store_origin
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from secs_inference.provider.config import CONFIG_PATH, decode_provider_config
-from secs_inference.provider.interpreter_config import INTERPRETER_DIRECTORY, read_endpoints, interpreter_policy
+from secs_inference.provider.interpreter_config import INTERPRETER_DIRECTORY, InterpreterConfigurationError, read_endpoints, interpreter_policy
 from secs_inference.provider.configuration_error import ConfigurationError
 from secs_inference.provider.process import publish_hello_until_stopped
 from secs_inference.provider.runtime import _drain_controller, run_services
@@ -57,8 +57,6 @@ def _report_idle_exit_diagnostic(worker):
 
 
 def _diagnostic_details(error, text, diagnostic_window):
-    if type(error) is ConfigurationError:
-        return {"message": str(error)}
     if type(error) is ScientificWorkerFailed:
         return {"scientific_worker": error.diagnostic}
     return owned_details(error)
@@ -99,7 +97,14 @@ def _api_recovery_policies(*, exchange_seconds, retirement_seconds, poll_seconds
 
 def _read_chat_settings(interpretation_seconds, retirement_seconds):
     endpoints = []
-    for endpoint in read_endpoints(INTERPRETER_DIRECTORY, read_startup_file):
+    try:
+        configured = read_endpoints(INTERPRETER_DIRECTORY, read_startup_file)
+    except InterpreterConfigurationError as cause:
+        # The portable deployment parser owns this credential-free explanation;
+        # classify it here, where the SDK runtime and operator sink are available.
+        endpoint_configuration_issue = str(cause)
+        raise ConfigurationError(t"Cannot configure interpreter endpoints: {endpoint_configuration_issue=}") from cause
+    for endpoint in configured:
         selected = {
             "configuration_id": endpoint.name,
             "model": endpoint.model,

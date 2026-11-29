@@ -31,12 +31,12 @@ class ExecutionConfig:
     def __post_init__(self):
         for name in ("upload_store_use_private_ca",):
             if type(getattr(self, name)) is not bool:
-                raise ConfigurationError(f"Execution {name} must be a boolean")
+                raise ConfigurationError(t"Execution setting {name=} must be a boolean")
         for name in ("work_seconds", "worker_startup_seconds", "poll_seconds"):
             _require_positive_seconds(getattr(self, name), "execution " + name)
         for name in ("max_upload_bytes", "max_total_bytes"):
             if type(getattr(self, name)) is not int or getattr(self, name) <= 0:
-                raise ConfigurationError(f"Execution {name} must be a positive integer")
+                raise ConfigurationError(t"Execution setting {name=} must be a positive integer")
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +87,7 @@ def decode_provider_config(raw: bytes) -> ProviderConfig:
         raise ConfigurationError("Provider config is not valid TOML") from error
     _require_fields("top level", document, {"shared", "api", "delivery", "hello", "schema_id"}, {"execution", "interpreter"})
     if document["schema_id"] != SCHEMA_ID:
-        raise ConfigurationError(f"Cannot load provider configuration: schema_id must be {SCHEMA_ID!r}")
+        raise ConfigurationError(t"Cannot load provider configuration: schema_id must be {SCHEMA_ID!r}")
 
     shared = _require_table(document, "shared", {"project", "gid"})
     shared_project, shared_gid = shared["project"], shared["gid"]
@@ -156,7 +156,7 @@ def _require_table(
 ) -> dict[str, object]:
     value = document[name]
     if type(value) is not dict:
-        raise ConfigurationError(f"Provider config [{name}] must be a table")
+        raise ConfigurationError(t"Provider config table {name=} must be a table")
     _require_fields(name, value, required, optional)
     return value
 
@@ -169,17 +169,19 @@ def _require_fields(
 ) -> None:
     actual = set(value)
     if not required <= actual or actual - required - optional:
-        problems = []
-        if required - actual:
-            problems.append("missing required fields: " + ", ".join(sorted(required - actual)))
-        if actual - required - optional:
+        message = t"Cannot load provider config {name=}:"
+        missing_fields = tuple(sorted(required - actual))
+        if missing_fields:
+            message += t" missing required fields {missing_fields=}."
+        unrecognized_field_count = len(actual - required - optional)
+        if unrecognized_field_count:
             # Only known field names are safe to print: a mistyped TOML key
             # could itself be a pasted credential or other private value.
-            problems.append(f"{len(actual - required - optional)} unrecognized field(s); allowed fields: "
-                            + ", ".join(sorted(required | optional)))
-        raise ConfigurationError(f"Cannot load provider config {name}: " + "; ".join(problems))
+            allowed_fields = tuple(sorted(required | optional))
+            message += t" {unrecognized_field_count=} fields are unrecognized; allowed fields are {allowed_fields=}."
+        raise ConfigurationError(message)
 
 
 def _require_positive_seconds(value: object, name: str) -> None:
     if type(value) not in {int, float} or not math.isfinite(value) or value <= 0:
-        raise ConfigurationError(f"{name} must be positive finite seconds")
+        raise ConfigurationError(t"Configuration setting {name=} must be positive finite seconds")

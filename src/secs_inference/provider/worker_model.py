@@ -42,11 +42,11 @@ class ScientificWorkerConfig:
     def __post_init__(self):
         for name in ("checkpoint_directory", "molformer_lock", "device"):
             if not isinstance(getattr(self, name), str) or not getattr(self, name):
-                raise ConfigurationError(f"Worker {name} must be a nonempty string")
+                raise ConfigurationError(t"Worker setting {name=} must be a nonempty string")
         for name in ("smiles_batch_size", "initial_population_size", "neighbours", "threads",
                      "population_size", "offspring_size", "max_generations"):
             if type(getattr(self, name)) is not int or getattr(self, name) <= 0:
-                raise ConfigurationError(f"Worker {name} must be a positive integer")
+                raise ConfigurationError(t"Worker setting {name=} must be a positive integer")
         if not isinstance(self.compute_dtype, str) or self.compute_dtype not in {"float32", "bfloat16"}:
             raise ConfigurationError("Worker compute_dtype must be float32 or bfloat16")
         if type(self.seed) is not int or self.seed < 0:
@@ -239,9 +239,9 @@ def main(arguments=None) -> int:
             config = ScientificWorkerConfig(**document)
         except TypeError as error:
             settings = fields(ScientificWorkerConfig)
-            required = ", ".join(setting.name for setting in settings if setting.default is MISSING)
-            allowed = ", ".join(setting.name for setting in settings)
-            raise ConfigurationError(f"Worker configuration requires {required}; supported fields are: {allowed}") from error
+            required = tuple(setting.name for setting in settings if setting.default is MISSING)
+            allowed = tuple(setting.name for setting in settings)
+            raise ConfigurationError(t"Worker configuration requires {required=}; supported fields are {allowed=}") from error
         operation = "adopting the inherited scientific socket and lifetime lease"
         if options.session_fd < 0 or options.lease_fd < 0 or options.session_fd == options.lease_fd:
             raise ConfigurationError("Scientific session and lifetime lease require distinct open descriptors")
@@ -253,7 +253,7 @@ def main(arguments=None) -> int:
         serve_scientific_session(connection, config)
     except Exception as error:
         def owned_details(cause, text, diagnostic_window):
-            if isinstance(cause, (ConfigurationError, WorkerError)):
+            if isinstance(cause, WorkerError):
                 return {"message": text(str(cause), 1024)}
             return describe_core_failure(cause, text, diagnostic_window)
 

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from provider_core.startup_file import read_startup_file
 
-from secs_inference.provider.configuration_error import ConfigurationError
+from secs_inference.provider.interpreter_config import InterpreterConfigurationError
 from secs_inference.provider.interpreter_config import decode_endpoint, read_endpoints
 
 
@@ -25,7 +25,7 @@ class InterpreterConfigTests(TestCase):
 
     def test_key_must_be_an_installed_interpreter_secret(self):
         raw = b'url = "https://model.example"\nmodel = "m"\nkey_file = "/tmp/key"\n'
-        with self.assertRaisesRegex(ConfigurationError, 'installed interpreter key'):
+        with self.assertRaisesRegex(InterpreterConfigurationError, 'installed interpreter key'):
             decode_endpoint('00-fast', raw)
 
     def test_example_supports_hello_only_without_execution_or_interpreter(self):
