@@ -12,10 +12,7 @@ from provider_core.execution import ConditionRecoveryExpired, ObservationGapExpi
 
 from secs_inference.provider.worker import NativeWorkerExited, WorkerDeadlineBeforeDispatch
 from secs_inference.provider.worker_protocol import WorkerError, scientific_worker_failure
-
-
-RESULT_SCHEMA_ID = "secs.mock_runner.result.v1"
-_MESSAGE = "MOCK RUNNER: no model or scientific analysis was run."
+from secs_inference.provider.mock_runner import MESSAGE as _MESSAGE, RESULT_SCHEMA_ID
 
 
 class MockRunnerSession:
