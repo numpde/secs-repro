@@ -67,6 +67,8 @@ class Sources:
         return None
     def evidence(self):
         return {}
+    def require_available(self):
+        pass
     def worker_inputs(self):
         return {"receipts": {}, "directory": "/sources", "max_upload_bytes": 134217728, "max_total_bytes": 268435456}
     async def retire(self):

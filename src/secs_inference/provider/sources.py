@@ -31,11 +31,12 @@ class AttemptSources:
     """Keep scientific membership and selection around SDK-owned acquisition."""
 
     def __init__(self, *, job_ref, api, store, store_origin, directory: Path,
-                 max_upload_bytes, max_total_bytes, retirement_seconds, stopping):
+                 max_upload_bytes, max_total_bytes, retirement_seconds, file_retirement_seconds, stopping):
         self.job_ref, self.api, self.store = job_ref, api, store
         self.store_origin, self.directory = store_origin, directory
         self.max_upload_bytes, self.max_total_bytes = max_upload_bytes, max_total_bytes
         self.retirement_seconds, self.stopping = retirement_seconds, stopping
+        self.file_retirement_seconds = file_retirement_seconds
         self.membership = None
         self._invalidated = set()
         self._workspace = None
@@ -54,14 +55,19 @@ class AttemptSources:
         )
         self._workspace = UploadWorkspace(
             self.directory, uploads=self.uploads, retirement_seconds=self.retirement_seconds,
+            file_retirement_seconds=self.file_retirement_seconds, expires_at=deadline,
             retire_readers=retire_readers,
         )
         self._workspace.open()
-        self.membership = await self.uploads.inspect()
+        self.membership = await self._workspace.inspect()
+
+    def require_available(self):
+        self._workspace.require_available()
 
     async def acquire(self, ref, *, deadline):
         if monotonic() >= deadline:
             raise SourceDeadlineBeforeDispatch()
+        self.require_available()
         if not any(member.upload_ref == ref for member in self.members):
             raise InputReadError("Choose an Upload listed for this Job; the selected identity is not in that list.")
         if ref in self._workspace.receipts and ref not in self._invalidated:
@@ -93,7 +99,7 @@ class AttemptSources:
         return SourceSetChanged(membership.members)
 
     async def reconcile(self):
-        return self._adopt(await self.uploads.inspect())
+        return self._adopt(await self._workspace.inspect())
 
     def evidence(self):
         receipts = {} if self._workspace is None else self._workspace.receipts

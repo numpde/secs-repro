@@ -121,6 +121,8 @@ class SecsSession:
             raise AnalysisOutcomeUnresolved("Cannot confirm SECS scientific worker readiness") from cause
         self._quiescent = True
         require_execution()
+        # The work limit is also the fixed maximum source age. SDK teardown
+        # starts before it, using the reserve composed by the application owner.
         self._deadline = monotonic() + self.work_seconds
         await self.sources.open(deadline=self._deadline, retire_readers=self._retire_readers)
         interpretation_deadline = min(self._deadline, monotonic() + self.interpretation_seconds)
@@ -220,14 +222,19 @@ class SecsSession:
             report["mock_index"] = {"description": "Eight starting molecules; this is not a full scientific search."}
         return AnalysisSuccess(result=EncodedPayload(codec=ResultCodec(RESULT_SCHEMA_ID), value=report), evidence=self._evidence())
 
-    async def _request(self, request, deadline, *, require_execution=None):
+    async def _request(self, request, deadline, *, require_execution):
         command = request | {"attempt_ref": self._acknowledged.admission.execution_attempt_ref}
         if request["operation"] != "execute":
             command |= self.sources.worker_inputs()
         was_quiescent = self._quiescent
         self._quiescent = False
+
+        def require_source_execution():
+            require_execution()
+            self.sources.require_available()
+
         try:
-            response = await self.worker.request(command, deadline=deadline, require_execution=require_execution)
+            response = await self.worker.request(command, deadline=deadline, require_execution=require_source_execution)
         except WorkerDeadlineBeforeDispatch:
             self._quiescent = was_quiescent
             raise
@@ -269,7 +276,13 @@ class SecsSession:
             self._quiescent = True
         return response
 
-    async def _retire_readers(self):
+    async def _retire_readers(self, *, deadline=None):
+        """Join native retirement, whose allowance is reserved before deadline.
+
+        Application composition leaves the worker's full stop allowance before
+        transport, staged-file and filesystem retirement; this callback cannot
+        extend the SDK's absolute source lifetime.
+        """
         if not self._quiescent:
             try:
                 await self.worker.stop()

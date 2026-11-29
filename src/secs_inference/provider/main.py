@@ -178,6 +178,15 @@ async def run_provider(config_path=CONFIG_PATH):
             prose_services = () if mock_runner else interpreter_settings.services
             worker = WorkerClient(WORKER_SOCKET, startup_seconds=execution.worker_startup_seconds,
                                    retirement_seconds=10, observation_seconds=2)
+            if not mock_runner:
+                file_retirement_seconds = store_http.retirement_seconds
+                filesystem_retirement_seconds = store_http.retirement_seconds
+                # These phases run in order. Leave the final filesystem phase
+                # its own allowance after native, transport and staged-file joins.
+                source_retirement_seconds = (
+                    worker.retirement_seconds + settings.http.retirement_seconds
+                    + store_http.retirement_seconds + file_retirement_seconds + filesystem_retirement_seconds
+                )
             claims = AttemptClaims.live(limits=LiveAttemptLimits(
                 maximum_attempts=1, maximum_control_bytes=131072, maximum_pending_terminal_bytes=2097152,
             ))
@@ -196,7 +205,8 @@ async def run_provider(config_path=CONFIG_PATH):
                         job_ref=pending.input.job_ref, api=new_api(), store=store_http.new_transport(),
                         store_origin=execution.upload_store_origin, directory=SOURCE_DIRECTORY / token_hex(16),
                         max_upload_bytes=execution.max_upload_bytes, max_total_bytes=execution.max_total_bytes,
-                        retirement_seconds=store_http.retirement_seconds, stopping=science_stopping,
+                        retirement_seconds=source_retirement_seconds,
+                        file_retirement_seconds=file_retirement_seconds, stopping=science_stopping,
                     )
                     session = SecsSession(worker=worker, sources=sources, interpreter_settings=interpreter_settings, work_seconds=execution.work_seconds,
                                           interpretation_seconds=config.interpretation_seconds,

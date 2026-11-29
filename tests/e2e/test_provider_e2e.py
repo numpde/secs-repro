@@ -125,7 +125,9 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                     sources = AttemptSources(job_ref=pending.input.job_ref, api=new_api(), store=transport(),
                                              store_origin=wire.origin, directory=Path("/run/secs/sources/current"),
                                              max_upload_bytes=execution.max_upload_bytes,
-                                             max_total_bytes=execution.max_total_bytes, retirement_seconds=2)
+                                             max_total_bytes=execution.max_total_bytes,
+                                             retirement_seconds=worker.retirement_seconds + 4 * 2,
+                                             file_retirement_seconds=2, stopping=science_stop)
                     spec = ChatEndpointSpec(configuration_id="e2e", model="scripted-choice", url=wire.origin + "/chat",
                                             api_key="model-key", reasoning_effort=None)
                     def factory(*, exchange_seconds, connect_seconds):

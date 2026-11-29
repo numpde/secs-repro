@@ -51,6 +51,13 @@ def load():
     def handle(command):
         nonlocal calls
         calls += 1
+        if command["operation"] == "inspect" and options.mode == "held_source":
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            with (Path(command["directory"]) / "held.bin").open("rb") as source:
+                source.read(1)
+                Path(options.pid_file + ".reading").touch()
+                while True:
+                    sleep(1)
         if command["operation"] == "prepare" and options.mode == "unconfirmed_execute":
             Path(options.pid_file + ".prepare_entered").touch()
             return {"outcome": "prepared", "prepared_handle": 7}

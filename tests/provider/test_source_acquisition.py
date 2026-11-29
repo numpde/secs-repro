@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, patch
 from provider_core.api import ApiFailure
 from provider_core.transport import HttpResponse
 from provider_core.upload_file import UploadFailed, UploadInputRejected
+from provider_core.upload_workspace import UploadWorkspaceExpired
 from secs_inference.provider.sources import AttemptSources, SourceDeadlineBeforeDispatch, SourceSetChanged
 
 
@@ -49,14 +50,14 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
         return AttemptSources(job_ref="job:fixture", api=object(), store=object(),
                               store_origin="https://store.example", directory=Path("/unused"),
                               max_upload_bytes=10, max_total_bytes=20, retirement_seconds=1,
-                              stopping=asyncio.Event())
+                              file_retirement_seconds=1, stopping=asyncio.Event())
 
     async def test_open_delegates_workspace_and_membership_to_sdk(self):
         sources = self.sources()
         member = UploadMember("upload:fixture", "fixture", 1, None)
         observed = UploadSet("job:fixture", (member,))
         uploads = SimpleNamespace(inspect=AsyncMock(return_value=observed))
-        workspace = SimpleNamespace(open=lambda: None, retire=AsyncMock())
+        workspace = SimpleNamespace(open=lambda: None, inspect=uploads.inspect, retire=AsyncMock())
         readers = AsyncMock()
         with patch("secs_inference.provider.sources.JobUploads", return_value=uploads), patch(
                 "secs_inference.provider.sources.UploadWorkspace", return_value=workspace) as owner:
@@ -79,8 +80,20 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
         ref = "upload:fixture"
         receipt = object()
         sources.membership = UploadSet("job:fixture", (UploadMember(ref, "fixture", 1, None),))
-        sources._workspace = SimpleNamespace(receipts={ref: receipt}, acquire=AsyncMock())
+        sources._workspace = SimpleNamespace(receipts={ref: receipt}, acquire=AsyncMock(), require_available=lambda: None)
         self.assertIs(await sources.acquire(ref, deadline=monotonic() + 1), receipt)
+        sources._workspace.acquire.assert_not_awaited()
+
+    async def test_expired_workspace_refuses_even_a_cached_receipt(self):
+        sources = self.sources()
+        ref = "upload:fixture"
+        sources.membership = UploadSet("job:fixture", (UploadMember(ref, "fixture", 1, None),))
+        def expired():
+            raise UploadWorkspaceExpired("Fixture lifetime ended")
+        sources._workspace = SimpleNamespace(receipts={ref: object()}, acquire=AsyncMock(),
+                                             require_available=expired)
+        with self.assertRaises(UploadWorkspaceExpired):
+            await sources.acquire(ref, deadline=monotonic() + 1)
         sources._workspace.acquire.assert_not_awaited()
 
     async def test_sdk_rejection_prompts_selection_only_if_membership_changed(self):
@@ -91,9 +104,10 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
                 member = SimpleNamespace(upload_ref=ref)
                 sources.membership = UploadSet("job:fixture", (member,))
                 rejection = UploadInputRejected("fixture rejection")
-                sources._workspace = SimpleNamespace(receipts={}, acquire=AsyncMock(side_effect=rejection))
                 members = () if changed else (member,)
-                sources.uploads = SimpleNamespace(inspect=AsyncMock(return_value=SimpleNamespace(members=members)))
+                sources._workspace = SimpleNamespace(receipts={}, acquire=AsyncMock(side_effect=rejection),
+                                                     inspect=AsyncMock(return_value=SimpleNamespace(members=members)),
+                                                     require_available=lambda: None)
                 with self.assertRaises(SourceSetChanged if changed else UploadInputRejected):
                     await sources.acquire(ref, deadline=monotonic() + 1)
 
@@ -113,7 +127,8 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary) / "sources"
             sources = AttemptSources(job_ref="job:fixture", api=api, store=store, store_origin="https://store.example",
-                                     directory=directory, max_upload_bytes=1, max_total_bytes=100, retirement_seconds=1, stopping=asyncio.Event())
+                                     directory=directory, max_upload_bytes=1, max_total_bytes=100,
+                                     retirement_seconds=1, file_retirement_seconds=1, stopping=asyncio.Event())
             await sources.open(deadline=monotonic() + 5, retire_readers=AsyncMock())
             try:
                 with patch("provider_core.transport.httpcore.AsyncConnectionPool", side_effect=clients):
@@ -131,6 +146,7 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await sources.retire()
             self.assertFalse(directory.exists())
+            self.assertEqual(sources.evidence()[ref], {"byte_length": 1, "content_hash": digest})
 
     async def test_membership_drift_and_removal_require_fresh_acquisition(self):
         for removed in (False, True):
@@ -141,7 +157,8 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
                 replacement = UploadMember(ref, "renamed", 1, None)
                 sources.membership = UploadSet("job:fixture", (original,))
                 stale, fresh = object(), object()
-                sources._workspace = SimpleNamespace(receipts={ref: stale}, acquire=AsyncMock(return_value=fresh))
+                sources._workspace = SimpleNamespace(receipts={ref: stale}, acquire=AsyncMock(return_value=fresh),
+                                                     require_available=lambda: None)
                 sources._adopt(UploadSet("job:fixture", () if removed else (replacement,)))
                 if removed:
                     sources._adopt(UploadSet("job:fixture", (original,)))
@@ -158,11 +175,12 @@ class SourceAcquisitionTests(unittest.IsolatedAsyncioTestCase):
                 refusal = ApiFailure("request Upload access", "fixture refusal", response=HttpResponse(404, (), b""))
                 refusal.problem_code = code
                 failure = UploadFailed("fixture transfer refusal", cause=refusal)
-                sources._workspace = SimpleNamespace(receipts={}, acquire=AsyncMock(side_effect=failure))
-                sources.uploads = SimpleNamespace(inspect=AsyncMock(return_value=SimpleNamespace(members=())))
+                sources._workspace = SimpleNamespace(receipts={}, acquire=AsyncMock(side_effect=failure),
+                                                     require_available=lambda: None,
+                                                     inspect=AsyncMock(return_value=SimpleNamespace(members=())))
                 with self.assertRaises(SourceSetChanged if code else UploadFailed):
                     await sources.acquire(ref, deadline=monotonic() + 1)
                 if code:
-                    sources.uploads.inspect.assert_awaited_once()
+                    sources._workspace.inspect.assert_awaited_once()
                 else:
-                    sources.uploads.inspect.assert_not_awaited()
+                    sources._workspace.inspect.assert_not_awaited()

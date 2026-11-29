@@ -40,6 +40,13 @@ The scientific image retains its own dependency pins. This worker protocol chang
 requires rebuilding both API and scientific images for an eventual update through
 the existing `UPDATE_WORKER=cpu` path.
 The SDK captures interpreter endpoint material at startup and settles each conversation before its source resources close.
+Source copies have a fixed maximum age of `execution.work_seconds` (1800 seconds
+by default), starting once the worker is ready. Reads and membership refreshes
+never extend that age. The SDK stops source admission early to reserve native
+retirement, API and store retirement, staged-file cleanup and final filesystem
+cleanup. With the default settings these five phases reserve 50 seconds in
+total. Unconfirmed reader retirement or deletion is an operational failure;
+files stay owned until cleanup can be confirmed.
 SECS owns the prompt in `provider/prompts/interpreter.md` and the explicit limits
 in `provider/interpreter_policy.toml`, relative to `src/secs_inference`.
 Select a shared package cache with `WHEELHOUSE=/path/to/wheelhouse` for dependency
