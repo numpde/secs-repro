@@ -31,11 +31,12 @@ new provider validates model URLs, key contents and TLS trust when it starts,
 after the old deployment has drained. Check those settings before an update.
 The launcher borrows the independently managed API proxy and outbox sockets.
 `network.toml` separately controls interpreter and upload-store egress.
-The public dependency declarations select provider-core 0.7.10 in separate API
-and native environments. The diagnostic source migration requires Python 3.14
-and new shared releases; maintained CPU workflows have been qualified with private
-candidate inputs. Portable dependency updates await those releases' published
-origins, so the default declarations cannot build this migration yet.
+The public dependency declarations select provider-core 0.8.0,
+nmr-diagnostics 0.1.0 and nmr-input 0.2.1 on Python 3.14. The API and native
+environments use separate locks; the native environment omits API-only extras.
+Python 3.14 support covers the CPU route. The retained GPU profile and lock
+still select Python 3.12 and require a separate migration before they can build
+with the new shared base. GPU builds and deployments are outside this update.
 The scientific image retains its own dependency pins. This worker protocol change
 requires rebuilding both API and scientific images for an eventual update through
 the existing `UPDATE_WORKER=cpu` path.
@@ -73,9 +74,9 @@ once and pins that endpoint across nested commands and cleanup; it does not
 change Docker's global current context. Select a local Unix-socket context for
 each Docker-using Make command with `DOCKER_CONTEXT=<local-context>`. Direct
 Docker CLI commands should use `--context <local-context>`.
-Initialize a named deployment with `TARGET=cpu` or `TARGET=gpu`; an interactive
-terminal offers the choice when omitted. Build and select the corresponding CPU
-or GPU packages image. GPU deployments also require the host GPU UUID selection.
+Initialize a named CPU deployment with `TARGET=cpu`, then build and select the
+CPU packages image. The retained GPU selection requires the separate Python
+3.14 migration described above before use.
 For deployment checks, `make provider/deployment/init DEPLOYMENT=<name> TARGET=cpu
 USE_MOCK_INDEX=yes` selects a real model with an eight-molecule starting index.
 Its advertised offering and results identify the limited index; it does not
@@ -98,8 +99,7 @@ For example, initialize `localhost` with the CPU worker and use
 `make provider/deployment/up DEPLOYMENT=localhost USE_MOCK_INDEX=yes DOCKER_CONTEXT=<local-context>`
 when the limited index is wanted. Initialize `localhost-mock` with
 `TARGET=cpu USE_MOCK_RUNNER=yes` and install its own mock-provider credential.
-The candidate index can be built with `make candidates TARGET=cpu DOCKER_CONTEXT=<local-context>`
-or `make candidates TARGET=gpu CANDIDATE_GPU=GPU-<uuid> DOCKER_CONTEXT=<local-context>`;
+The CPU candidate index can be built with `make candidates TARGET=cpu DOCKER_CONTEXT=<local-context>`;
 the existing index and its evidence are never replaced by that command.
 
 Networked acquisition requires `NETWORK_INTERFACE=<device>` or
@@ -153,7 +153,7 @@ its runtime directory; startup refuses to silently leave those owners behind.
 the old runtime. Provider lifetime, source files, worker IPC and API routing use
 Docker-managed volumes; the shared API route and delivery queue remain separately owned.
 
-[GPU selection and checks after host software upgrades](notes/004_provider_execution.txt).
+GPU migration reference: [device selection and host checks](notes/004_provider_execution.txt).
 
 [Terminal outcome policy](src/secs_inference/provider/outcomes.py).
 

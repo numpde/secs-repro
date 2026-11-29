@@ -19,9 +19,11 @@ class WorkerConfigAdmissionTests(unittest.TestCase):
                 status = worker_model.main(["--session-fd", "-1", "--lease-fd", "-1", "--operation", "test"])
             evidence = json.loads(output.call_args.args[0])["failure"]
             self.assertEqual(status, 1)
-            causes = [item["failure"] for item in evidence["relationships"]]
-            self.assertTrue(any(cause.get("errno") == errno.ENOENT for cause in causes))
-            self.assertNotIn("private-worker-path.toml", json.dumps(evidence))
+            self.assertEqual(evidence["exception_type"], "StartupFileRejected")
+            self.assertTrue(evidence["diagnostic_ref"])
+            self.assertIn("FileNotFoundError", evidence["message"])
+            self.assertIn(f"['errno', {errno.ENOENT}]", evidence["message"])
+            self.assertIn(path.name, evidence["message"])
 
     def test_valid_configuration_reaches_session_admission(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -43,7 +45,11 @@ class WorkerConfigAdmissionTests(unittest.TestCase):
                   patch.object(worker_model, "write_stderr") as output):
                 status = worker_model.main(["--session-fd", "-1", "--lease-fd", "-1", "--operation", "test"])
             self.assertEqual(status, 1)
-            self.assertEqual(json.loads(output.call_args.args[0])["failure"]["maximum_bytes"], 65536)
+            evidence = json.loads(output.call_args.args[0])["failure"]
+            self.assertEqual(evidence["exception_type"], "StartupFileRejected")
+            self.assertTrue(evidence["diagnostic_ref"])
+            self.assertIn("file_bytes=65537", evidence["message"])
+            self.assertIn("allowed_file_bytes=65536", evidence["message"])
             self.assertIn("reading scientific worker configuration", output.call_args.args[0].decode())
 
 

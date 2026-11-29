@@ -8,7 +8,7 @@ import socket
 from pathlib import Path
 import tomllib
 from typing import TYPE_CHECKING
-from provider_core.startup_file import StartupFileRejected, read_startup_file
+from provider_core.startup_file import read_startup_file
 from provider_core.diagnostics import describe_core_failure, failure_evidence_json, write_stderr
 from secs_inference.provider.configuration_error import ConfigurationError
 from secs_inference.provider.outcomes import AnalysisOutcome, NO_STARTING_CANDIDATES_MESSAGE
@@ -253,9 +253,6 @@ def main(arguments=None) -> int:
         serve_scientific_session(connection, config)
     except Exception as error:
         def owned_details(cause, text, diagnostic_window):
-            if type(cause) is StartupFileRejected:
-                return {"message": "Worker configuration must be a readable regular file",
-                        "maximum_bytes": maximum_config_bytes}
             if isinstance(cause, (ConfigurationError, WorkerError)):
                 return {"message": text(str(cause), 1024)}
             return describe_core_failure(cause, text, diagnostic_window)

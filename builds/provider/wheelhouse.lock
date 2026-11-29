@@ -1,8 +1,6 @@
 {
   "metadata": {
-    "0c782eb80992bffaa1a843077a635f5cb74ca95c6591d810f24dedf4e43cb516": "5f83c2b2c0d3379fea7268631b5bec153c1497f007183db0952106ce851fe731",
     "188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90": "66e81ac2e41775b5ebddcfbb9f4ae77158e4c5739fd52d231e14f2fffda9c8de",
-    "2634695119c3d6082cb0c9eb9e8e183d3efcad63427f6374b83a2006f35ca6d4": "b3bddce447095c42be96c8cd8c7a8b72cce2ba390a8a89f95abcf9f2769b5258",
     "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55": "fe2d4fda6199128978779e0cf27f3c045c531863fcdd987eacc74f3a18d41c21",
     "3f7b347782ab7e4cf4c798496ae3a82787d9f21ec12676a9c564355eeef8daa8": "c3eb8984172bedc8e056655e1419351f4497374a91b7b709dbc4a1340f50e1e9",
     "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8": "b05084ca1d50879865178d9fff9fabeab61bdfb1f361bfbde95421ffc8f9be46",
@@ -11,15 +9,18 @@
     "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86": "28f326098ac09fcba79b8f180f96087c841fe2456215cb7b872a9c7d5cd19d64",
     "63f9c761e58d9a35646bb9ab253a802a51a60423bab5495d9710d148f9dbe5a7": "36f189014856612c838429bae2d393c8789395fc832697c7891abbbb3e4f6e31",
     "82148ec5bddac30b51a5b3c1945075f896fa022cb93f8e4a01e9f6ee95292c5f": "d4e345f82cb783877d73261f00303577cdf20d13229176c2d03a0a5603cb3ab5",
+    "8509b5c53faaeb9548b54f6c3986eba1341d6e7aa2aab41ae0ddb3dbdca8b52a": "c18e516b42e32acb4e9967170da76c3a3a930957128ba7baa4adee5490c523c9",
+    "969a55e215bedd00d38b61b82d2e86394a122c653470a827bbbee01916517c37": "70c4d3d8d26ea65c20fd777b9dcb9998920d3a1980e385f4d91dba185e787b83",
     "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c": "dbd8c14c1e4ca1e0c9824a6dbc7cbbf78884f38eb52d91148cd3025f671e4b85",
+    "b0431303acaea1089ad4b3e9ce4e6518193def1118d4073ca848635ee4ea2e96": "558bafb9093a8e790175d9ecff9688382981d744877dad86fd6770db0f4dc918",
     "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39": "7306933907768b0098784e56dfd678242f52383ff3e35c10a4c150539393d6ec",
-    "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf": "558bafb9093a8e790175d9ecff9688382981d744877dad86fd6770db0f4dc918",
-    "c81d98e27d9d9261909dcccab1ba5d6ea1c98b0bb9470e368604614fd1d36ddd": "bb1956097beb504f190f8ea20c859b5dfea567679a247ce252d7813dd73f361d",
     "d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad": "febb9b0f8f3e80d57c8199c304f35c4336e8581d1d18d7983c92766b82793b25",
     "e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1": "e463e38f7fe7da36a11e6d3fecc5dfa5b97be8c8022620400750d79ae7d842bc",
-    "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0": "614985b278f601b8ef863f82783b991cc3ada4b89f592eb71c7c48c5f2ef2298"
+    "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0": "614985b278f601b8ef863f82783b991cc3ada4b89f592eb71c7c48c5f2ef2298",
+    "f1d62fb172db35c6478c9323da34ff37d1f3d37d7d44337a9d94ba8c583e5730": "bb1956097beb504f190f8ea20c859b5dfea567679a247ce252d7813dd73f361d",
+    "f42322a00b141ca75baf138ae29c6c63ea68e42de3a343d8de2c78bf77357649": "b30f07e52f57c9d9418999c6c76e67090cd8a671836b0bc59ed11648ea0f8582"
   },
-  "project-sha256": "802cd31c15bc547c4b75430fbc56a9d358cfecd51861cf2c7691635d257a93bb",
+  "project-sha256": "3f4312b71467920f6a9ff4442b12ab274dbc5a9bf9146f60585adb1598f3500f",
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
@@ -73,10 +74,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf"
+              "sha256": "b0431303acaea1089ad4b3e9ce4e6518193def1118d4073ca848635ee4ea2e96"
             },
-            "name": "cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/b1/db/dceb9dd5b231e1da801793f8acc9f3c52a7e1afe40bb1aae37e02b0faad5/cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+            "name": "cffi-2.1.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/e9/02/4e7d553a7ac4b4238b38b3c1b80d486e9d4436f8d2acbf87a0997fe3f402/cffi-2.1.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
           }
         ]
       },
@@ -165,30 +166,44 @@
         ]
       },
       {
-        "index": "https://raw.githubusercontent.com/numpde/nmr-input/68d058b692da88e9682a5cc282369b174e585883/simple/nmr-input.html",
-        "name": "nmr-input",
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/91c52cdf1f6e449bc774bec4fa3d19ebeb599455/simple/nmr-diagnostics.html",
+        "name": "nmr-diagnostics",
         "version": "0.1.0",
         "wheels": [
           {
             "hashes": {
-              "sha256": "0c782eb80992bffaa1a843077a635f5cb74ca95c6591d810f24dedf4e43cb516"
+              "sha256": "8509b5c53faaeb9548b54f6c3986eba1341d6e7aa2aab41ae0ddb3dbdca8b52a"
             },
-            "name": "nmr_input-0.1.0-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-input/releases/download/v0.1.0/nmr_input-0.1.0-py3-none-any.whl"
+            "name": "nmr_diagnostics-0.1.0-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/nmr-diagnostics-v0.1.0/nmr_diagnostics-0.1.0-py3-none-any.whl"
           }
         ]
       },
       {
-        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/95920d6e/simple/provider-core.html",
-        "name": "provider-core",
-        "version": "0.7.10",
+        "index": "https://raw.githubusercontent.com/numpde/nmr-input/6150ab6b88cf55b937884e617c1befcc01cd88a9/simple/nmr-input.html",
+        "name": "nmr-input",
+        "version": "0.2.1",
         "wheels": [
           {
             "hashes": {
-              "sha256": "2634695119c3d6082cb0c9eb9e8e183d3efcad63427f6374b83a2006f35ca6d4"
+              "sha256": "f42322a00b141ca75baf138ae29c6c63ea68e42de3a343d8de2c78bf77357649"
             },
-            "name": "provider_core-0.7.10-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.7.10/provider_core-0.7.10-py3-none-any.whl"
+            "name": "nmr_input-0.2.1-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-input/releases/download/v0.2.1/nmr_input-0.2.1-py3-none-any.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/1f1468bfb0663d5b208a2d511fda3c4ba623e0c4/simple/provider-core.html",
+        "name": "provider-core",
+        "version": "0.8.0",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "969a55e215bedd00d38b61b82d2e86394a122c653470a827bbbee01916517c37"
+            },
+            "name": "provider_core-0.8.0-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.8.0/provider_core-0.8.0-py3-none-any.whl"
           }
         ]
       },
@@ -227,10 +242,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "c81d98e27d9d9261909dcccab1ba5d6ea1c98b0bb9470e368604614fd1d36ddd"
+              "sha256": "f1d62fb172db35c6478c9323da34ff37d1f3d37d7d44337a9d94ba8c583e5730"
             },
-            "name": "pydantic_core-2.50.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/91/23/e0c6e3cd09a0ac809953fea698c816b9f03bf0b35b6820c9553e4f5d85a8/pydantic_core-2.50.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+            "name": "pydantic_core-2.50.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/56/9c/621ad8f88590a92a086b1168dce09369d9c5e079e2e635e6646d248af55b/pydantic_core-2.50.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
           }
         ]
       },
@@ -277,18 +292,18 @@
         ]
       }
     ],
-    "requires-python": ">=3.12.16"
+    "requires-python": ">=3.14.10"
   },
   "target": {
-    "abi": "cpython-312-x86_64-linux-gnu",
+    "abi": "cpython-314-x86_64-linux-gnu",
     "implementation_name": "cpython",
-    "implementation_version": "3.12.16",
+    "implementation_version": "3.14.10",
     "os_name": "posix",
     "platform_machine": "x86_64",
     "platform_python_implementation": "CPython",
     "platform_system": "Linux",
-    "python_full_version": "3.12.16",
-    "python_version": "3.12",
+    "python_full_version": "3.14.10",
+    "python_version": "3.14",
     "sys_platform": "linux"
   },
   "wheelhouse-lock": 1

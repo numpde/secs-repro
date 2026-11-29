@@ -1,5 +1,5 @@
 override PROVIDER_IMAGE_TAG := secs-repro/provider:local
-override PROVIDER_PYTHON_BASE := docker.io/library/python:3.12.16-slim-bookworm@sha256:623674a14ef93d052bb9b0de4dbf5f28eb578a35263838941cc8aa43213c1487
+override PROVIDER_PYTHON_BASE := docker.io/library/python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d
 override WHEELHOUSE_TOOL_NAME := $(shell python3 -c 'import json; print(json.load(open("builds/wheelhouse-release.json"))["name"])')
 override WHEELHOUSE_TOOL_SHA256 := $(shell python3 -c 'import json; print(json.load(open("builds/wheelhouse-release.json"))["sha256"])')
 override WHEELHOUSE_TOOL_URL := $(shell python3 -c 'import json; print(json.load(open("builds/wheelhouse-release.json"))["url"])')
