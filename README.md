@@ -32,7 +32,7 @@ after the old deployment has drained. Check those settings before an update.
 The launcher borrows the independently managed API proxy and outbox sockets.
 `network.toml` separately controls interpreter and upload-store egress.
 The public dependency declarations select provider-core 0.8.0,
-nmr-diagnostics 0.1.0 and nmr-input 0.2.1 on Python 3.14. The API and native
+nmr-diagnostics 0.1.0 and nmr-input 0.2.2 on Python 3.14. The API and native
 environments use separate locks; the native environment omits API-only extras.
 Python 3.14 support covers the CPU route. The retained GPU profile and lock
 still select Python 3.12 and require a separate migration before they can build

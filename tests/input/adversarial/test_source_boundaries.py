@@ -64,6 +64,40 @@ class SourceBoundaryTests(WorkerCase):
         self.assertIs(caught.exception, failure)
         self.assertEqual(self.inference.mock_calls, [])
 
+    def test_lost_bruker_parser_files_stay_operational_through_the_worker(self):
+        from nmr_input.bruker import read_bruker_pdata
+
+        for operation in ('inspect', 'prepare'):
+            for missing_file in ('1r', 'procs'):
+                with self.subTest(operation=operation, missing_file=missing_file):
+                    self.archive([
+                        ('experiment/1r', (FIXTURES / 'bruker-1r.bin').read_bytes()),
+                        ('experiment/procs', (FIXTURES / 'bruker-procs.txt').read_bytes()),
+                    ])
+                    selected = self.one(self.discover())
+                    selection = {
+                        'representation_id': selected['id'], 'formula': 'C2H6O',
+                        'formula_evidence': {'kind': 'job_specification', 'quote': 'C2H6O'},
+                        'processing': 'as_stored', 'explanation': 'Use the selected proton spectrum.',
+                    }
+
+                    def remove_parser_file(directory, **options):
+                        (directory / missing_file).unlink()
+                        return read_bruker_pdata(directory, **options)
+
+                    # Formula evidence is independent of this parser I/O proof;
+                    # avoid importing its unrelated resident-model dependencies.
+                    with (patch('nmr_input.formats.read_bruker_pdata', side_effect=remove_parser_file),
+                          patch.object(self.worker.input_adapter, '_verify_formula_evidence', return_value='C2H6O')):
+                        with self.assertRaises(FileNotFoundError) as caught:
+                            if operation == 'inspect':
+                                self.worker_request('inspect', source={'upload_ref': 'upload:sample', 'member': None})
+                            else:
+                                self.worker_request('prepare', selection=selection)
+                    self.assertEqual(caught.exception.errno, errno.ENOENT)
+                    self.assertEqual(self.inference.mock_calls, [])
+                    self.assertEqual(self.candidates.mock_calls, [])
+
     def test_archive_limit_does_not_claim_no_matching_spectrum_exists(self):
         self.archive([(f'note-{i}.txt', b'') for i in range(4097)])
         with patch('nmr_input.access.ZipFile',
