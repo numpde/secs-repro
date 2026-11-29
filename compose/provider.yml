@@ -71,8 +71,10 @@ services:
       OMP_NUM_THREADS: "8"
       OPENBLAS_NUM_THREADS: "8"
       MKL_NUM_THREADS: "8"
+    # 256 MiB retained sources + one 256 MiB parser scope + 64 MiB native/work headroom.
+    # The cap is charged to the worker memory limit; it does not reserve that memory.
     tmpfs:
-      - /tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777
+      - /tmp:rw,nosuid,nodev,noexec,size=576m,mode=1777
       - /modules:rw,nosuid,nodev,noexec,size=16m,mode=1777
     volumes:
       - type: bind

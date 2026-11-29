@@ -54,6 +54,12 @@ The source-reading worker runs with the SDK's `--source-cache` profile. Acquisit
 credentials remain API-side; bounded chunks cross private IPC and source file
 and directory descriptors remain in the native worker. The API container has
 no source-cache mount. Mock-runner mode does not enable this profile.
+With the supplied limits, the worker's 576 MiB temporary-filesystem cap covers
+256 MiB of retained sources, one 256 MiB parser scope and 64 MiB of native/work
+headroom. This cap counts against the 64 GiB worker memory limit; it does not
+reserve memory or partition storage. This allowance is an operating policy;
+storage exhaustion remains an operational failure. Larger source or reader
+limits need a corresponding deployment-capacity review.
 
 Source copies have a fixed deadline of `execution.work_seconds` (1800 seconds by
 default), set once for each acknowledged Attempt before acquisition. Reads and

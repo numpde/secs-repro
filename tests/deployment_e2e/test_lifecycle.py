@@ -234,6 +234,8 @@ class LifecycleEndToEndTests(unittest.TestCase):
             self.assertIn("python -I -m provider_core.runner --role secs", command)
             self.assertIn("--owner-session-lifetime", command)
             self.assertIn("--source-cache", command)
+            self.assertIn("/tmp:rw,nosuid,nodev,noexec,size=576m,mode=1777", worker["tmpfs"])
+            self.assertEqual(int(worker["mem_limit"]), 64 * 1024**3)
             self.assertNotIn("sources", plan["volumes"])
             self.assertNotIn("/run/secs/sources", provider_mounts)
             self.assertNotIn("/run/secs/sources", worker_mounts)
