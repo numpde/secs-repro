@@ -153,7 +153,7 @@ class SecsSession:
                                        uploads=self.sources.membership, secrets=self._secrets)
         inventory = INVENTORY_CODEC.decode(response["facts"].encode("utf-8"))
         try:
-            return inspection_feedback(inventory, job_ref=self.sources.job_ref,
+            return inspection_feedback(inventory, source=source, job_ref=self.sources.job_ref,
                                        uploads=self.sources.membership, secrets=self._secrets)
         except ModelFeedbackBudgetExceeded as error:
             raise ToolRejected(error) from error

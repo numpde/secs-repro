@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 from zipfile import ZipFile
 
-from nmr_diagnostics import DiagnosticSnapshot, Sensitivity, sensitivity
+from nmr_diagnostics import DiagnosticError, DiagnosticSnapshot, Sensitivity, sensitivity
 from nmr_input.errors import InputReadError
 from nmr_input.inspection import InspectionIssue
 from nmr_input.access import SourceAccess
@@ -133,16 +133,16 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
             "later issue": replace(self.inventory, issues=(*self.inventory.issues, issue)),
         }
         for boundary, inventory in cases.items():
-            with self.subTest(boundary=boundary), self.assertRaises(ValueError) as caught:
-                inspection_feedback(inventory, job_ref=self.job, uploads=self.membership, secrets=())
-            self.assertIs(type(caught.exception), ValueError)
+            with self.subTest(boundary=boundary), self.assertRaises(DiagnosticError) as caught:
+                inspection_feedback(inventory, source=SourceRef(self.ref), job_ref=self.job, uploads=self.membership, secrets=())
+            self.assertIs(type(caught.exception), DiagnosticError)
 
     async def test_sdk_freezes_metadata_and_applies_whole_projected_byte_limit(self):
-        feedback = inspection_feedback(self.inventory, job_ref=self.job, uploads=self.membership, secrets=())
+        feedback = inspection_feedback(self.inventory, source=SourceRef(self.ref), job_ref=self.job, uploads=self.membership, secrets=())
         self.inventory.representations[0].metadata["large"] = "x" * (256 * 1024)
         self.assertNotIn("large", feedback_document(feedback)["representations"][0]["metadata"])
         with self.assertRaises(ValueError):
-            inspection_feedback(self.inventory, job_ref=self.job, uploads=self.membership, secrets=())
+            inspection_feedback(self.inventory, source=SourceRef(self.ref), job_ref=self.job, uploads=self.membership, secrets=())
 
     async def test_root_attribution_does_not_adopt_foreign_cause_or_configured_secret(self):
         foreign_value = "other-job-private-value"
@@ -158,7 +158,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
                         issue = InspectionIssue(SourceRef(self.ref), local)
         self.inventory.representations[0].metadata["note"] = "fixture-credential"
         inventory = replace(self.inventory, issues=(issue,))
-        feedback = inspection_feedback(inventory, job_ref=self.job, uploads=self.membership,
+        feedback = inspection_feedback(inventory, source=SourceRef(self.ref), job_ref=self.job, uploads=self.membership,
                                        secrets=("fixture-credential",))
         document = feedback_document(feedback)
         self.assertIn(local_value, document["issues"][0]["diagnostic"]["message"])

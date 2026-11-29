@@ -79,7 +79,7 @@ class WorkerCase(unittest.TestCase):
         if response['outcome'] == 'inspected':
             inventory = INVENTORY_CODEC.decode(response['facts'].encode('utf-8'))
             response['facts'] = feedback_document(inspection_feedback(
-                inventory, job_ref='job:fixture', uploads=uploads, secrets=(),
+                inventory, source=SourceRef(**arguments['source']), job_ref='job:fixture', uploads=uploads, secrets=(),
             ))
         elif response['outcome'] == 'input_rejected':
             if operation == 'inspect':
