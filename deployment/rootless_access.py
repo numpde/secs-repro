@@ -40,8 +40,9 @@ def _identity_owner(bundle: Path):
     for name, module in tuple(sys.modules.items()):
         if name.split(".", 1)[0] in ("acquisition_tool", "linux_idmap"):
             origin = getattr(module, "__file__", None)
-            if (_IDENTITY_MANIFEST is None or origin is None
-                    or not Path(origin).resolve().is_relative_to(bundle)):
+            origins = (origin,) if origin is not None else tuple(getattr(module, "__path__", ()))
+            if (_IDENTITY_MANIFEST is None or not origins
+                    or any(not Path(path).resolve().is_relative_to(bundle) for path in origins)):
                 raise RuntimeError(f"Cannot map deployment identity: {name} was loaded before admission or outside the verified source.")
     sys.path.insert(0, str(bundle))
     previous_bytecode = sys.dont_write_bytecode
@@ -205,6 +206,21 @@ def private_owner_acl(path: Path, *, owner_permissions: str) -> bool:
     expected = (f"user::{owner_permissions}", "group::---", "other::---")
     return (_acl(path) == expected
             and stat.S_IMODE(path.lstat().st_mode) == (_mode(owner_permissions) << 6))
+
+
+def revoke_mapped_directory_access(path: Path, mapped_id: int) -> None:
+    """End an explicit secret installation's temporary directory write grant."""
+    if private_owner_acl(path, owner_permissions="rwx"):
+        return
+    if (path.lstat().st_uid != os.getuid()
+            or mapped_acl_permissions(path, "rwx", mapped_id) != "rwx"):
+        raise ValueError(f"Cannot revoke temporary secret installation access: unexpected ACL on {path}.")
+    result = subprocess.run(
+        ("setfacl", "--physical", "--set", "u::rwx,g::---,o::---", "--", str(path)),
+        env={"PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10,
+    )
+    if result.returncode or not private_owner_acl(path, owner_permissions="rwx"):
+        raise ValueError(f"Secret installation could not restore operator-only access to {path}.")
 
 
 def mapped_acl_permissions(path: Path, owner_permissions: str, mapped_id: int) -> str | None:

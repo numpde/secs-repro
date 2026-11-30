@@ -25,7 +25,7 @@ from deployment.templates import (
 )
 from deployment.rootless_access import (
     grant_private_access, mapped_acl_permissions, mapped_ids, private_acl, private_owner_acl,
-    set_mapped_access,
+    revoke_mapped_directory_access, set_mapped_access,
 )
 
 # The host deployment adapter and the provider consume the same endpoint rules.
@@ -48,6 +48,74 @@ _GPU_UUID = re.compile(
     r"GPU-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
+
+
+def _runtime_credentials_directory(plan: dict) -> Path | None:
+    """Consume Compose's host-only selection; Compose rejects a declared empty value."""
+    value = plan.get("x-secs-runtime-credentials-directory", "")
+    if value == "":
+        return None
+    if type(value) is not str:
+        raise ValueError("Runtime credential directory must be an absolute host path.")
+    path = Path(value)
+    if (not path.is_absolute() or ".." in path.parts
+            or any(character in value for character in (",", "\n", "\r"))):
+        raise ValueError("Runtime credential directory requires an absolute path safe for an individual Docker bind.")
+    return path
+
+
+def _direct_credentials_selected(project: ComposeProject, config: Path) -> bool:
+    """Ask Compose about selection without requiring initialized images or model inputs."""
+    _private_input(config / "deployment.env")
+    environment = project.command(
+        "compose", "--project-name", project.name, "--project-directory", str(project.repository),
+        "--env-file", str(config / "deployment.env"),
+        "--file", str(project.repository / "compose/provider.yml"),
+        "config", "--environment", "--no-interpolate",
+    )
+    prefix = "RUNTIME_CREDENTIALS_DIRECTORY="
+    for line in environment.decode("utf-8").splitlines():
+        if line.startswith(prefix):
+            if line == prefix:
+                raise ValueError("RUNTIME_CREDENTIALS_DIRECTORY was selected but is empty; choose an absolute host directory.")
+            return True
+    return False
+
+
+def _admit_direct_credentials(project: ComposeProject, plan: dict) -> None:
+    """Read exact individual binds through the selected SDK before deployment mutations."""
+    directory = _runtime_credentials_directory(plan)
+    if directory is None:
+        return
+    _private_directory(directory)
+    if not private_owner_acl(directory, owner_permissions="rwx"):
+        raise ValueError(f"Runtime credential directory must be operator-only with mode 0700: {directory}")
+    provider = plan["services"]["provider"]
+    arguments = [
+        "run", "--rm", "--pull", "never", "--network", "none", "--read-only",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+        "--pids-limit", "16", "--cpus", "1", "--memory", "128m", "--memory-swap", "128m",
+        "--user", provider["user"],
+    ]
+    if provider.get("userns_mode") is not None:
+        arguments.extend(("--userns", provider["userns_mode"]))
+    targets = []
+    for mount in provider["volumes"]:
+        target = mount["target"]
+        if target.startswith("/run/secrets/provider/"):
+            source = Path(mount["source"])
+            if source.resolve(strict=True) != source or not stat.S_ISREG(source.lstat().st_mode):
+                raise ValueError(f"Runtime credential bind must select a real regular file: {source}")
+            arguments.extend(("--mount", f"type=bind,src={source},dst={target},readonly"))
+            targets.append(target)
+    project.command(
+        *arguments, "--entrypoint", "python", provider["image"], "-I", "-B", "-c",
+        "import sys; from provider_core.startup_file import read_startup_file; "
+        "[read_startup_file(path, maximum_bytes=65536, secret=True) for path in sys.argv[1:]]",
+        *targets,
+    )
+
+
 def _toml_document(path: Path) -> dict:
     """Read one strict private TOML table without exposing its contents."""
     try:
@@ -321,14 +389,17 @@ def _update_deployment_locked(repository: Path, name: str, project: ComposeProje
     if os.path.lexists(config / "old-api-retirement.json"):
         raise ValueError("Cannot update deployment: old API retirement is incomplete; finish its retained cleanup first.")
     state = repository / "secrets/deployments" / name
-    required = [config / "provider.toml", config / "worker.toml", state / "provider.signing.private.json"]
-    if _interpreter_enabled(config, plan["services"]["worker"]):
-        required.extend(state / endpoint.key_file.name for endpoint in _interpreter_endpoints(config))
+    required = [config / "provider.toml", config / "worker.toml"]
+    if _runtime_credentials_directory(plan) is None:
+        required.append(state / "provider.signing.private.json")
+        if _interpreter_enabled(config, plan["services"]["worker"]):
+            required.extend(state / endpoint.key_file.name for endpoint in _interpreter_endpoints(config))
     for path in required:
         _private_input(path)
     if any(os.path.lexists(state / part) for part in ("state", "sources", "socket")):
         raise ValueError("Old host runtime directories remain; preserve their state before updating this deployment.")
     _admit_runtime_volumes(project, plan, name)
+    _admit_direct_credentials(project, plan)
     stopped = project.stop()
     if any(record["State"]["Running"] for record in stopped.values()):
         raise RuntimeError("Provider update stopped without confirming every deployment service is stopped.")
@@ -436,8 +507,9 @@ def _render_deployment(repository: Path, name: str, config: Path, network: dict,
     plan = base_recipe.render(
         repository / "compose/provider.yml", config / "deployment.env", environment,
     )
+    credentials_directory = _runtime_credentials_directory(plan) or state / "runtime"
     _apply_provider_network(plan, name, network)
-    _apply_shared_grants(plan, project, config, state)
+    _apply_shared_grants(plan, project, config, credentials_directory)
     worker = plan["services"]["worker"]
     worker.setdefault("environment", {}).update({"SECS_WORKER_DEVICE": worker_device,
                                                 "SECS_MOCK_INDEX": "1" if mock_index else "0",
@@ -445,7 +517,7 @@ def _render_deployment(repository: Path, name: str, config: Path, network: dict,
     provider = plan["services"]["provider"]
     if _interpreter_enabled(config, worker):
         for key in sorted({endpoint.key_file.name for endpoint in _interpreter_endpoints(config)}):
-            provider["volumes"].append({"type": "bind", "source": str(state / "runtime" / key),
+            provider["volumes"].append({"type": "bind", "source": str(credentials_directory / key),
                                         "target": f"/run/secrets/provider/interpreters/{key}",
                                         "read_only": True, "bind": {"create_host_path": False}})
     provider.setdefault("environment", {}).update({"SECS_MOCK_INDEX": "1" if mock_index else "0",
@@ -716,6 +788,34 @@ def install_secret(repository: Path, name: str, filename: str, source: Path) -> 
     if filename != "provider.signing.private.json" and re.fullmatch(r"[a-z0-9][a-z0-9_-]*\.key", filename) is None:
         raise ValueError("Secret installation accepts only the provider credential or interpreter key.")
     content = _private_file(source.resolve(strict=True))
+    project = _project(repository, name)
+    if _direct_credentials_selected(project, config):
+        plan = render_deployment(repository, name)
+        directory = _runtime_credentials_directory(plan)
+        _ensure_private_parent(directory)
+        _private_directory(directory)
+        if not private_owner_acl(directory, owner_permissions="rwx"):
+            raise ValueError(f"Secret installation requires an operator-only directory with mode 0700: {directory}")
+        provider = plan["services"]["provider"]
+        uid, gid = (int(value) for value in provider["user"].split(":"))
+        mapped, _ = mapped_ids(project, provider["image"], uid, gid, provider.get("userns_mode"))
+        primary_error = None
+        try:
+            _ensure_mapped_directory(directory, mapped, "rwx", owner_uid=os.getuid())
+            _publish_runtime_secret(project, provider, directory, filename, content)
+        except BaseException as error:
+            primary_error = error
+            error.add_note("Explicit installation may have published the runtime file; original secrets were retained.")
+            raise
+        finally:
+            try:
+                revoke_mapped_directory_access(directory, mapped)
+            except BaseException as cleanup_error:
+                if primary_error is None:
+                    raise
+                raise BaseExceptionGroup("Runtime secret installation and access revocation both failed.",
+                                         [primary_error, cleanup_error]) from None
+        return directory / filename
     state = _state_root(repository, name)
     destination = state / filename
     _publish_new_file(destination, content)
@@ -755,15 +855,20 @@ def start_deployment(repository: Path, name: str, mock_index_selection: bool | N
         )
         raise
     state = repository / "secrets/deployments" / name
-    required = [config / "provider.toml", config / "worker.toml", state / "provider.signing.private.json"]
-    if _interpreter_enabled(config, plan["services"]["worker"]):
-        required.extend(state / endpoint.key_file.name for endpoint in _interpreter_endpoints(config))
+    required = [config / "provider.toml", config / "worker.toml"]
+    direct_credentials = _runtime_credentials_directory(plan) is not None
+    if not direct_credentials:
+        required.append(state / "provider.signing.private.json")
+        if _interpreter_enabled(config, plan["services"]["worker"]):
+            required.extend(state / endpoint.key_file.name for endpoint in _interpreter_endpoints(config))
     for path in required:
         _private_input(path)
     if any(os.path.lexists(state / part) for part in ("state", "sources", "socket")):
         raise ValueError("Old host runtime directories remain; drain the old deployment and preserve its state before selecting the new volumes.")
     _admit_runtime_volumes(project, plan, name)
     access = _grant_runtime_inputs(project, plan, repository, name)
+    if direct_credentials:
+        return project.start(plan)
     runtime_directory = state / "runtime"
     runtime_required = [runtime_directory / "provider.signing.private.json"]
     if _interpreter_enabled(config, plan["services"]["worker"]):
@@ -779,7 +884,7 @@ def start_deployment(repository: Path, name: str, mock_index_selection: bool | N
     return project.start(plan)
 
 
-def _apply_shared_grants(plan, project, config, state):
+def _apply_shared_grants(plan, project, config, credentials_directory):
     """Consume the SDK's shared socket grants alongside SECS-owned inputs."""
     document = _toml_document(config / "provider.toml")
     if document.get("schema_id") != "secs.provider.config.v5":
@@ -797,7 +902,7 @@ def _apply_shared_grants(plan, project, config, state):
     provider = plan["services"]["provider"]
     mounts = list(projection["mounts"])
     mounts.append(
-        {"type": "bind", "source": str(state / "runtime/provider.signing.private.json"),
+        {"type": "bind", "source": str(credentials_directory / "provider.signing.private.json"),
          "target": "/run/secrets/provider/provider.signing.private.json",
          "read_only": True, "bind": {"create_host_path": False}},
     )
@@ -971,14 +1076,16 @@ def _grant_runtime_inputs(project: ComposeProject, plan: dict, repository: Path,
     image = provider["image"]
     mapped, mapped_gid = mapped_ids(project, image, container_uid, container_gid, provider.get("userns_mode"))
     config = configuration_directory(repository, name)
+    direct_credentials = _runtime_credentials_directory(plan) is not None
+    _admit_direct_credentials(project, plan)
     state = repository / "secrets/deployments" / name
-    _state_root(repository, name)
 
     for directory in (config.parent, config):
         _ensure_mapped_directory(directory, mapped, "--x", owner_uid=os.getuid())
-    _ensure_mapped_directory(state.parent.parent, mapped, "--x", owner_uid=os.getuid())
-    _ensure_mapped_directory(state.parent, mapped, "--x", owner_uid=os.getuid())
-    _ensure_mapped_directory(state, mapped, "--x", owner_uid=os.getuid())
+    if not direct_credentials:
+        _state_root(repository, name)
+        for directory in (state.parent.parent, state.parent, state):
+            _ensure_mapped_directory(directory, mapped, "--x", owner_uid=os.getuid())
 
     provider_config = config / "provider.toml"
     _ensure_mapped_file(provider_config, mapped, owner_uid=os.getuid())
@@ -1025,6 +1132,9 @@ def _grant_runtime_inputs(project: ComposeProject, plan: dict, repository: Path,
                   and not target.startswith("/run/secrets/provider/interpreters/")):
                 _ensure_mapped_file(source, mapped, owner_uid=os.getuid())
 
+    if direct_credentials:
+        return {"mapped_uid": mapped, "mapped_gid": mapped_gid, "secret_copies": {}}
+
     secret_paths = [state / "provider.signing.private.json"]
     secret_paths.extend(state / name for name in sorted({endpoint.key_file.name for endpoint in endpoints}))
     for source in secret_paths:
@@ -1046,26 +1156,7 @@ def _grant_runtime_inputs(project: ComposeProject, plan: dict, repository: Path,
     try:
         _ensure_mapped_directory(runtime_directory, mapped, "rwx", owner_uid=os.getuid())
         for source in secret_paths:
-            arguments = [
-                "run", "--rm", "--interactive", "--pull", "never", "--network", "none", "--read-only",
-                "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-                "--pids-limit", "16", "--cpus", "1", "--memory", "128m", "--memory-swap", "128m",
-                "--user", f"{container_uid}:{container_gid}",
-                "--mount", f"type=bind,src={runtime_directory},dst=/run/output",
-            ]
-            if provider.get("userns_mode") is not None:
-                arguments.extend(("--userns", provider["userns_mode"]))
-            try:
-                raw = project.command(
-                    *arguments, "--entrypoint", "python", image, "-I", "-B", "/opt/provider/copy_deployment_secrets.py",
-                    "/run/output", source.name, input=_private_file(source),
-                )
-                result = json.loads(raw)
-            except (json.JSONDecodeError, UnicodeDecodeError) as error:
-                raise ValueError("Cannot publish mapped-UID deployment secret copy: helper status is invalid.") from error
-            if type(result) is not dict or set(result) != {source.name} or result[source.name] not in {"created", "reused"}:
-                raise ValueError("Cannot publish mapped-UID deployment secret copy: helper status is incomplete.")
-            copied.update(result)
+            copied.update(_publish_runtime_secret(project, provider, runtime_directory, source.name, _private_file(source)))
         for source in secret_paths:
             destination = runtime_directory / source.name
             metadata = destination.lstat()
@@ -1089,6 +1180,30 @@ def _grant_runtime_inputs(project: ComposeProject, plan: dict, repository: Path,
                 else:
                     raise ValueError("Cannot grant deployment access: runtime secret directory ACL could not be narrowed.") from cleanup_error
     return {"mapped_uid": mapped, "mapped_gid": mapped_gid, "secret_copies": copied}
+
+
+def _publish_runtime_secret(project: ComposeProject, provider: dict, directory: Path,
+                            filename: str, content: bytes) -> dict:
+    """Stream one explicit installation or legacy copy through the existing runtime writer."""
+    arguments = [
+        "run", "--rm", "--interactive", "--pull", "never", "--network", "none", "--read-only",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+        "--pids-limit", "16", "--cpus", "1", "--memory", "128m", "--memory-swap", "128m",
+        "--user", provider["user"], "--mount", f"type=bind,src={directory},dst=/run/output",
+    ]
+    if provider.get("userns_mode") is not None:
+        arguments.extend(("--userns", provider["userns_mode"]))
+    try:
+        raw = project.command(
+            *arguments, "--entrypoint", "python", provider["image"], "-I", "-B", "/opt/provider/copy_deployment_secrets.py",
+            "/run/output", filename, input=content,
+        )
+        result = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ValueError("Cannot publish runtime secret: installation helper status is invalid.") from error
+    if type(result) is not dict or set(result) != {filename} or result[filename] not in {"created", "reused"}:
+        raise ValueError("Cannot publish runtime secret: installation helper status is incomplete.")
+    return result
 
 
 def _status(records: dict) -> dict:

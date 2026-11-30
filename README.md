@@ -12,8 +12,25 @@ Each named deployment keeps its shared socket grant in
 `config/deployments/<name>/provider.toml` under `[shared]`: set the project name
 and socket group ID to the values used by the shared services. These select the
 API proxy and outbox volumes. The same file selects that provider's API identity.
-The grant values are nonsecret; the signing credential remains in
-`secrets/deployments/<name>` and is installed separately.
+The grant values are nonsecret. Select direct runtime credentials with the optional
+absolute `RUNTIME_CREDENTIALS_DIRECTORY` in that deployment's `deployment.env`,
+alongside its image pins and host data paths. Local `secs-fw-a` uses
+`/home/ra/.local/share/nmr/credentials/dev-local/secs-fw-a`.
+Prepare the parent directories as operator-owned `0700` directories, then explicitly
+install `provider.signing.private.json` and the selected interpreter keys with the
+install commands below and `DOCKER_CONTEXT=science`. Installation uses the selected
+provider image and actual UID mapping, writes runtime-owned `0400` files, and restores
+the credential directory to operator-only `0700`. It refuses different existing bytes.
+Startup binds each file read-only and checks it through the SDK before changing
+deployment state; it never copies into a selected direct directory or falls back if
+that directory is missing or invalid. Issuer originals and old runtime files remain.
+For deployments not yet selecting this directory, the older
+`secrets/deployments/<name>` installation and per-start runtime-copy path remain.
+This is a migration boundary for those saved deployments.
+Use `make provider/credential/install DEPLOYMENT=<name> SOURCE=/absolute/path/to/credential`
+for an explicit signing-credential installation. Rotation requires a newly issued
+credential, explicit installation and bind recreation, then a signed check; review
+pending outbox dependence before retiring the old credential. Startup does not rotate keys.
 For an existing v4 deployment, move its interpreter URL, model, reasoning effort
 and optional CA selection to a new `interpreter.d/00-primary.toml` based on the
 example. Create `config/deployments/<name>/interpreter.d` with mode `0700`, copy
@@ -28,6 +45,7 @@ SOURCE=/absolute/path/to/key`; installation does not replace existing secrets.
 Additional endpoint files are tried in filename order. Perform this configuration
 migration before updating the deployment. Hello-only and mock-runner deployments
 do not require interpreter endpoint files or keys.
+The direct-credential preflight checks the SDK's file ownership, mode and size rules.
 The update preflight checks that endpoint files and selected keys exist, but the
 new provider validates model URLs, key contents and TLS trust when it starts,
 after the old deployment has drained. Check those settings before an update.

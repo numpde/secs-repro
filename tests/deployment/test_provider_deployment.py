@@ -945,6 +945,8 @@ class ProviderDeploymentTests(unittest.TestCase):
                         raise OSError("publication sync failed")
 
                 with patch("deployment.provider_deployment.__file__", str(root / "deployment/cli.py")), patch(
+                    "deployment.provider_deployment._direct_credentials_selected", return_value=False,
+                ), patch(
                     "deployment.templates._sync_directory", side_effect=sync_after_link,
                 ), patch.object(TemporaryDirectory, "_rmtree", side_effect=OSError("staging cleanup denied")), \
                         redirect_stderr(output):
@@ -1002,11 +1004,12 @@ class ProviderDeploymentTests(unittest.TestCase):
             source = root / "source"
             source.write_text("test-only credential bytes")
             source.chmod(0o600)
-            installed = install_secret(root, "production", "provider.signing.private.json", source)
-            self.assertEqual(installed.read_bytes(), source.read_bytes())
-            self.assertEqual(installed.stat().st_mode & 0o777, 0o600)
-            with self.assertRaises(FileExistsError):
-                install_secret(root, "production", "provider.signing.private.json", source)
+            with patch("deployment.provider_deployment._direct_credentials_selected", return_value=False):
+                installed = install_secret(root, "production", "provider.signing.private.json", source)
+                self.assertEqual(installed.read_bytes(), source.read_bytes())
+                self.assertEqual(installed.stat().st_mode & 0o777, 0o600)
+                with self.assertRaises(FileExistsError):
+                    install_secret(root, "production", "provider.signing.private.json", source)
             self.assertTrue(source.exists())
 
 

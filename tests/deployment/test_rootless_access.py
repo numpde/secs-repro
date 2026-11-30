@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from types import ModuleType
@@ -131,6 +132,25 @@ class RootlessAccessTests(unittest.TestCase):
         with patch.object(rootless_access, "_IDENTITY_MANIFEST", None), patch.dict(sys.modules, {"linux_idmap": preload}):
             with self.assertRaisesRegex(RuntimeError, "loaded before admission"):
                 rootless_access._identity_owner(bundle)
+
+    def test_owner_rejects_a_namespace_with_an_external_search_location(self):
+        bundle = Path(__file__).resolve().parents[2] / "tools/bootstrap/acquisition"
+        rootless_access._identity_owner(bundle)
+        namespace = ModuleType("acquisition_tool.foreign_namespace")
+        namespace.__path__ = [str(bundle / "acquisition_tool/validation"), "/tmp/foreign"]
+        with patch.dict(sys.modules, {namespace.__name__: namespace}):
+            with self.assertRaisesRegex(RuntimeError, "outside the verified source"):
+                rootless_access._identity_owner(bundle)
+
+    def test_verified_identity_owner_can_be_reused_after_its_namespace_imports(self):
+        result = subprocess.run(
+            (sys.executable, "-B", "-c",
+             "from pathlib import Path; from deployment.rootless_access import _identity_owner; "
+             "bundle=Path('tools/bootstrap/acquisition').resolve(); "
+             "owner=_identity_owner(bundle); assert _identity_owner(bundle) is owner"),
+            cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_owner_rejects_a_changed_verified_snapshot(self):
         bundle = Path(__file__).resolve().parents[2] / "tools/bootstrap/acquisition"
