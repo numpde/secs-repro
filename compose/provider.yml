@@ -1,5 +1,8 @@
 # Adapted from nmrpeak-repro: the provider owns network credentials; the
 # scientific worker has no network and receives only private input paths.
+# Absence keeps unmigrated deployments; a declared empty directory must fail.
+x-secs-runtime-credentials-directory: ${RUNTIME_CREDENTIALS_DIRECTORY+${RUNTIME_CREDENTIALS_DIRECTORY:?Runtime credential directory must not be empty}}
+
 services:
   provider:
     image: "${PROVIDER_IMAGE_REF:?set the built provider image ID}"

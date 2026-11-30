@@ -124,3 +124,20 @@ Docker-managed volumes; the shared API route and delivery queue remain separatel
 [GPU selection and checks after host software upgrades](notes/004_provider_execution.txt).
 
 [Terminal outcome policy](src/secs_inference/provider/outcomes.py).
+
+
+Direct runtime credential files can be selected with an absolute
+`RUNTIME_CREDENTIALS_DIRECTORY` in the named deployment's `deployment.env`.
+Compose owns dotenv interpolation; a declared empty or invalid directory refuses
+before grants, drain or pin changes. An absent selection preserves older saved
+deployments, including installation before image pins are selected.
+
+On ProArt the prepared production directory is
+`/home/ra/.local/share/nmr/credentials/run/secs-pa-a`. Its directory stays operator
+owned with mode0700; signing and interpreter runtime files have the actual mapped
+provider owner and mode0400. Explicit credential/key installation reuses the
+existing runtime writer and temporarily grants directory access, then revokes it.
+Normal startup binds each file individually read-only and checks it through the
+selected SDK; it does not recopy direct files. Keep issuer originals and old
+runtime files. Preparing this configuration does not change an existing running
+generation's bindings: service recreation needs separate rollout authorization.

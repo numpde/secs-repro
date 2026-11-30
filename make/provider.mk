@@ -29,6 +29,7 @@ endef
 DOCKER_MAKE_TARGETS += provider/deployment/config provider/deployment/grant provider/deployment/up provider/deployment/status \
 	provider/deployment/down provider/deployment/retire-api provider/logs test/deployment/e2e
 DOCKER_MAKE_TARGETS += provider/deployment/update test/deployment/acquisition-network
+DOCKER_MAKE_TARGETS += provider/credential/install provider/interpreter-key/install
 provider/deployment/init provider/deployment/config provider/deployment/grant provider/deployment/up provider/deployment/update provider/deployment/status provider/deployment/down provider/deployment/retire-api provider/logs: private export DEPLOYMENT_INPUT := $(value DEPLOYMENT)
 provider/deployment/init: private export SECS_WORKER_TARGET := $(if $(filter command line,$(origin TARGET)),$(value TARGET),)
 provider/deployment/init: private export SECS_USE_MOCK_INDEX := $(if $(filter command line,$(origin USE_MOCK_INDEX)),$(value USE_MOCK_INDEX),0)
