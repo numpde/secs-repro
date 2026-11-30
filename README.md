@@ -33,7 +33,7 @@ new provider validates model URLs, key contents and TLS trust when it starts,
 after the old deployment has drained. Check those settings before an update.
 The launcher borrows the independently managed API proxy and outbox sockets.
 `network.toml` separately controls interpreter and upload-store egress.
-The public dependency declarations select provider-core 0.11.0,
+The public dependency declarations select provider-core 0.12.0,
 nmr-diagnostics 0.1.1 and nmr-input 0.2.3 on Python 3.14. The API and native
 environments use separate locks; the native environment omits API-only extras.
 The SDK includes a bounded structured diagnostic beside the existing failure
@@ -60,6 +60,10 @@ headroom. This cap counts against the 64 GiB worker memory limit; it does not
 reserve memory or partition storage. This allowance is an operating policy;
 storage exhaustion remains an operational failure. Larger source or reader
 limits need a corresponding deployment-capacity review.
+Deployment preflight checks the selected images' upload and reader allowances
+against the actual scratch mount and worker memory limit before changing grants,
+image pins or services. Failures retain operator diagnostics privately. This
+checks declared storage needs, not model memory peaks or available host RAM.
 
 Source copies have a fixed deadline of `execution.work_seconds` (1800 seconds by
 default), set once for each acknowledged Attempt before acquisition. Reads and

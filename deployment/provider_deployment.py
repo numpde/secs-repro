@@ -42,6 +42,8 @@ TEMPLATES = {
     "network.toml": Path("config/network.toml.example"),
 }
 _IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
+# Other native/model files share the source tmpfs; this is an allowance, not reserved RAM.
+_SOURCE_WORKING_BYTES = 64 * 1024 * 1024
 _GPU_UUID = re.compile(
     r"GPU-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -468,6 +470,8 @@ def _render_deployment(repository: Path, name: str, config: Path, network: dict,
         plan["services"]["worker"]["deploy"] = {"resources": {"reservations": {"devices": [
             {"driver": "nvidia", "device_ids": [gpu_uuid], "capabilities": ["gpu"]}
         ]}}}
+    if _interpreter_enabled(config, worker):
+        _require_source_capacity(project, plan, config)
     return plan
 
 
@@ -818,17 +822,60 @@ def _add_mount_grants(provider, mounts):
 
 def _sdk_grants(project, image, project_name, gid):
     """Construct the shared SDK grant from provider-owned project and group settings."""
-    raw = project.command(
-        "run", "--rm", "--pull", "never", "--network", "none", "--read-only",
-        "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-        "--pids-limit", "16", "--cpus", "1", "--memory", "128m", "--memory-swap", "128m",
-        "--user", f"{os.getuid()}:{os.getgid()}", "--env", "PROVIDER_CORE_IN_CONTAINER=1",
-        "--entrypoint", "python", image, "-I", "-B", "-c",
+    raw = _image_probe(
+        project, image,
         "import json, sys; from provider_core.shared_grants import SharedGrants; "
         "print(json.dumps(SharedGrants(sys.argv[1], int(sys.argv[2])).compose(), sort_keys=True))",
         project_name, str(gid),
     )
     return json.loads(raw)
+
+
+def _image_probe(project, image, program, *arguments, input=None):
+    """Read selected installed-image facts without host mounts or network access."""
+    return project.command(
+        "run", "--rm", *(("--interactive",) if input is not None else ()),
+        "--pull", "never", "--network", "none", "--read-only",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+        "--pids-limit", "16", "--cpus", "1", "--memory", "128m", "--memory-swap", "128m",
+        "--user", f"{os.getuid()}:{os.getgid()}", "--env", "PROVIDER_CORE_IN_CONTAINER=1",
+        "--entrypoint", "python", image, "-I", "-B", "-c", program, *arguments,
+        input=input,
+    )
+
+
+def _require_source_capacity(project, plan, config):
+    """Check actual API/reader policies before ACLs, pin writes, drain or startup."""
+    worker = plan["services"]["worker"]
+    staging = json.loads(_image_probe(
+        project, worker["image"],
+        "import json; from secs_inference.provider.worker_model import source_staging_bytes; "
+        "print(json.dumps(source_staging_bytes()))",
+    ))
+    request = {
+        "configuration": _private_file(config / "provider.toml").decode("utf-8"),
+        "service": worker,
+        "scratch_path": worker["environment"]["SECS_RUNNER_SCRATCH"],
+        "staging_bytes": staging,
+        "working_bytes": _SOURCE_WORKING_BYTES,
+    }
+    _image_probe(project, plan["services"]["provider"]["image"], """
+import json, sys
+from provider_core.deployment_capacity import require_source_capacity
+from provider_core.deployment_errors import SourceCapacityRejected
+from provider_core.diagnostics import failure_evidence
+from secs_inference.provider.config import decode_provider_config
+from secs_inference.provider.configuration_error import ConfigurationError
+request = json.load(sys.stdin)
+try:
+    configuration = decode_provider_config(request['configuration'].encode('utf-8'))
+    require_source_capacity(request['service'], scratch_path=request['scratch_path'],
+        retained_bytes=configuration.execution.max_total_bytes,
+        staging_bytes=request['staging_bytes'], working_bytes=request['working_bytes'])
+except (SourceCapacityRejected, ConfigurationError) as failure:
+    print(json.dumps(failure_evidence(failure, secrets=())), file=sys.stderr)
+    raise SystemExit(2)
+""", input=json.dumps(request).encode("utf-8"))
 
 
 def _ensure_mapped_directory(path: Path, mapped_id: int, permissions: str, *, owner_uid: int,

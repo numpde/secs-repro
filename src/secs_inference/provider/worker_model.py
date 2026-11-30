@@ -87,9 +87,18 @@ class SecsJobAnalysis(sdk.Analysis["SecsContribution"]):
         self.input_adapter = None
 
 
+def _new_source_access(snapshots, directory):
+    return SourceAccess(snapshots, directory)
+
+
+def source_staging_bytes():
+    """Read the native reader's staging allowance without opening source files."""
+    return _new_source_access({}, Path("/tmp")).max_scope_bytes
+
+
 def _source_access(files):
     snapshots = files.read()
-    return SourceAccess({ref: snapshot.data for ref, snapshot in snapshots.items()}, Path(files.directory))
+    return _new_source_access({ref: snapshot.data for ref, snapshot in snapshots.items()}, Path(files.directory))
 
 
 class SecsContribution(sdk.Contribution):

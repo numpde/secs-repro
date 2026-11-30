@@ -98,7 +98,8 @@ test/deployment/e2e:
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"
 	@cd "$(REPOSITORY_ROOT)"
 	image=$$($(DOCKER_MAKE) --no-print-directory provider/image)
-	DEPLOYMENT_TEST_IMAGE="$$image" python3 -m unittest discover -v -s tests/deployment_e2e -p 'test_*.py'
+	native_image=$$($(DOCKER_MAKE) --no-print-directory packages/cpu/image)
+	DEPLOYMENT_TEST_IMAGE="$$image" DEPLOYMENT_NATIVE_TEST_IMAGE="$$native_image" python3 -m unittest discover -v -s tests/deployment_e2e -p 'test_*.py'
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 .PHONY: provider/wheelhouse provider/native-wheelhouse provider/wheelhouse/tool provider/image
