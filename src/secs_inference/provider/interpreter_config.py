@@ -2,13 +2,11 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-import re
 import tomllib
 
 
 
 INTERPRETER_DIRECTORY = Path('/run/config/provider/interpreter.d')
-KEY_DIRECTORY = Path('/run/secrets/provider/interpreters')
 
 
 class InterpreterConfigurationError(ValueError):
@@ -37,12 +35,14 @@ def decode_endpoint(name: str, raw: bytes) -> InterpreterEndpoint:
         if key in table and (type(table[key]) is not str or not table[key].strip()):
             raise InterpreterConfigurationError(f'Interpreter endpoint {name!r} field {key} must be nonempty text.')
     key_file = Path(table['key_file'])
-    if (str(key_file) != table['key_file'] or key_file.parent != KEY_DIRECTORY
-            or re.fullmatch(r'[a-z0-9][a-z0-9_-]*\.key', key_file.name) is None):
-        raise InterpreterConfigurationError(f'Interpreter endpoint {name!r} key_file must name an installed interpreter key.')
+    if (key_file.name != table['key_file'] or key_file.suffix != '.key'):
+        raise InterpreterConfigurationError(f'Interpreter endpoint {name!r} key_file must name a sibling key file.')
+    key_file = INTERPRETER_DIRECTORY / key_file
     ca_file = Path(table['ca_file']) if 'ca_file' in table else None
-    if ca_file is not None and (str(ca_file) != table['ca_file'] or ca_file.parent != INTERPRETER_DIRECTORY):
-        raise InterpreterConfigurationError(f'Interpreter endpoint {name!r} ca_file must name a file in interpreter.d.')
+    if ca_file is not None:
+        if ca_file.name != table['ca_file'] or table['ca_file'] in {'.', '..'}:
+            raise InterpreterConfigurationError(f'Interpreter endpoint {name!r} ca_file must name a sibling file.')
+        ca_file = INTERPRETER_DIRECTORY / ca_file
     return InterpreterEndpoint(name, table['url'], table['model'], key_file, ca_file, table.get('reasoning_effort'))
 
 

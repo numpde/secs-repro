@@ -2,6 +2,6 @@
 # Additional *.toml files are selected in filename order.
 url = "https://model.example.test/v1/chat/completions"
 model = "replace-with-deployment-model"
-key_file = "/run/secrets/provider/interpreters/primary.key"
+key_file = "00-primary.key"
 # reasoning_effort = "none"
-# ca_file = "/run/config/provider/interpreter.d/ca.crt"
+# ca_file = "ca.crt"

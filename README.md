@@ -15,13 +15,15 @@ API proxy and outbox volumes. The same file selects that provider's API identity
 The grant values are nonsecret. Select direct runtime credentials with the optional
 absolute `RUNTIME_CREDENTIALS_DIRECTORY` in that deployment's `deployment.env`,
 alongside its image pins and host data paths. Local `secs-fw-a` uses
-`/home/ra/.local/share/nmr/credentials/dev-local/secs-fw-a`.
-Prepare the parent directories as operator-owned `0700` directories, then explicitly
-install `provider.signing.private.json` and the selected interpreter keys with the
-install commands below and `DOCKER_CONTEXT=science`. Installation uses the selected
-provider image and actual UID mapping, writes runtime-owned `0400` files, and restores
-the credential directory to operator-only `0700`. It refuses different existing bytes.
-Startup binds each file read-only and checks it through the SDK before changing
+`/home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/secs-fw-a`.
+That directory contains `credential.json` and the ordered endpoint TOMLs and
+sibling keys under `interpreters/provider/openai-chat-completions.d/`. Ancestors
+are operator-owned `0700`; the mounted endpoint directory is operator-owned
+with its mapped runtime group and mode `0750`. Files belong to the mapped runtime
+UID with mode `0400`. Provision the directory once; ordinary startup never stages keys.
+The signing installer uses the selected image and actual UID mapping and refuses
+different existing bytes. Startup binds the signer and selected endpoint directory
+read-only and checks them through the SDK before changing
 deployment state; it never copies into a selected direct directory or falls back if
 that directory is missing or invalid. Issuer originals and old runtime files remain.
 For deployments not yet selecting this directory, the older
@@ -32,16 +34,22 @@ for an explicit signing-credential installation. Rotation requires a newly issue
 credential, explicit installation and bind recreation, then a signed check; review
 pending outbox dependence before retiring the old credential. Startup does not rotate keys.
 For an existing v4 deployment, move its interpreter URL, model, reasoning effort
-and optional CA selection to a new `interpreter.d/00-primary.toml` based on the
-example. Create `config/deployments/<name>/interpreter.d` with mode `0700`, copy
-`config/interpreter.d/00-primary.toml.example` there as `00-primary.toml`, and
-set the copy to mode `0600`. If the old endpoint used `interpreter-ca.crt`, copy
-that certificate into `interpreter.d` and select its new container path in the
-endpoint file. Set `schema_id` to `secs.provider.config.v5`, move the interpretation
+and optional CA selection to `00-primary.toml` in that provider's installed
+endpoint directory, based on `config/interpreter.d/00-primary.toml.example`.
+The endpoint references `00-primary.key` as a sibling filename. Optional CA
+certificates also stay beside their endpoint TOML. Set `schema_id` to
+`secs.provider.config.v5`, move the interpretation
 timeout to `[interpreter].timeout_seconds`, and remove the old interpreter fields
-and `max_turns` from `[execution]`. Install the existing key under the selected
-name with `make provider/interpreter-key/install DEPLOYMENT=<name> KEY_NAME=primary.key
-SOURCE=/absolute/path/to/key`; installation does not replace existing secrets.
+and `max_turns` from `[execution]`. Install the existing key with the endpoint
+directory; the legacy single-key installer is not used for direct directories.
+For initial provisioning, the credential owner installs the reviewed endpoint
+TOML, its referenced key and optional CA as regular files into this directory.
+Use the provider's actual mapped host UID/GID (from the selected engine's
+`linux-idmap` result) for those files and mode `0400`. Keep the endpoint directory
+owned by the operator, set its group to that mapped GID and mode `0750`, and keep
+its ancestors mode `0700`. The provider does not own a second credential installer
+or copy these files on startup. These common-store inputs are already installed
+on fw and ProArt; do not substitute keys from another provider or API profile.
 Additional endpoint files are tried in filename order. Perform this configuration
 migration before updating the deployment. Hello-only and mock-runner deployments
 do not require interpreter endpoint files or keys.

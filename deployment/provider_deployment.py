@@ -31,6 +31,7 @@ from deployment.rootless_access import (
 # The host deployment adapter and the provider consume the same endpoint rules.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from secs_inference.provider.interpreter_config import read_endpoints
+from urllib.parse import urlsplit
 
 
 TEMPLATES = {
@@ -100,9 +101,16 @@ def _admit_direct_credentials(project: ComposeProject, plan: dict) -> None:
     if provider.get("userns_mode") is not None:
         arguments.extend(("--userns", provider["userns_mode"]))
     targets = []
+    interpreter = None
     for mount in provider["volumes"]:
         target = mount["target"]
-        if target.startswith("/run/secrets/provider/"):
+        if target == "/run/config/provider/interpreter.d":
+            source = Path(mount["source"])
+            if source.resolve(strict=True) != source or not source.is_dir():
+                raise ValueError(f"Runtime interpreter bind must select a real directory: {source}")
+            arguments.extend(("--mount", f"type=bind,src={source},dst={target},readonly"))
+            interpreter = target
+        elif target.startswith("/run/secrets/provider/"):
             source = Path(mount["source"])
             if source.resolve(strict=True) != source or not stat.S_ISREG(source.lstat().st_mode):
                 raise ValueError(f"Runtime credential bind must select a real regular file: {source}")
@@ -111,8 +119,11 @@ def _admit_direct_credentials(project: ComposeProject, plan: dict) -> None:
     project.command(
         *arguments, "--entrypoint", "python", provider["image"], "-I", "-B", "-c",
         "import sys; from provider_core.startup_file import read_startup_file; "
-        "[read_startup_file(path, maximum_bytes=65536, secret=True) for path in sys.argv[1:]]",
-        *targets,
+        "from pathlib import Path; from secs_inference.provider.interpreter_config import read_endpoints; "
+        "[read_startup_file(path, maximum_bytes=65536, secret=True) for path in sys.argv[2:]]; "
+        "endpoints = read_endpoints(Path(sys.argv[1]), read_startup_file) if sys.argv[1] else (); "
+        "[read_startup_file(endpoint.key_file, maximum_bytes=65536, secret=True) for endpoint in endpoints]",
+        interpreter or "", *targets,
     )
 
 
@@ -516,10 +527,18 @@ def _render_deployment(repository: Path, name: str, config: Path, network: dict,
                                                 "SECS_MOCK_RUNNER": "1" if mock_runner else "0"})
     provider = plan["services"]["provider"]
     if _interpreter_enabled(config, worker):
-        for key in sorted({endpoint.key_file.name for endpoint in _interpreter_endpoints(config)}):
-            provider["volumes"].append({"type": "bind", "source": str(credentials_directory / key),
-                                        "target": f"/run/secrets/provider/interpreters/{key}",
-                                        "read_only": True, "bind": {"create_host_path": False}})
+        if _runtime_credentials_directory(plan) is not None:
+            provider["volumes"].append({
+                "type": "bind",
+                "source": str(credentials_directory / "interpreters/provider/openai-chat-completions.d"),
+                "target": "/run/config/provider/interpreter.d",
+                "read_only": True, "bind": {"create_host_path": False},
+            })
+        else:
+            for key in sorted({endpoint.key_file.name for endpoint in _interpreter_endpoints(config)}):
+                provider["volumes"].append({"type": "bind", "source": str(credentials_directory / key),
+                                            "target": f"/run/config/provider/interpreter.d/{key}",
+                                            "read_only": True, "bind": {"create_host_path": False}})
     provider.setdefault("environment", {}).update({"SECS_MOCK_INDEX": "1" if mock_index else "0",
                                                    "SECS_MOCK_RUNNER": "1" if mock_runner else "0"})
     if mock_runner:
@@ -792,6 +811,14 @@ def install_secret(repository: Path, name: str, filename: str, source: Path) -> 
     if _direct_credentials_selected(project, config):
         plan = render_deployment(repository, name)
         directory = _runtime_credentials_directory(plan)
+        if filename == "provider.signing.private.json":
+            filename = "credential.json"
+        else:
+            raise ValueError(
+                "Install ordered interpreter TOMLs and their sibling keys together under "
+                f"{directory / 'interpreters/provider/openai-chat-completions.d'}; "
+                "the legacy single-key installer does not manage that directory."
+            )
         _ensure_private_parent(directory)
         _private_directory(directory)
         if not private_owner_acl(directory, owner_permissions="rwx"):
@@ -889,6 +916,12 @@ def _apply_shared_grants(plan, project, config, credentials_directory):
     document = _toml_document(config / "provider.toml")
     if document.get("schema_id") != "secs.provider.config.v5":
         raise ValueError("Provider configuration requires schema_id secs.provider.config.v5.")
+    if _runtime_credentials_directory(plan) is not None:
+        api = document["api"]
+        expected = (Path.home() / ".local/share/nmr/credentials" / urlsplit(api["origin"]).hostname
+                    / api["profile"] / api["provider_ref"].removeprefix("provider:"))
+        if credentials_directory != expected:
+            raise ValueError(f"Runtime credentials must select the configured API and provider namespace: {expected}")
     selection = document.get("shared")
     if type(selection) is not dict or set(selection) != {"project", "gid"}:
         raise ValueError("Provider configuration requires shared project and gid.")
@@ -902,7 +935,7 @@ def _apply_shared_grants(plan, project, config, credentials_directory):
     provider = plan["services"]["provider"]
     mounts = list(projection["mounts"])
     mounts.append(
-        {"type": "bind", "source": str(credentials_directory / "provider.signing.private.json"),
+        {"type": "bind", "source": str(credentials_directory / ("credential.json" if _runtime_credentials_directory(plan) is not None else "provider.signing.private.json")),
          "target": "/run/secrets/provider/provider.signing.private.json",
          "read_only": True, "bind": {"create_host_path": False}},
     )
@@ -1104,7 +1137,7 @@ def _grant_runtime_inputs(project: ComposeProject, plan: dict, repository: Path,
     for ca_filename in ca_filenames:
         _ensure_mapped_file(config / ca_filename, mapped, owner_uid=os.getuid())
     endpoints = ()
-    if _interpreter_enabled(config, worker):
+    if _interpreter_enabled(config, worker) and not direct_credentials:
         endpoints = _interpreter_endpoints(config)
         endpoint_directory = config / "interpreter.d"
         _ensure_mapped_directory(endpoint_directory, mapped, "r-x", owner_uid=os.getuid())
@@ -1124,7 +1157,7 @@ def _grant_runtime_inputs(project: ComposeProject, plan: dict, repository: Path,
                 continue
             target = mount.get("target")
             source = Path(mount["source"])
-            if target in {"/run/config/provider", "/run/config/worker/worker.toml"}:
+            if target in {"/run/config/provider", "/run/config/provider/interpreter.d", "/run/config/worker/worker.toml"}:
                 continue
             if target in {"/checkpoint", "/cache"}:
                 _ensure_mapped_tree(source, mapped, owner_uid=os.getuid())
