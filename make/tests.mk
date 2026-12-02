@@ -32,8 +32,7 @@ test/input/image:
 	fi
 	image=$$(cat "$$stage/image-id")
 	[[ $$image =~ ^sha256:[0-9a-f]{64}$$ ]] || { printf '%s\n' 'Docker returned an invalid test image ID.' >&2; exit 1; }
-	# Keep this untagged output pinned by its active receipt during retirement.
-	retire_images_after_operation "$(REPOSITORY_ROOT)"
+	# The outer test owner prunes images after borrowing this untagged output.
 	python3 -B make/work.py publish "$$run" --image-id-file "$$stage/image-id" --untagged
 	printf '%s\n' "$$image"
 
