@@ -202,6 +202,10 @@ thirty days. Run `make tmp/clean` explicitly, or install this checkout's daily
 user timer with `make tmp/timer/install`. Older layouts remain outside this
 cleanup's deletion authority pending their migration.
 
+The two provider E2E targets retain test status, image IDs, selected model-input
+identities and logs in dated test runs. Their records become terminal only after
+the target's CID cleanup confirms that every started container has retired.
+
 Image builds and Wheelhouse operations publish a failed record only after the
 existing engine owner establishes retirement. If interruption leaves retirement unconfirmed,
 the complete unfinished run remains protected; a Docker client exit alone does

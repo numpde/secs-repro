@@ -278,7 +278,12 @@ test/provider/mock-runner/e2e:
 	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"
 	provider_image=$$($(DOCKER_MAKE) --no-print-directory provider/image)
-	stage=$$(mktemp -d /tmp/secs-mock-runner-e2e.XXXXXXXX)
+	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
+	run=$$(python3 -B make/work.py begin --operation test --profile provider-mock-runner-e2e --engine "$$SECS_DOCKER_ENDPOINT" --output test.json --revision "$$revision")
+	stage="$$run/inputs/e2e"
+	mkdir -m 700 "$$stage"
+	umask 077
+	printf 'Test run: %s\n' "$$run" >&2
 	started=0
 	cleanup() {
 		status=$$?
@@ -288,17 +293,29 @@ test/provider/mock-runner/e2e:
 			fi
 			read -r container_id < "$$stage/container.cid" || true
 			[[ "$$container_id" =~ ^[a-f0-9]{64}$$ ]] || exit 1
-			if ! $(DOCKER) rm --force "$$container_id" >/dev/null; then
+			if ! $(DOCKER) rm --force "$$container_id" > "$$run/logs/container-removal.log" 2>&1; then
+				cat "$$run/logs/container-removal.log" >&2 || true
 				printf '%s\n' "Test container retirement is unconfirmed; retaining $$stage" >&2; exit 1
 			fi
 		fi
-		rm -rf -- "$$stage"
+		if [[ $$status == 0 ]]; then
+			printf '{"exit_status":0}\n' > "$$run/test.json"
+			python3 -B make/work.py complete "$$run" || status=$$?
+		else
+			if ! python3 -B make/work.py fail "$$run" --exit-status "$$status"; then
+				printf 'Could not publish the retired test failure; retained run: %s\n' "$$run" >&2
+			fi
+		fi
+		record=$${run%.in-progress}
+		if [[ -d $$run ]]; then record=$$run; elif [[ -d $$record.failed ]]; then record=$$record.failed; fi
+		printf 'Test record: %s\n' "$$record" >&2
 		if [[ $$status == 0 ]]; then retire_images_after_operation "$(REPOSITORY_ROOT)"; fi
 		exit "$$status"
 	}
 	trap cleanup EXIT
+	python3 -B -c 'import json,sys; print(json.dumps({"provider_image":sys.argv[1]}))' "$$provider_image" > "$$stage/inputs.json"
 	started=1
-	timeout --signal=TERM --kill-after=5s 30s $(DOCKER) run --cidfile "$$stage/container.cid" --init --pull never --network none --read-only \
+	if timeout --signal=TERM --kill-after=5s 30s $(DOCKER) run --cidfile "$$stage/container.cid" --init --pull never --network none --read-only \
 		--user "$(HOST_UID):$(HOST_GID)" --cap-drop ALL --security-opt no-new-privileges:true \
 		--pids-limit 64 --cpus 1 --memory 512m --memory-swap 512m \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 \
@@ -313,7 +330,11 @@ test/provider/mock-runner/e2e:
 		python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -B -m provider_core.process_worker &
 		runner=$$!
 		trap "kill $$runner 2>/dev/null || true; wait $$runner 2>/dev/null || true" EXIT
-		python -m unittest discover -v -s /tests -p test_mock_runner_e2e.py'
+		python -m unittest discover -v -s /tests -p test_mock_runner_e2e.py' > "$$run/logs/stdout.log" 2> "$$run/logs/stderr.log"; then test_status=0; else test_status=$$?; fi
+	printf '%s\n' "$$test_status" > "$$stage/test-exit-status"
+	if ! cat "$$run/logs/stdout.log"; then printf 'Could not replay test stdout; retained in %s\n' "$$run/logs/stdout.log" >&2; fi
+	if ! cat "$$run/logs/stderr.log" >&2; then printf 'Could not replay test stderr; retained in %s\n' "$$run/logs/stderr.log" >&2; fi
+	exit "$$test_status"
 # A single retained log file has no rotated files to compress. Override the
 # daemon's compression default so this bounded test logger works on either host.
 test/provider/e2e:
@@ -328,7 +349,12 @@ test/provider/e2e:
 	# Translate the host owner through the selected engine namespace, as Wheelhouse does.
 	controller_user=$$(python3 -B -m tools.engine_identity "$$provider_image")
 	worker_user=$$(python3 -B -m tools.engine_identity "$$cpu_image")
-	stage=$$(mktemp -d /tmp/secs-provider-e2e.XXXXXXXX)
+	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
+	run=$$(python3 -B make/work.py begin --operation test --profile provider-e2e --engine "$$SECS_DOCKER_ENDPOINT" --output test.json --revision "$$revision")
+	stage="$$run/inputs/e2e"
+	mkdir -m 700 "$$stage"
+	umask 077
+	printf 'Test run: %s\n' "$$run" >&2
 	worker_started=0
 	controller_started=0
 	cleanup() {
@@ -342,13 +368,27 @@ test/provider/e2e:
 			fi
 			read -r container_id < "$$stage/$$role.cid" || true
 			[[ "$$container_id" =~ ^[a-f0-9]{64}$$ ]] || exit 1
-			if test "$$status" -ne 0; then $(DOCKER) logs --tail 80 "$$container_id" >&2 || true; fi
-			if ! $(DOCKER) rm --force "$$container_id" >/dev/null; then
+			if test "$$status" -ne 0; then
+				$(DOCKER) logs --tail 80 "$$container_id" > "$$run/logs/$$role-container.log" 2>&1 || true
+				cat "$$run/logs/$$role-container.log" >&2 || true
+			fi
+			if ! $(DOCKER) rm --force "$$container_id" > "$$run/logs/$$role-removal.log" 2>&1; then
+				cat "$$run/logs/$$role-removal.log" >&2 || true
 				printf '%s\n' "$$role removal is unconfirmed; retaining $$stage" >&2
 				exit 1
 			fi
 		done
-		rm -rf -- "$$stage"
+		if [[ $$status == 0 ]]; then
+			printf '{"exit_status":0}\n' > "$$run/test.json"
+			python3 -B make/work.py complete "$$run" || status=$$?
+		else
+			if ! python3 -B make/work.py fail "$$run" --exit-status "$$status"; then
+				printf 'Could not publish the retired test failure; retained run: %s\n' "$$run" >&2
+			fi
+		fi
+		record=$${run%.in-progress}
+		if [[ -d $$run ]]; then record=$$run; elif [[ -d $$record.failed ]]; then record=$$record.failed; fi
+		printf 'Test record: %s\n' "$$record" >&2
 		if [[ $$status == 0 ]]; then retire_images_after_operation "$(REPOSITORY_ROOT)"; fi
 		exit "$$status"
 	}
@@ -359,6 +399,15 @@ test/provider/e2e:
 	chmod 600 "$$stage/socket/.owner-session.lock"
 	cache_dir=$$(realpath -e "$(MOLFORMER_CACHE)")
 	checkpoint_dir=$$(realpath -e "$(CHECKPOINT_DIRECTORY)")
+	python3 -B - "$$provider_image" "$$cpu_image" "$$checkpoint_dir/manifest.json" "$(MOLFORMER_LOCK)" "$$cache_dir" > "$$stage/inputs.json" <<'PYINPUTS'
+	import json, sys
+	from pathlib import Path
+	from tools.wheelhouse_inputs import digest
+	facts = {name: {'path': path, 'sha256': digest(Path(path))}
+	         for name, path in zip(('checkpoint_manifest', 'molformer_lock'), sys.argv[3:])}
+	facts.update(provider_image=sys.argv[1], worker_image=sys.argv[2], molformer_cache=sys.argv[5])
+	print(json.dumps(facts))
+	PYINPUTS
 	worker_started=1
 	$(DOCKER) run --cidfile "$$stage/worker.cid" --detach --init --pull never --network none --read-only \
 		--user "$$worker_user" --cap-drop ALL --security-opt no-new-privileges:true \
@@ -380,7 +429,7 @@ test/provider/e2e:
 		--entrypoint /bin/sh "$$cpu_image" \
 		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && mkdir -m 700 /tmp/native-scratch /tmp/native-status && printf "device = \"cpu\"\nmock_index = true\n" > /run/config/worker/worker.toml && chmod 600 /run/config/worker/worker.toml && exec python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --source-cache --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -B -m provider_core.process_worker' >/dev/null
 	controller_started=1
-	$(DOCKER) run --cidfile "$$stage/controller.cid" --init --pull never --network none --read-only \
+	if $(DOCKER) run --cidfile "$$stage/controller.cid" --init --pull never --network none --read-only \
 		--user "$$controller_user" --cap-drop ALL --security-opt no-new-privileges:true \
 		--pids-limit 64 --cpus 1 --memory 512m --memory-swap 512m \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 \
@@ -390,4 +439,8 @@ test/provider/e2e:
 		--mount type=bind,src="$$stage/socket",dst=/run/secs/worker,readonly \
 		--mount type=bind,src="$$stage/state",dst=/state \
 		--entrypoint python "$$provider_image" \
-		-m unittest discover -v -s /tests/e2e -p test_provider_e2e.py
+		-m unittest discover -v -s /tests/e2e -p test_provider_e2e.py > "$$run/logs/stdout.log" 2> "$$run/logs/stderr.log"; then test_status=0; else test_status=$$?; fi
+	printf '%s\n' "$$test_status" > "$$stage/test-exit-status"
+	if ! cat "$$run/logs/stdout.log"; then printf 'Could not replay test stdout; retained in %s\n' "$$run/logs/stdout.log" >&2; fi
+	if ! cat "$$run/logs/stderr.log" >&2; then printf 'Could not replay test stderr; retained in %s\n' "$$run/logs/stderr.log" >&2; fi
+	exit "$$test_status"
