@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.wheelhouse_inputs import capture, build_context
+from tools.wheelhouse_inputs import capture, build_context, operation_result, publish
 
 ROOT = Path(__file__).resolve().parents[2]
 stream_context = runpy.run_path(str(ROOT / 'tools/bootstrap/acquisition/acquisition_tool/context.py'))['stream_context']
@@ -23,6 +23,34 @@ def standalone_make_environment():
     return environment
 
 class SharedWheelhouseTests(unittest.TestCase):
+
+    def test_lock_receipt_preserves_the_bytes_published_before_a_later_replacement(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stage, destination = root / 'stage', root / 'published'
+            (stage / 'input/output').mkdir(parents=True)
+            destination.mkdir()
+            (stage / 'input/pyproject.toml').write_text('captured dependency declaration')
+            (stage / 'input/output/wheelhouse.lock').write_text('{"wheelhouse-lock":1}')
+            receipt = publish(stage / 'input', destination)
+            original_hash = hashlib.sha256((destination / 'wheelhouse.lock').read_bytes()).hexdigest()
+            (stage / 'published-lock.json').write_text(json.dumps(receipt))
+            worker = {'lock': '/output/wheelhouse.lock', 'packages': 1}
+            (stage / 'result-0.json').write_text(json.dumps(worker))
+            (destination / 'wheelhouse.lock').write_text('a later publication')
+            facts = operation_result(stage, 'lock')
+            self.assertEqual(facts['published_lock']['sha256'], original_hash)
+            self.assertNotEqual(original_hash, hashlib.sha256((destination / 'wheelhouse.lock').read_bytes()).hexdigest())
+            self.assertEqual(facts['results'], [worker])
+
+    def test_missing_worker_result_does_not_claim_completed_acquisition(self):
+        with TemporaryDirectory() as temporary:
+            stage = Path(temporary)
+            (stage / 'input').mkdir()
+            (stage / 'input/pyproject.toml').write_text('captured dependency declaration')
+            with self.assertRaisesRegex(ValueError, 'completed worker result'):
+                operation_result(stage, 'acquire')
+            self.assertEqual(operation_result(stage, 'prepare')['results'], [])
 
     def test_stream_contains_only_selected_bytes_and_rejects_changed_input(self):
         with TemporaryDirectory() as directory:

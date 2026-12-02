@@ -8,11 +8,15 @@ test/input/image:
 	cpu_packages_tag=$$($(DOCKER) image inspect --format 'secs-repro/packages-cpu:inputs-{{index .Config.Labels "io.secs-repro.packages.input-id"}}' "$$cpu_packages_image")
 	source tools/wheelhouse_selection.sh
 	select_wheelhouse
-	stage=$$(mktemp -d /tmp/secs-input-tests.XXXXXXXX)
+	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
+	run=$$(python3 -B make/work.py begin --operation build --profile test-input --engine "$$SECS_DOCKER_ENDPOINT" --output images.json --revision "$$revision")
+	stage="$$run/inputs/build"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
-	trap 'retain_uncertain_stage "$$stage"' EXIT
+	trap 'retain_artifact_run "$$run"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+	mkdir -m 700 "$$stage"
+	open_artifact_log "$$run"
 	source tools/wheelhouse.sh
 	select_wheels provider provider "$(PYTHON_BASE)"
 	python3 -B tools/wheelhouse_inputs.py test-inputs "$$stage" --repository "$(REPOSITORY_ROOT)"
@@ -23,14 +27,15 @@ test/input/image:
 		--iidfile "$$stage/image-id" --file tests/input/Dockerfile - > /dev/null; then
 		secs_engine_active=0
 	else
-		retain_build_receipt "$$stage"
 		printf '%s\n' 'Input test image failed; no tests were started.' >&2
 		exit 1
 	fi
 	image=$$(cat "$$stage/image-id")
 	[[ $$image =~ ^sha256:[0-9a-f]{64}$$ ]] || { printf '%s\n' 'Docker returned an invalid test image ID.' >&2; exit 1; }
-	printf '%s\n' "$$image"
+	# Keep this untagged output pinned by its active receipt during retirement.
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
+	python3 -B make/work.py publish "$$run" --image-id-file "$$stage/image-id" --untagged
+	printf '%s\n' "$$image"
 
 .PHONY: test/integration test/integration/challenges test/support
 .PHONY: test/integration/challenges/bruker

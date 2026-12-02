@@ -18,11 +18,17 @@ wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check:
 	source tools/wheelhouse_selection.sh
 	select_wheelhouse
 	$(DOCKER_MAKE) --no-print-directory provider/wheelhouse/tool WHEELHOUSE="$$wheelhouse_directory"
-	stage=$$(mktemp -d /tmp/secs-wheelhouse.XXXXXXXX)
+	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
+	operation='$(@F)'
+	run=$$(python3 -B make/work.py begin --operation "$$operation" --profile "$$SECS_WHEELHOUSE_PROFILE" --engine "$$SECS_DOCKER_ENDPOINT" --output wheelhouse.json --revision "$$revision")
+	stage="$$run/inputs/wheelhouse"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
-	trap 'retain_uncertain_stage "$$stage"' EXIT
+	trap 'retain_artifact_run "$$run"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+	mkdir -m 700 "$$stage"
+	umask 077
+	open_artifact_log "$$run"
 	source tools/wheelhouse.sh
 	if [[ "$@" == wheelhouse/lock || "$@" == wheelhouse/prepare ]]; then
 		capture_wheelhouse "$$SECS_WHEELHOUSE_PROFILE" "$$stage/input" --locking
@@ -31,16 +37,25 @@ wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check:
 	fi
 	case "$@" in
 		wheelhouse/prepare)
-			mapfile -t exact_packages < <(python3 -c 'import sys,tomllib; p=tomllib.load(open(sys.argv[1],"rb")); print("\n".join(name for name, source in p["tool"]["wheelhouse"].get("sources",{}).items() if isinstance(source,dict) and "wheel" in source), end="")' "$$stage/input/pyproject.toml")
+			python3 -c 'import sys,tomllib; p=tomllib.load(open(sys.argv[1],"rb")); print("\n".join(name for name, source in p["tool"]["wheelhouse"].get("sources",{}).items() if isinstance(source,dict) and "wheel" in source), end="")' "$$stage/input/pyproject.toml" > "$$stage/exact-packages.txt"
+			mapfile -t exact_packages < "$$stage/exact-packages.txt"
+			index=0
 			for package in "$${exact_packages[@]}"; do
-				wheelhouse_run "$(PYTHON_BASE)" "$$stage/input" online '' acquire --project /input/pyproject.toml --package "$$package" --pool /pool
+				wheelhouse_run "$(PYTHON_BASE)" "$$stage/input" online '' acquire --project /input/pyproject.toml --package "$$package" --pool /pool > "$$stage/result-$$index.json"
+				cat "$$stage/result-$$index.json"
+				index=$$((index+1))
 			done ;;
 		wheelhouse/lock)
 			image=$$($(DOCKER_MAKE) --no-print-directory packages/lock-image)
-			wheelhouse_run "$$image" "$$stage/input" online ,readonly lock --project /input/pyproject.toml --pool /pool --lock /output/wheelhouse.lock
-			python3 -B tools/wheelhouse_inputs.py publish "$$stage/input" --repository "$(REPOSITORY_ROOT)" --profile "$$SECS_WHEELHOUSE_PROFILE" ;;
+			wheelhouse_run "$$image" "$$stage/input" online ,readonly lock --project /input/pyproject.toml --pool /pool --lock /output/wheelhouse.lock > "$$stage/result-0.json"
+			cat "$$stage/result-0.json"
+			python3 -B tools/wheelhouse_inputs.py publish "$$stage/input" --repository "$(REPOSITORY_ROOT)" --profile "$$SECS_WHEELHOUSE_PROFILE" > "$$stage/published-lock.json" ;;
 		wheelhouse/acquire)
-			wheelhouse_run "$(PYTHON_BASE)" "$$stage/input" online '' acquire --lock /input/wheelhouse.lock --pool /pool ;;
+			wheelhouse_run "$(PYTHON_BASE)" "$$stage/input" online '' acquire --lock /input/wheelhouse.lock --pool /pool > "$$stage/result-0.json"
+			cat "$$stage/result-0.json" ;;
 		wheelhouse/check)
-			wheelhouse_run "$(PYTHON_BASE)" "$$stage/input" offline ,readonly check --lock /input/wheelhouse.lock --pool /pool ;;
+			wheelhouse_run "$(PYTHON_BASE)" "$$stage/input" offline ,readonly check --lock /input/wheelhouse.lock --pool /pool > "$$stage/result-0.json"
+			cat "$$stage/result-0.json" ;;
 	esac
+	python3 -B tools/wheelhouse_inputs.py result "$$stage" --operation "$$operation" > "$$run/wheelhouse.json"
+	python3 -B make/work.py complete "$$run"

@@ -188,8 +188,9 @@ canonical checkout per engine; other checkouts and direct Docker operations do
 not share its lock. It does not remove volumes or wheelhouses. Build cache is
 managed separately by the selected engine's cache GC policy.
 
-Provider and package image builds retain their captured inputs, private build
-log and exact image IDs together in UTC date-first directories under `tmp/`.
+Image builds and Wheelhouse operations retain their captured inputs, private
+logs and actual output receipts together in UTC date-first directories under
+`tmp/`. Receipts identify exact image IDs, tool responses or published lock bytes.
 Successful outputs supply the recent-first PROFILE suggestions; the existing
 static choices remain authoritative. Build records describe the original IDs
 and tags; a completed record does not permanently reserve its Docker image.
@@ -201,9 +202,8 @@ thirty days. Run `make tmp/clean` explicitly, or install this checkout's daily
 user timer with `make tmp/timer/install`. Older layouts remain outside this
 cleanup's deletion authority pending their migration.
 
-Acquisition stages are removed after their local readers or owned workers have
-retired. An image build publishes a failed record only after the existing engine
-owner establishes retirement. If interruption leaves retirement unconfirmed,
+Image builds and Wheelhouse operations publish a failed record only after the
+existing engine owner establishes retirement. If interruption leaves retirement unconfirmed,
 the complete unfinished run remains protected; a Docker client exit alone does
 not establish that an interrupted stream has stopped reading its inputs.
 

@@ -220,6 +220,48 @@ class RetainedRunTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             latest_output(self.root, 'build', 'unix:///fixture.sock', 'provider')
 
+    def test_bash_nonimage_owner_completes_its_declared_actual_output(self):
+        repository, script, environment = self.cli_repository()
+        begun = self.run_cli(script, environment, 'begin', '--operation', 'acquire', '--profile', 'provider', '--engine', 'unix:///fixture.sock', '--output', 'wheelhouse.json', '--revision', 'a' * 40)
+        run = Path(begun.stdout.strip())
+        facts = {'artifact_entries': [{'filename': 'fixture.whl', 'sha256': 'a' * 64}]}
+        write_record(run / 'wheelhouse.json', facts)
+        result = self.run_cli(script, environment, 'complete', str(run))
+        self.assertEqual(result.stdout, '')
+        path, published = latest_output(repository, 'acquire', 'unix:///fixture.sock', 'provider')
+        self.assertEqual(path.name, 'wheelhouse.json')
+        self.assertEqual(published['artifact_entries'], facts['artifact_entries'])
+        self.assertEqual(recent_profiles(repository), ['provider'])
+
+    def test_nonimage_completion_refuses_missing_malformed_or_fifo_outputs(self):
+        _repository, script, environment = self.cli_repository()
+        for state in ('missing', 'malformed', 'fifo'):
+            with self.subTest(state=state):
+                begun = self.run_cli(script, environment, 'begin', '--operation', 'check', '--profile', 'provider', '--engine', 'unix:///fixture.sock', '--output', 'wheelhouse.json', '--revision', 'a' * 40)
+                run = Path(begun.stdout.strip())
+                if state == 'malformed':
+                    (run / 'wheelhouse.json').write_text('not JSON')
+                elif state == 'fifo':
+                    os.mkfifo(run / 'wheelhouse.json', 0o600)
+                result = self.run_cli(script, environment, 'complete', str(run), check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(run.is_dir())
+
+    def test_image_build_requires_iid_publication_and_explicit_untagged_choice(self):
+        _repository, script, environment = self.cli_repository()
+        begun = self.run_cli(script, environment, 'begin', '--operation', 'build', '--profile', 'test-input', '--engine', 'unix:///fixture.sock', '--output', 'images.json', '--revision', 'a' * 40)
+        run = Path(begun.stdout.strip())
+        write_record(run / 'images.json', {'images': []})
+        rejected = self.run_cli(script, environment, 'complete', str(run), check=False)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('builder IID receipt', rejected.stderr)
+        receipt = run / 'inputs/image-id'
+        receipt.write_text('sha256:' + 'a' * 64)
+        result = self.run_cli(script, environment, 'publish', str(run), '--image-id-file', str(receipt), '--untagged')
+        self.assertEqual(result.stdout, '')
+        completed = run.with_name(run.name.removesuffix('.in-progress'))
+        self.assertEqual(read_record(completed / 'images.json')['images'], [{'id': 'sha256:' + 'a' * 64, 'tag': None}])
+
     def test_invalid_iid_stays_unfinished_until_existing_owner_confirms_failure(self):
         repository, script, environment = self.cli_repository()
         begin = self.run_cli(script, environment, 'begin', '--operation', 'build', '--profile', 'provider', '--engine', 'unix:///fixture.sock', '--output', 'images.json', '--revision', 'a' * 40)

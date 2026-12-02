@@ -70,7 +70,7 @@ retain_artifact_run() {
         local candidate
         for candidate in "$run" "${run%.in-progress}.failed" "${run%.in-progress}"; do
             if [[ -d $candidate ]]; then
-                printf 'Build record: %s\n' "$candidate" >&2
+                printf 'Run record: %s\n' "$candidate" >&2
                 if [[ $status != 0 && -f $candidate/logs/build.log ]]; then
                     if ! tail -n 40 -- "$candidate/logs/build.log" >&2; then
                         printf 'Could not read the retained build log: %s\n' "$candidate/logs/build.log" >&2

@@ -84,9 +84,14 @@ def complete_run(root, directory, facts, outcome):
             metadata = path.lstat()
             if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
                 raise ValueError(f'Cannot publish run {directory}: its directories must be operator-controlled')
-        output = read_record(directory / 'inputs/request.json')['output']
+        request = read_record(directory / 'inputs/request.json')
+        output = request['output']
         if Path(output).name != output or not output.endswith('.json'):
             raise ValueError(f'Cannot publish run {directory}: its output must name a local JSON file')
+        if facts is None:
+            if request['operation'] == 'build':
+                raise ValueError('Cannot complete an image build from JSON alone: publish its builder IID receipt')
+            facts = read_record(directory / output)
         write_record(directory / output, facts | {'outcome': outcome, 'completed_at': datetime.now(UTC).isoformat()})
         name = directory.name.removesuffix('.in-progress') + ('.failed' if outcome == 'failure' else '')
         target = parent / name
@@ -126,10 +131,10 @@ def publish_images(root, directory, receipt, tags):
         raise ValueError('Cannot publish image run: select a build run declaring images.json')
     if not receipt.resolve(strict=True).is_relative_to(directory / 'inputs'):
         raise ValueError(f'Cannot publish image run: its IID receipt must belong to {directory / "inputs"}')
-    if not tags:
+    if tags is None:
         raise ValueError('Cannot publish image run without its original tags')
     identity = read_image_id(receipt)
-    complete_run(root, directory, {'images': [{'id': identity, 'tag': tag} for tag in tags]}, 'success')
+    complete_run(root, directory, {'images': [{'id': identity, 'tag': tag} for tag in (tags or [None])]}, 'success')
 
 
 def run_snapshot(parent):
@@ -189,7 +194,8 @@ def recent_profiles(root):
     with run_lock(root) as parent:
         entries, _protected = run_snapshot(parent)
         profiles = []
-        successes = [entry for entry in entries.values() if entry[2] is not None and entry[2]['outcome'] == 'success' and entry[1]['operation'] == 'build']
+        successes = [entry for entry in entries.values() if entry[2] is not None and entry[2]['outcome'] == 'success'
+                     and entry[1]['operation'] in ('build', 'prepare', 'lock', 'acquire', 'check')]
         for _directory, request, _facts, _completed in sorted(successes, key=lambda entry: (entry[3], entry[0].name), reverse=True):
             if request['profile'] not in profiles:
                 profiles.append(request['profile'])
@@ -310,7 +316,11 @@ if __name__ == '__main__':
     publish = commands.add_parser('publish')
     publish.add_argument('directory', type=Path)
     publish.add_argument('--image-id-file', type=Path, required=True)
-    publish.add_argument('--tag', action='append', required=True)
+    tags = publish.add_mutually_exclusive_group(required=True)
+    tags.add_argument('--tag', action='append')
+    tags.add_argument('--untagged', action='store_true')
+    completion = commands.add_parser('complete')
+    completion.add_argument('directory', type=Path)
     failure = commands.add_parser('fail')
     failure.add_argument('directory', type=Path)
     failure.add_argument('--exit-status', type=int, required=True)
@@ -333,7 +343,9 @@ if __name__ == '__main__':
         path, _facts = latest_output(root, args.operation, args.engine, args.profile)
         print(path)
     elif action == 'publish':
-        publish_images(root, args.directory, args.image_id_file, args.tag)
+        publish_images(root, args.directory, args.image_id_file, [] if args.untagged else args.tag)
+    elif action == 'complete':
+        complete_run(root, args.directory, None, 'success')
     else:
         if not 1 <= args.exit_status <= 255:
             raise ValueError('Cannot publish a failed run: exit status must be between 1 and 255')

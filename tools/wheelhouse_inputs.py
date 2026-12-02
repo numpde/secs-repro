@@ -32,15 +32,28 @@ def publish(stage, destination):
     lock = json.loads((stage / 'output/wheelhouse.lock').read_text())
     lock['project-sha256'] = digest(stage / 'pyproject.toml')
     target = destination / 'wheelhouse.lock'
+    contents = json.dumps(lock, indent=2, sort_keys=True) + '\n'
     with tempfile.NamedTemporaryFile(mode='w', dir=destination, prefix='.wheelhouse-', delete=False) as output:
         temporary = Path(output.name)
         try:
-            output.write(json.dumps(lock, indent=2, sort_keys=True) + '\n')
+            output.write(contents)
             output.close()
             temporary.chmod(0o644)
             temporary.replace(target)
         finally:
             temporary.unlink(missing_ok=True)
+    return {'path': str(target), 'sha256': hashlib.sha256(contents.encode()).hexdigest(), 'project_sha256': lock['project-sha256']}
+
+
+def operation_result(stage, operation):
+    """Retain the actual tool responses and this owner's published lock identity."""
+    result = {'project_sha256': digest(stage / 'input/pyproject.toml'),
+              'results': [json.loads(path.read_text()) for path in sorted(stage.glob('result-*.json'))]}
+    if operation != 'prepare' and len(result['results']) != 1:
+        raise ValueError(f'Cannot publish Wheelhouse {operation}: one completed worker result is required')
+    if operation == 'lock':
+        result['published_lock'] = json.loads((stage / 'published-lock.json').read_text())
+    return result
 
 
 def map_artifacts(stage, role):
@@ -80,18 +93,23 @@ def build_context(stage, pool):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('capture', 'publish', 'map', 'context', 'test-inputs'))
+    parser.add_argument('action', choices=('capture', 'publish', 'map', 'context', 'test-inputs', 'result'))
     parser.add_argument('stage', type=Path)
     parser.add_argument('--repository', type=Path)
     parser.add_argument('--pool', type=Path)
     parser.add_argument('--profile')
     parser.add_argument('--role')
     parser.add_argument('--locking', action='store_true')
+    parser.add_argument('--operation', choices=('prepare', 'lock', 'acquire', 'check'))
     args = parser.parse_args()
     if args.action == 'capture':
         capture(args.repository, args.pool, args.stage, args.profile, locking=args.locking)
     elif args.action == 'publish':
-        publish(args.stage, args.repository / 'builds' / args.profile)
+        print(json.dumps(publish(args.stage, args.repository / 'builds' / args.profile), sort_keys=True))
+    elif args.action == 'result':
+        if args.operation is None:
+            parser.error('result requires --operation to identify the completed Wheelhouse action')
+        print(json.dumps(operation_result(args.stage, args.operation), sort_keys=True))
     elif args.action == 'test-inputs':
         test_inputs(args.stage, args.repository)
     elif args.action == 'context':
