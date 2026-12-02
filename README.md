@@ -61,7 +61,7 @@ assets, credentials, retained volumes and ProArt services are preserved. Deferre
 responsibilities are recorded in note 009. The separate ProArt CUDA selection
 remains configuration only; no CUDA build, probe or deployment was performed.
 
-The public dependency declarations select provider-core 0.12.0,
+The public dependency declarations select provider-core 0.12.3,
 nmr-diagnostics 0.1.1 and nmr-input 0.2.3 on Python 3.14. The API and native
 environments use separate locks; the native environment omits API-only extras.
 The SDK includes a bounded structured diagnostic beside the existing failure
