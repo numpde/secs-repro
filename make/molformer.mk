@@ -15,12 +15,17 @@ molformer/cache:
 	cache_path="$(MOLFORMER_CACHE)"
 	cache_parent="$(dir $(MOLFORMER_CACHE))"
 	mkdir -p "$$cache_parent"
-	# Stage beside the destination so publication is a same-filesystem rename.
-	stage=$$(mktemp -d --tmpdir="$$cache_parent" .molformer.XXXXXXXX)
+	revision=$$(git rev-parse HEAD)
+	run=$$(python3 -B make/work.py begin --operation prepare-model --profile molformer --engine "$$SECS_DOCKER_ENDPOINT" --output cache.json --revision "$$revision")
+	stage="$$run/inputs/cache"
+	mkdir -m 700 "$$stage"
 	source tools/retain_uncertain_stage.sh
-	secs_engine_active=1
-	trap 'retain_uncertain_stage "$$stage"' EXIT
+	secs_engine_active=0
+	trap 'retain_artifact_run "$$run"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+	open_artifact_log "$$run"
+	[[ $$(stat -c %d "$$stage") == $$(stat -c %d "$$cache_parent") ]] || { printf '%s\n' 'Cache publication requires tmp and cache on the same filesystem.' >&2; exit 2; }
+	umask 077
 	source tools/acquisition.sh
 	grants=(--init --read-only \
 		--cap-drop ALL --security-opt no-new-privileges:true \
@@ -32,11 +37,12 @@ molformer/cache:
 		--mount type=bind,src="$$stage",dst=/output \
 		--entrypoint python)
 	application=(-P /opt/materialize.py --lock /input/molformer.lock.toml --output /output)
-	begin_retained_engine "$$stage"
+	begin_retained_engine "$$run/inputs"
 	secs_acquire online "$$packages_image" grants application
 	secs_engine_active=0
 	chmod 0755 "$$stage"
 	rm -rf "$$cache_path"
 	mv -T "$$stage" "$$cache_path"
-	trap - EXIT
+	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; print(json.dumps({"cache":sys.argv[1],"lock_sha256":digest(Path(sys.argv[2]))}))' "$$cache_path" "$(MOLFORMER_LOCK)" > "$$run/cache.json"
+	python3 -B make/work.py complete "$$run"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"

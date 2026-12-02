@@ -1,5 +1,4 @@
 QUALIFICATION_SPEC := $(CHECKPOINT_DIRECTORY)/candidate-qualification.toml
-QUALIFICATION_OUTPUT_ROOT := qualification/$(notdir $(CHECKPOINT_DIRECTORY))
 QUALIFICATION_FRONTEND_SPECTRUM := tests/fixtures/frontend/F3697-1.json
 override QUALIFICATION_EXTRACT_TIMEOUT_SECONDS := 1800
 override QUALIFICATION_SAMPLE_TIMEOUT_SECONDS := 1800
@@ -92,20 +91,19 @@ candidates/qualification:
 			return 2
 		fi
 	}
-	run_started=$$(date -u +%Y%m%dT%H%M%SZ)
-	output_root=$$(realpath -m -- "$(QUALIFICATION_OUTPUT_ROOT)")
-	mkdir -p -- "$$output_root"
-	stage=$$(mktemp -d "$$output_root/.candidate-qualification.XXXXXX")
-	stage=$$(realpath -e -- "$$stage")
-	stage_nonce=$${stage##*.candidate-qualification.}
-	run_id="$$run_started-$$stage_nonce"
-	final_directory="$$output_root/$$run_id"
+	run=$$(python3 -B make/work.py begin --operation qualification --profile "$(notdir $(CHECKPOINT_DIRECTORY))" --engine "$$SECS_DOCKER_ENDPOINT" --output qualification.json --revision "$$repository_revision")
+	stage="$$run/inputs/qualification"
+	mkdir -m 2770 "$$stage"
+	run_id=$${run##*/}
+	run_id=$${run_id%.in-progress}
+	final_directory="$$run/evidence"
 	chmod 2770 "$$stage"
 	evidence="$$stage/evidence"
 	mkdir "$$evidence"
 	chmod 2770 "$$evidence"
 	container_prefix="secs-candidate-qualification-$$run_id"
-	identity_directory=$$(mktemp -d /tmp/secs-qualification-ids.XXXXXXXX)
+	identity_directory="$$run/inputs/identities"
+	mkdir -m 700 "$$identity_directory"
 	source tools/qualification_cleanup.sh
 	qualification_docker() { $(DOCKER) "$$@"; }
 	qualification_background_active=0
@@ -119,9 +117,10 @@ candidates/qualification:
 			cleanup_failed=1
 		fi
 		if test "$$cleanup_failed" -eq 0; then
-			if ! rm -rf -- "$$stage" "$$identity_directory"; then
-				printf 'Failed to remove qualification staging or identity directory: %s %s\n' "$$stage" "$$identity_directory" >&2
-				cleanup_failed=1
+			if [[ $$original_status == 0 ]]; then
+				python3 -B make/work.py complete "$$run" || cleanup_failed=1
+			else
+				python3 -B make/work.py fail "$$run" --exit-status "$$original_status" || cleanup_failed=1
 			fi
 		else
 			printf 'Qualification container retirement is unconfirmed; retaining %s\n' "$$stage" >&2
@@ -394,4 +393,5 @@ candidates/qualification:
 	require_unchanged_checkout
 	chmod g-s,u=rwx,go=rx "$$evidence"
 	mv -T -- "$$evidence" "$$final_directory"
-	printf 'Candidate builder qualification passed; evidence: %s\n' "$$final_directory"
+	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; print(json.dumps({"evidence":"evidence","receipt_sha256":digest(Path(sys.argv[1])/"receipt.json")}))' "$$final_directory" > "$$run/qualification.json"
+	printf 'Candidate builder qualification passed; evidence: %s/evidence\n' "$${run%.in-progress}"

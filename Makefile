@@ -219,11 +219,17 @@ checkpoint:
 		printf '%s\n' 'Refusing to overwrite existing checkpoint weights: $(CHECKPOINT_WEIGHTS)' >&2
 		exit 2
 	fi
-	checkpoint_stage=$$(mktemp -d --tmpdir="$$output_dir" .checkpoint.XXXXXXXX)
+	revision=$$(git rev-parse HEAD)
+	run=$$(python3 -B make/work.py begin --operation checkpoint-prepare --profile "$(notdir $(CHECKPOINT_DIRECTORY))" --engine "$$SECS_DOCKER_ENDPOINT" --output checkpoint.json --revision "$$revision")
+	checkpoint_stage="$$run/inputs/output"
+	mkdir -m 700 "$$checkpoint_stage"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
-	trap 'retain_uncertain_stage "$$checkpoint_stage"' EXIT
+	trap 'retain_artifact_run "$$run"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+	open_artifact_log "$$run"
+	umask 077
+	[[ $$(stat -c %d "$$run/inputs/output") == $$(stat -c %d "$$output_dir") ]] || { printf '%s\n' 'Checkpoint publication requires tmp and checkpoint data on the same filesystem.' >&2; exit 2; }
 	checkpoint_stage_dir=$$(realpath -e -- "$$checkpoint_stage")
 	converter_image=$$($(DOCKER_MAKE) --no-print-directory packages/cpu/image)
 	extractor_image=$$($(DOCKER_MAKE) --no-print-directory checkpoint/image)
@@ -291,6 +297,9 @@ checkpoint:
 	# Publish weights last; their presence marks a complete checkpoint.
 	mv -f "$$checkpoint_stage/$(CHECKPOINT_MANIFEST_FILENAME)" "$(CHECKPOINT_MANIFEST)"
 	ln "$$checkpoint_stage/$(CHECKPOINT_WEIGHTS_FILENAME)" "$(CHECKPOINT_WEIGHTS)"
+	rm -- "$$checkpoint_stage/$(CHECKPOINT_WEIGHTS_FILENAME)"
+	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; print(json.dumps({"manifest":sys.argv[1],"manifest_sha256":digest(Path(sys.argv[1])),"weights":sys.argv[2]}))' "$(CHECKPOINT_MANIFEST)" "$(CHECKPOINT_WEIGHTS)" > "$$run/checkpoint.json"
+	python3 -B make/work.py complete "$$run"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 checkpoint/manifest:
@@ -313,11 +322,17 @@ checkpoint/manifest:
 		exit 2
 	fi
 	output_dir=$$(realpath -e -- "$(CHECKPOINT_DIRECTORY)")
-	manifest_stage=$$(mktemp -d --tmpdir="$$output_dir" .manifest.XXXXXXXX)
+	revision=$$(git rev-parse HEAD)
+	run=$$(python3 -B make/work.py begin --operation checkpoint-manifest --profile "$(notdir $(CHECKPOINT_DIRECTORY))" --engine "$$SECS_DOCKER_ENDPOINT" --output checkpoint.json --revision "$$revision")
+	manifest_stage="$$run/inputs/output"
+	mkdir -m 700 "$$manifest_stage"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
-	trap 'retain_uncertain_stage "$$manifest_stage"' EXIT
+	trap 'retain_artifact_run "$$run"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+	open_artifact_log "$$run"
+	umask 077
+	[[ $$(stat -c %d "$$run/inputs/output") == $$(stat -c %d "$$output_dir") ]] || { printf '%s\n' 'Checkpoint publication requires tmp and checkpoint data on the same filesystem.' >&2; exit 2; }
 	manifest_stage_dir=$$(realpath -e -- "$$manifest_stage")
 	extractor_image=$$($(DOCKER_MAKE) --no-print-directory checkpoint/image)
 	secs_engine_active=1
@@ -340,6 +355,8 @@ checkpoint/manifest:
 		--reference-revision "$(SECS_REVISION)"
 	secs_engine_active=0
 	mv -f "$$manifest_stage/$(CHECKPOINT_MANIFEST_FILENAME)" "$(CHECKPOINT_MANIFEST)"
+	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; print(json.dumps({"manifest":sys.argv[1],"sha256":digest(Path(sys.argv[1]))}))' "$(CHECKPOINT_MANIFEST)" > "$$run/checkpoint.json"
+	python3 -B make/work.py complete "$$run"
 
 include make/packages.mk
 include make/wheelhouse.mk

@@ -40,6 +40,8 @@ class GpuSelectionTests(unittest.TestCase):
         (self.work / "tools").mkdir()
         (self.work / "tools/retain_uncertain_stage.sh").write_bytes(
             (REPOSITORY / "tools/retain_uncertain_stage.sh").read_bytes())
+        (self.work / "make").mkdir()
+        (self.work / "make/work.py").write_bytes((REPOSITORY / "make/work.py").read_bytes())
         (self.work / "tests/challenges").mkdir(parents=True)
         (self.work / "tests/challenges/test_published_challenges.py").touch()
         (self.work / "tests/fixtures/challenges").mkdir(parents=True)
@@ -48,6 +50,7 @@ class GpuSelectionTests(unittest.TestCase):
         (self.work / "Makefile").write_text(
             'SHELL := /bin/bash\n.SHELLFLAGS := -eu -o pipefail -c\n.ONESHELL:\n'
             'HOST_UID := 1000\nCHECKPOINT_DIRECTORY := checkpoint\n'
+            'export SECS_DOCKER_ENDPOINT := unix:///fixture.sock\n'
             f'REPOSITORY_ROOT := {REPOSITORY}\n'
             'MOLFORMER_CACHE := cache\nDOCKER := docker\nDOCKER_MAKE := $(MAKE)\n'
             'packages_image_tag = fixture\n'

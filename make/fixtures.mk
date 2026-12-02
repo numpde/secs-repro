@@ -20,11 +20,17 @@ fixtures/input/write:
 		exit 2
 	fi
 	output_directory=$$(realpath -e -- tests/fixtures/input)
-	stage=$$(mktemp -d --tmpdir="$(REPOSITORY_ROOT)/tests/fixtures" .input-reference.XXXXXXXX)
+	revision=$$(git rev-parse HEAD)
+	run=$$(python3 -B make/work.py begin --operation fixtures --profile input --engine "$$SECS_DOCKER_ENDPOINT" --output fixtures.json --revision "$$revision")
+	stage="$$run/inputs/generated"
+	mkdir -m 700 "$$stage"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
-	trap 'retain_uncertain_stage "$$stage"' EXIT
+	trap 'retain_artifact_run "$$run"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+	open_artifact_log "$$run"
+	[[ $$(stat -c %d "$$stage") == $$(stat -c %d "$$output_directory") ]] || { printf '%s\n' 'Fixture publication requires tmp and fixtures on the same filesystem.' >&2; exit 2; }
+	umask 077
 	image=$$($(DOCKER_MAKE) --no-print-directory fixtures/frontend-reference/image)
 	runtime_user=$$(python3 -B -m tools.engine_identity "$(PROVIDER_PYTHON_BASE)")
 	secs_engine_active=1
@@ -37,8 +43,10 @@ fixtures/input/write:
 		--mount "type=bind,src=$$output_directory,dst=/input,readonly" \
 		--entrypoint node "$$image" /opt/reference/generate_secs_input_references.mjs
 	secs_engine_active=0
+	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; p=Path(sys.argv[1]); print(json.dumps({"directory":sys.argv[2],"files":[{"name":f.name,"sha256":digest(f)} for f in sorted(p.iterdir())]}))' "$$stage" "$$output_directory" > "$$run/fixtures.json"
 	# A failed reference read must not publish a partly generated corpus.
 	for artifact in "$$stage"/*; do mv -f -- "$$artifact" "$$output_directory/"; done
+	python3 -B make/work.py complete "$$run"
 
 fixtures/frontend-reference/base-image/pull:
 	reference_output=$$(python3 tools/frontend_reference_lock.py values "$(FRONTEND_REFERENCE_LOCK)")
@@ -46,12 +54,19 @@ fixtures/frontend-reference/base-image/pull:
 	$(DOCKER) pull "$${reference_values[0]}"
 
 fixtures/frontend-reference/image:
-	@build_context=$$(mktemp -d)
-	frontend_context=$$(mktemp -d)
+	@source tools/image_operation_lock.sh
+	hold_image_operation_lock "$(REPOSITORY_ROOT)"
+	repository_revision=$$(git rev-parse HEAD)
+	run=$$(python3 -B make/work.py begin --operation build --profile frontend-reference --engine "$$SECS_DOCKER_ENDPOINT" --output images.json --revision "$$repository_revision")
+	build_context="$$run/inputs/build"
+	frontend_context="$$run/inputs/frontend"
+	mkdir -m 700 "$$build_context" "$$frontend_context"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
-	trap 'retain_uncertain_stage "$$build_context" "$$frontend_context"' EXIT
+	trap 'retain_artifact_run "$$run"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+	open_artifact_log "$$run"
+	umask 077
 	install -D -m 0644 "$(FRONTEND_REFERENCE_LOCK)" "$$build_context/contracts/upstream/frontend_reference.json"
 	install -D -m 0644 containers/frontend-reference/Dockerfile "$$build_context/containers/frontend-reference/Dockerfile"
 	install -D -m 0644 containers/frontend-reference/Dockerfile.dockerignore "$$build_context/containers/frontend-reference/Dockerfile.dockerignore"
@@ -69,7 +84,7 @@ fixtures/frontend-reference/image:
 	input_reference_build_id=$$(python3 tools/frontend_reference_lock.py producer-id input "$$build_context")
 	image_id=$$(python3 tools/frontend_reference_lock.py image-id "$$build_context")
 	secs_engine_active=1
-	$(DOCKER) build --quiet --network default --pull=false \
+	$(DOCKER) build --quiet --network default --pull=false --iidfile "$$build_context/image-id" \
 		--build-arg NODE_IMAGE="$$node_image" \
 		--build-arg REFERENCE_BUILD_ID="$$frontend_reference_build_id" \
 		--build-arg REFERENCE_LOCK_ID="$$reference_lock_id" \
@@ -79,6 +94,7 @@ fixtures/frontend-reference/image:
 		--tag "$(FRONTEND_REFERENCE_IMAGE_TAG):inputs-$${image_id#sha256:}" \
 		"$$build_context"
 	secs_engine_active=0
+	python3 -B make/work.py publish "$$run" --image-id-file "$$build_context/image-id" --tag "$(FRONTEND_REFERENCE_IMAGE_TAG):inputs-$${image_id#sha256:}"
 
 fixtures/frontend-reference/write:
 	@if test "$(HOST_UID)" -eq 0; then
@@ -86,11 +102,17 @@ fixtures/frontend-reference/write:
 		exit 2
 	fi
 	output_directory=$$(realpath -e -- "$(dir $(FRONTEND_BRUKER_REFERENCE_OUTPUT))")
-	stage=$$(mktemp -d --tmpdir="$$output_directory" .frontend-reference.XXXXXXXX)
+	revision=$$(git rev-parse HEAD)
+	run=$$(python3 -B make/work.py begin --operation fixtures --profile frontend --engine "$$SECS_DOCKER_ENDPOINT" --output fixtures.json --revision "$$revision")
+	stage="$$run/inputs/generated"
+	mkdir -m 700 "$$stage"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
-	trap 'retain_uncertain_stage "$$stage"' EXIT
+	trap 'retain_artifact_run "$$run"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+	open_artifact_log "$$run"
+	[[ $$(stat -c %d "$$stage") == $$(stat -c %d "$$output_directory") ]] || { printf '%s\n' 'Fixture publication requires tmp and fixtures on the same filesystem.' >&2; exit 2; }
+	umask 077
 	stage=$$(realpath -e -- "$$stage")
 	image=$$($(DOCKER_MAKE) --no-print-directory fixtures/frontend-reference/image)
 	runtime_user=$$(python3 -B -m tools.engine_identity "$(PROVIDER_PYTHON_BASE)")
@@ -120,7 +142,9 @@ fixtures/frontend-reference/write:
 		--output "/output/$(notdir $(FRONTEND_NTUPLES_REFERENCE_OUTPUT))" \
 		--path-prefix ethylvinylether
 	secs_engine_active=0
+	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; p=Path(sys.argv[1]); print(json.dumps({"directory":sys.argv[2],"files":[{"name":f.name,"sha256":digest(f)} for f in sorted(p.iterdir())]}))' "$$stage" "$$output_directory" > "$$run/fixtures.json"
 	# Every conversion must succeed before any pinned reference is published.
 	mv -f "$$stage/$(notdir $(FRONTEND_BRUKER_REFERENCE_OUTPUT))" "$(FRONTEND_BRUKER_REFERENCE_OUTPUT)"
 	mv -f "$$stage/$(notdir $(FRONTEND_JCAMP_REFERENCE_OUTPUT))" "$(FRONTEND_JCAMP_REFERENCE_OUTPUT)"
 	mv -f "$$stage/$(notdir $(FRONTEND_NTUPLES_REFERENCE_OUTPUT))" "$(FRONTEND_NTUPLES_REFERENCE_OUTPUT)"
+	python3 -B make/work.py complete "$$run"

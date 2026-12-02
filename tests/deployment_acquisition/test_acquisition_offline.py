@@ -30,7 +30,7 @@ source tools/retain_uncertain_stage.sh
 source tools/acquisition.sh
 stage=$2/input
 trap 'retain_uncertain_stage "$stage"' EXIT
-begin_retained_engine "$stage"
+begin_retained_engine "$2/results"
 grants=(--read-only --cap-drop ALL --security-opt no-new-privileges:true
     --pids-limit 32 --cpus 1 --memory 256m --memory-swap 256m
     --mount "type=bind,src=$stage,dst=/evidence" --entrypoint python3)

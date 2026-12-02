@@ -4,9 +4,7 @@ unset secs_receipt_directory SECS_RETIREMENT_RECEIPT secs_artifact_stderr
 
 begin_retained_engine() {
     if [[ -n ${secs_receipt_directory:-} ]]; then rm -rf -- "$secs_receipt_directory" || return 1; fi
-    local receipt_root
-    receipt_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || return 1
-    secs_receipt_directory=$(mktemp -d "$receipt_root/.secs-retirement.XXXXXXXX") || return 1
+    secs_receipt_directory=$(mktemp -d "$1/.retirement.XXXXXXXX") || return 1
     SECS_RETIREMENT_RECEIPT="$secs_receipt_directory/retired"
     export SECS_RETIREMENT_RECEIPT
     secs_engine_active=1

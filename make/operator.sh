@@ -107,6 +107,7 @@ select_docker() {
     unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES
     docker=(docker --host "$endpoint")
     docker_host=$endpoint
+    docker_context=$context
 }
 
 # CUDA builds are a host-placement policy; this does not qualify GPU execution.

@@ -59,13 +59,17 @@ candidates:
 		-P -c 'import sys, torch; sys.exit("Selected GPU is unavailable to the candidate container.") if not torch.cuda.is_available() else torch.empty(1, device="cuda:0")'; fi; \
 	output_parent=$$(dirname -- "$(CANDIDATE_DIRECTORY)"); \
 	mkdir -p -- "$$output_parent"; \
-	stage=$$(mktemp -d "$$output_parent/.candidate-build.XXXXXX"); \
+	revision=$$(git rev-parse HEAD); \
+	run=$$(python3 -B make/work.py begin --operation candidates --profile "$$target" --engine "$$SECS_DOCKER_ENDPOINT" --output candidates.json --revision "$$revision"); \
+	stage="$$run/inputs/bundle"; mkdir -m 2770 "$$stage"; \
 	stage=$$(realpath -e -- "$$stage"); \
 	chmod 2770 "$$stage"; \
 	source tools/retain_uncertain_stage.sh; \
 	secs_engine_active=0; \
-	trap 'retain_uncertain_stage "$$stage"' EXIT; \
+	trap 'retain_artifact_run "$$run"' EXIT; \
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; \
+	open_artifact_log "$$run"; \
+	[[ $$(stat -c %d "$$stage") == $$(stat -c %d "$$output_parent") ]] || { printf '%s\n' 'Candidate publication requires tmp and candidate data on the same filesystem.' >&2; exit 2; }; \
 	run_consumer() { \
 		$(DOCKER) run --rm -i --pull never --network none --read-only \
 			--cap-drop ALL --security-opt no-new-privileges:true --pids-limit 512 \
@@ -126,5 +130,6 @@ candidates:
 	secs_engine_active=0; \
 	chmod g-s,u=rwx,go=rx "$$stage"; \
 	mv -T -- "$$stage" "$(CANDIDATE_DIRECTORY)"; \
-	trap - EXIT HUP INT TERM
+	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; p=Path(sys.argv[1])/"manifest.json"; print(json.dumps({"directory":sys.argv[1],"manifest_sha256":digest(p)}))' "$(CANDIDATE_DIRECTORY)" > "$$run/candidates.json"; \
+	python3 -B make/work.py complete "$$run"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
