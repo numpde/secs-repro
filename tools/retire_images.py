@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+from make.work import read_image_id, run_lock, run_snapshot
+
 ROOT = Path(__file__).resolve().parent.parent
 STAGE_ROOT = Path("/tmp")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
@@ -145,13 +147,20 @@ def staged_images():
             receipt = stage / "image-id"
             if not receipt.exists() and not receipt.is_symlink():
                 continue
-            if receipt.is_symlink() or not receipt.is_file() or receipt.stat().st_size > 80:
-                raise Refused("A retained image build receipt is unreadable or invalid.")
-            value = receipt.read_text(encoding="ascii").strip()
-            if value:
-                if not IMAGE_ID.fullmatch(value):
-                    raise Refused("A retained image build receipt has an invalid identity.")
-                result.add(value)
+            result.add(read_image_id(receipt))
+    if (ROOT / "tmp").exists():
+        with run_lock(ROOT) as parent:
+            entries, _protected = run_snapshot(parent)
+            for directory, request, _output, _completed in entries.values():
+                if not directory.name.endswith(".in-progress") or request["operation"] != "build":
+                    continue
+                stage = directory / "inputs/build"
+                if stage.is_symlink() or not stage.is_dir() or stage.stat().st_uid != os.getuid():
+                    raise Refused(f"Cannot inspect active build stage {stage}: it must be an operator-owned directory.")
+                receipt = stage / "image-id"
+                if not receipt.exists() and not receipt.is_symlink():
+                    raise Refused(f"Image retirement is unconfirmed for active build {directory}; its IID receipt is absent.")
+                result.add(read_image_id(receipt))
     return result
 
 

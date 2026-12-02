@@ -10,6 +10,7 @@
 !/config/deployments/*/*.toml.example
 /config/host.toml
 /qualification/
+/tmp/
 /checkpoints/*/candidates/*
 !/checkpoints/*/candidates/manifest.json
 /checkpoints/*/.candidate-build.*/

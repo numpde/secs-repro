@@ -188,9 +188,23 @@ canonical checkout per engine; other checkouts and direct Docker operations do
 not share its lock. It does not remove volumes or wheelhouses. Build cache is
 managed separately by the selected engine's cache GC policy.
 
-Build and acquisition stages are removed after their local readers or owned
-workers have retired. If interruption leaves retirement unconfirmed, the
-reported stage is retained for inspection; a Docker client exit alone does
+Provider and package image builds retain their captured inputs, private build
+log and exact image IDs together in UTC date-first directories under `tmp/`.
+Successful outputs supply the recent-first PROFILE suggestions; the existing
+static choices remain authoritative. Build records describe the original IDs
+and tags; a completed record does not permanently reserve its Docker image.
+
+Cleanup protects unfinished runs, the latest successful output for each
+operation, engine and profile, and their transitive dependencies. Older
+unprotected captures expire after seven days and complete run folders after
+thirty days. Run `make tmp/clean` explicitly, or install this checkout's daily
+user timer with `make tmp/timer/install`. Older layouts remain outside this
+cleanup's deletion authority pending their migration.
+
+Acquisition stages are removed after their local readers or owned workers have
+retired. An image build publishes a failed record only after the existing engine
+owner establishes retirement. If interruption leaves retirement unconfirmed,
+the complete unfinished run remains protected; a Docker client exit alone does
 not establish that an interrupted stream has stopped reading its inputs.
 
 Before switching a legacy deployment, drain its obligations under the old runtime

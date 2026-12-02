@@ -26,7 +26,7 @@ endef
 DOCKER_MAKE_TARGETS += test/deployment/e2e test/deployment/acquisition-network
 test/deployment:
 	@cd "$(REPOSITORY_ROOT)"
-	python3 -B -m unittest discover -v -s tests/deployment -p 'test_*.py'
+	PYTHONPATH="$(REPOSITORY_ROOT)/make" python3 -B -m unittest discover -v -s tests/deployment -p 'test_*.py'
 
 test/deployment/wheelhouse:
 	@cd "$(REPOSITORY_ROOT)"
@@ -97,11 +97,15 @@ provider/image:
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"
 	source tools/wheelhouse_selection.sh
 	select_wheelhouse
-	stage=$$(mktemp -d /tmp/secs-provider-inputs.XXXXXXXX)
+	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
+	run=$$(python3 -B make/work.py begin --operation build --profile provider --engine "$$SECS_DOCKER_ENDPOINT" --output images.json --revision "$$revision")
+	stage="$$run/inputs/build"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
-	trap 'retain_uncertain_stage "$$stage"' EXIT
+	trap 'retain_artifact_run "$$run"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+	mkdir -m 700 "$$stage"
+	open_artifact_log "$$run"
 	$(call build_installer,provider)
 	$(DOCKER_MAKE) --no-print-directory provider/wheelhouse/tool WHEELHOUSE="$$wheelhouse_directory"
 	source tools/wheelhouse.sh
@@ -118,7 +122,6 @@ provider/image:
 		--iidfile "$$stage/image-id" --file containers/provider/Dockerfile - > /dev/null; then
 		:
 	else
-		retain_build_receipt "$$stage"
 		printf '%s\n' 'Provider stream or image build failed; no image tag was published.' >&2
 		exit 1
 	fi
@@ -127,6 +130,8 @@ provider/image:
 	[[ $$image =~ ^sha256:[0-9a-f]{64}$$ ]] || { printf '%s\n' 'Docker returned an invalid provider image ID.' >&2; exit 1; }
 	$(DOCKER) tag "$$image" "secs-repro/provider:inputs-$$id"
 	$(DOCKER) tag "$$image" "$(PROVIDER_IMAGE_TAG)"
+	python3 -B make/work.py publish "$$run" --image-id-file "$$stage/image-id" \
+		--tag "secs-repro/provider:inputs-$$id" --tag "$(PROVIDER_IMAGE_TAG)"
 	printf '%s\n' "$$image"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
 

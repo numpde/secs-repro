@@ -1,12 +1,18 @@
 .PHONY: wheelhouse/tool wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check
+unexport PROFILE
 DOCKER_MAKE_TARGETS += wheelhouse/tool wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check
 
 wheelhouse/tool:
 	@$(DOCKER_MAKE) --no-print-directory provider/wheelhouse/tool
 
 wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check: private export SECS_WHEELHOUSE_PROFILE := $(value PROFILE)
+wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check: private export SECS_WHEELHOUSE_PROFILE_ORIGIN := $(origin PROFILE)
 wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check:
-	@case "$$SECS_WHEELHOUSE_PROFILE" in provider|native|packages-cpu|packages-gpu) ;; *) printf '%s\n' 'PROFILE must be provider, native, packages-cpu or packages-gpu.' >&2; exit 2 ;; esac
+	@source make/operator.sh
+	REPRO_EXPLICIT_INPUTS=
+	if [[ $$SECS_WHEELHOUSE_PROFILE_ORIGIN == 'command line' ]]; then REPRO_EXPLICIT_INPUTS=PROFILE; fi
+	REPRO_PROFILE=$$SECS_WHEELHOUSE_PROFILE
+	SECS_WHEELHOUSE_PROFILE=$$(choose PROFILE 'provider native packages-cpu packages-gpu')
 	source tools/image_operation_lock.sh
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"
 	source tools/wheelhouse_selection.sh

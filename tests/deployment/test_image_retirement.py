@@ -90,8 +90,59 @@ class ImageRetirementTests(unittest.TestCase):
                 stage.mkdir()
                 identifier = "sha256:" + "a" * 64
                 (stage / "image-id").write_text(identifier + "\n")
-                with mock.patch.object(retirement, "STAGE_ROOT", pathlib.Path(directory)):
+                with mock.patch.object(retirement, "STAGE_ROOT", pathlib.Path(directory)), mock.patch.object(retirement, "ROOT", pathlib.Path(directory)):
                     self.assertEqual(retirement.staged_images(), {identifier})
+
+    def test_active_dated_build_receipt_protects_its_exact_image(self):
+        from make.work import allocate_run
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            run = allocate_run(root, 'build', {'profile': 'provider', 'engine': 'unix:///fixture.sock', 'dependencies': []}, 'images.json')
+            (run / 'inputs/build').mkdir()
+            identifier = 'sha256:' + 'a' * 64
+            (run / 'inputs/build/image-id').write_text(identifier)
+            with mock.patch.object(retirement, 'ROOT', root), mock.patch.object(retirement, 'STAGE_ROOT', root / 'no-legacy-stages'):
+                self.assertEqual(retirement.staged_images(), {identifier})
+
+    def test_unidentified_active_build_withholds_image_retirement(self):
+        from make.work import allocate_run
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            run = allocate_run(root, 'build', {'profile': 'provider', 'engine': 'unix:///fixture.sock', 'dependencies': []}, 'images.json')
+            (run / 'inputs/build').mkdir()
+            with mock.patch.object(retirement, 'ROOT', root), mock.patch.object(retirement, 'STAGE_ROOT', root / 'no-legacy-stages'):
+                with self.assertRaisesRegex(retirement.Refused, 'IID receipt is absent'):
+                    retirement.staged_images()
+
+    def test_completed_artifact_is_not_a_permanent_image_pin(self):
+        from make.work import allocate_run, complete_run
+
+        for outcome in ('success', 'failure'):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temporary:
+                root = pathlib.Path(temporary)
+                run = allocate_run(root, 'build', {'profile': 'provider', 'engine': 'unix:///fixture.sock', 'dependencies': []}, 'images.json')
+                (run / 'inputs/build').mkdir()
+                identifier = 'sha256:' + 'a' * 64
+                (run / 'inputs/build/image-id').write_text(identifier)
+                complete_run(root, run, {'images': [{'id': identifier, 'tag': 'provider:local'}]}, outcome)
+                with mock.patch.object(retirement, 'ROOT', root), mock.patch.object(retirement, 'STAGE_ROOT', root / 'no-legacy-stages'):
+                    self.assertEqual(retirement.staged_images(), set())
+
+    def test_linked_active_iid_is_not_followed(self):
+        from make.work import allocate_run
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            run = allocate_run(root, 'build', {'profile': 'provider', 'engine': 'unix:///fixture.sock', 'dependencies': []}, 'images.json')
+            (run / 'inputs/build').mkdir()
+            external = root / 'other-image-id'
+            external.write_text('sha256:' + 'a' * 64)
+            (run / 'inputs/build/image-id').symlink_to(external)
+            with mock.patch.object(retirement, 'ROOT', root), mock.patch.object(retirement, 'STAGE_ROOT', root / 'no-legacy-stages'):
+                with self.assertRaises(OSError):
+                    retirement.staged_images()
 
     def test_missing_alias_metadata_refuses_before_selection(self):
         current = image(1, 1, tags=["secs-repro/packages-cpu:local"])

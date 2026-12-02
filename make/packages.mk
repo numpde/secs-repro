@@ -1,4 +1,5 @@
 override PYTHON_BASE = $(PROVIDER_PYTHON_BASE)
+unexport VARIANT
 override UV_IMAGE := ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
 PACKAGES_LOCK_IMAGE_TAG := secs-repro/packages-lock
 packages_image_tag = secs-repro/packages-$(1):local
@@ -48,46 +49,53 @@ packages/cpu/image:
 packages/gpu/image:
 	@$(DOCKER_MAKE) --no-print-directory packages/image VARIANT=gpu
 
+packages/image: private export SECS_BUILD_VARIANT := $(value VARIANT)
 packages/image:
 	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"
-	case "$(VARIANT)" in
-		cpu|gpu) ;;
+	case "$$SECS_BUILD_VARIANT" in
+		cpu) package_tag='$(call packages_image_tag,cpu)' ;;
+		gpu) package_tag='$(call packages_image_tag,gpu)' ;;
 		*) printf '%s\n' 'VARIANT must be cpu or gpu.' >&2; exit 2 ;;
 	esac
 	source tools/wheelhouse_selection.sh
 	select_wheelhouse
-	stage=$$(mktemp -d /tmp/secs-package-inputs.XXXXXXXX)
+	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
+	run=$$(python3 -B make/work.py begin --operation build --profile "packages-$$SECS_BUILD_VARIANT" --engine "$$SECS_DOCKER_ENDPOINT" --output images.json --revision "$$revision")
+	stage="$$run/inputs/build"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
-	trap 'retain_uncertain_stage "$$stage"' EXIT
+	trap 'retain_artifact_run "$$run"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
-	$(call build_installer,packages,$(VARIANT))
+	mkdir -m 700 "$$stage"
+	open_artifact_log "$$run"
+	$(call build_installer,packages,$${SECS_BUILD_VARIANT})
 	$(DOCKER_MAKE) --no-print-directory provider/wheelhouse/tool WHEELHOUSE="$$wheelhouse_directory"
 	source tools/wheelhouse.sh
-	select_wheels "packages-$(VARIANT)" packages "$(PYTHON_BASE)"
+	select_wheels "packages-$$SECS_BUILD_VARIANT" packages "$(PYTHON_BASE)"
 	select_wheels native native "$(PYTHON_BASE)"
-	source_id=$$(python3 tools/packages_stream_inputs.py "$$stage" "$(REPOSITORY_ROOT)" "$(VARIANT)")
+	source_id=$$(python3 tools/packages_stream_inputs.py "$$stage" "$(REPOSITORY_ROOT)" "$$SECS_BUILD_VARIANT")
 	wheel_id=$$(python3 -B tools/wheelhouse_inputs.py context "$$stage" --pool "$$wheelhouse_directory")
-	id=$$(printf '%s\n' "$(PYTHON_BASE)" "$(VARIANT)" "$(WHEELHOUSE_TOOL_SHA256)" "$$source_id" "$$wheel_id" | sha256sum | cut -d' ' -f1)
+	id=$$(printf '%s\n' "$(PYTHON_BASE)" "$$SECS_BUILD_VARIANT" "$(WHEELHOUSE_TOOL_SHA256)" "$$source_id" "$$wheel_id" | sha256sum | cut -d' ' -f1)
 	secs_engine_active=1
 	if python3 -I -S -B tools/bootstrap/acquisition/acquisition_tool/context.py --manifest "$$stage/context.json" | \
 	$(DOCKER) build --quiet --network none --pull=false \
 		--build-arg PYTHON_BASE="$(PYTHON_BASE)" \
 		--build-arg PACKAGES_INPUT_ID="$$id" \
-		--build-arg PACKAGES_VARIANT="$(VARIANT)" \
+		--build-arg PACKAGES_VARIANT="$$SECS_BUILD_VARIANT" \
 		--iidfile "$$stage/image-id" --file containers/packages/Dockerfile - > /dev/null; then
 		:
 	else
-		retain_build_receipt "$$stage"
 		printf '%s\n' 'Package stream or image build failed; no image tag was published.' >&2
 		exit 1
 	fi
 	secs_engine_active=0
 	image=$$(cat "$$stage/image-id")
 	[[ $$image =~ ^sha256:[0-9a-f]{64}$$ ]] || { printf '%s\n' 'Docker returned an invalid package image ID.' >&2; exit 1; }
-	$(DOCKER) tag "$$image" "secs-repro/packages-$(VARIANT):inputs-$$id"
-	$(DOCKER) tag "$$image" "$(call packages_image_tag,$(VARIANT))"
+	$(DOCKER) tag "$$image" "secs-repro/packages-$$SECS_BUILD_VARIANT:inputs-$$id"
+	$(DOCKER) tag "$$image" "$$package_tag"
+	python3 -B make/work.py publish "$$run" --image-id-file "$$stage/image-id" \
+		--tag "secs-repro/packages-$$SECS_BUILD_VARIANT:inputs-$$id" --tag "$$package_tag"
 	printf '%s\n' "$$image"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
 

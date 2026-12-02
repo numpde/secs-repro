@@ -24,6 +24,20 @@ choose() {
     if [[ " $REPRO_EXPLICIT_INPUTS " == *" $name "* ]]; then
         value=${!input}
     else
+        if [[ $name == PROFILE ]]; then
+            local recent_profile recent_profiles
+            local -a ordered=()
+            recent_profiles=$(python3 -B "$operator_root/make/work.py" profiles) || return $?
+            while IFS= read -r recent_profile; do
+                for option in "${options[@]}"; do
+                    if [[ $option == "$recent_profile" ]]; then ordered+=("$option"); fi
+                done
+            done <<< "$recent_profiles"
+            for option in "${options[@]}"; do
+                if [[ " ${ordered[*]} " != *" $option "* ]]; then ordered+=("$option"); fi
+            done
+            options=("${ordered[@]}")
+        fi
         if ! { exec 3<>/dev/tty; } 2>/dev/null; then
             printf 'Supply %s=<value> on the make command line; a terminal is required to ask for it.\n' "$name" >&2
             return 2

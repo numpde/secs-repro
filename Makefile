@@ -4,6 +4,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 override REPOSITORY_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+override HOST_PYTHON := python3 -B
 override HOST_UID := $(shell id -u)
 override HOST_GID := $(shell id -g)
 CHECKPOINT_IMAGE_TAG := secs-repro/checkpoint-extractor:local
@@ -38,6 +39,13 @@ DOCKER_MAKE = $(MAKE) SECS_DOCKER_ENDPOINT=$(call shell_quote,$(SECS_DOCKER_ENDP
 
 .PHONY: help checkpoint checkpoint/image checkpoint/manifest
 DOCKER_MAKE_TARGETS += checkpoint checkpoint/image checkpoint/manifest
+
+.PHONY: tmp/clean tmp/timer/install
+tmp/clean:
+	@$(HOST_PYTHON) "$(REPOSITORY_ROOT)/make/work.py" clean
+
+tmp/timer/install:
+	@$(HOST_PYTHON) "$(REPOSITORY_ROOT)/make/work.py" timer-install
 
 help:
 	@printf '%s\n' \
