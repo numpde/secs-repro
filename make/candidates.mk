@@ -26,7 +26,8 @@ candidates:
 	test -z "$${ARCHIVE_INPUT}" || test -z "$${ARCHIVE_URL_INPUT}" || { \
 		printf '%s\n' 'ARCHIVE and ARCHIVE_URL are mutually exclusive.' >&2; exit 2; \
 	}; \
-	target=$$(python3 "$(REPOSITORY_ROOT)/deployment/worker_target.py"); \
+	source "$(REPOSITORY_ROOT)/make/operator.sh"; \
+	target=$$(REPRO_EXPLICIT_INPUTS="$${SECS_WORKER_TARGET:+TARGET}" REPRO_TARGET="$$SECS_WORKER_TARGET" choose TARGET 'cpu gpu'); \
 	gpu_args=(); device=cpu; \
 	if test "$$target" = gpu; then \
 		[[ "$${CANDIDATE_GPU_INPUT}" =~ ^GPU-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$$ ]] || { \
