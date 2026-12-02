@@ -49,11 +49,14 @@ as uncertain replacement, with no invented rollback. Use one canonical checkout
 per project on each engine. Status and logs do not imply accepted Hello or Job
 success.
 
-This source port has not been built or tested; do not activate it with older
-images. Existing services, model assets, credentials and retained volumes are
-unchanged. Joint API/native qualification and deferred legacy responsibilities
-are recorded in note 009. The separate ProArt CUDA selection is preserved as
-configuration only; no CUDA build, probe or deployment was performed.
+On 2026-12-02, the CPU images were built and started with `localhost-mock-index`
+on fw's rootless `science` engine, and the API accepted the signed Hello for
+`SECS (mock index)`. The provider's credential mounts are read-only; the worker
+receives no credentials or GPU grants. Automated tests, new scientific Jobs and
+full candidate-index qualification remain deferred. Model assets, credentials,
+retained volumes and ProArt services are preserved. Deferred legacy
+responsibilities are recorded in note 009. The separate ProArt CUDA selection
+remains configuration only; no CUDA build, probe or deployment was performed.
 
 The public dependency declarations select provider-core 0.12.0,
 nmr-diagnostics 0.1.1 and nmr-input 0.2.3 on Python 3.14. The API and native
@@ -65,8 +68,8 @@ Python 3.14 support covers the CPU route. The retained GPU profile and lock
 still select Python 3.12 and require a separate migration before they can build
 with the new shared base. GPU builds and deployments are outside this update.
 The scientific image retains its own dependency pins. This provider runtime change
-requires rebuilding both API and scientific images for an eventual update through
-the existing `UPDATE_WORKER=cpu` path.
+requires rebuilding both API and scientific images before using `make up` with
+the selected named deployment.
 The SDK keeps one analysis across inspection, correction and preparation, and
 releases each result before the next call. A failed native host stops the provider;
 the deployment supervisor owns restarting it. SIGTERM stops new admission and
