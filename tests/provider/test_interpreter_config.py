@@ -19,15 +19,15 @@ class InterpreterConfigTests(TestCase):
                 path = root / (name + '.toml')
                 path.write_text(
                     'url = "https://model.example/v1/chat/completions"\n'
-                    'model = "model"\nkey_file = "/run/secrets/provider/interpreters/model.key"\n')
+                    'model = "model"\nkey_file = "model.key"\n')
                 path.chmod(0o600)
             (root / 'ignored.toml.example').write_text('not TOML')
             endpoints = read_endpoints(root, read_startup_file)
             self.assertEqual([endpoint.name for endpoint in endpoints], ['00-fast', '10-strong'])
 
-    def test_key_must_be_an_installed_interpreter_secret(self):
+    def test_key_must_name_a_sibling_file(self):
         raw = b'url = "https://model.example"\nmodel = "m"\nkey_file = "/tmp/key"\n'
-        with self.assertRaisesRegex(InterpreterConfigurationError, 'installed interpreter key'):
+        with self.assertRaisesRegex(InterpreterConfigurationError, 'sibling key file'):
             decode_endpoint('00-fast', raw)
 
     def test_example_supports_hello_only_without_execution_or_interpreter(self):
@@ -42,19 +42,17 @@ class InterpreterConfigTests(TestCase):
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            keys = root / 'keys'
-            keys.mkdir(mode=0o700)
             for name in ('fast', 'strong'):
-                key = keys / (name + '.key')
+                key = root / (name + '.key')
                 key.write_text(name + '-key')
                 key.chmod(0o600)
                 path = root / (name + '.toml')
                 path.write_text(
                     f'url = "https://{name}.example/v1/chat/completions"\n'
-                    f'model = "{name}"\nkey_file = "{key}"\n')
+                    f'model = "{name}"\nkey_file = "{key.name}"\n')
                 path.chmod(0o600)
             with patch('secs_inference.provider.main.INTERPRETER_DIRECTORY', root), \
-                    patch('secs_inference.provider.interpreter_config.KEY_DIRECTORY', keys):
+                    patch('secs_inference.provider.interpreter_config.INTERPRETER_DIRECTORY', root):
                 settings = _read_chat_settings(30, 2)
         services, secrets = settings.services, settings.diagnostic_secrets
         self.assertEqual(secrets, ('fast-key', 'strong-key'))

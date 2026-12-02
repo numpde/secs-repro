@@ -288,7 +288,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         path.write_bytes(contents)
         receipt = VerifiedUploadFile(self.job, self.ref, len(contents), "sha256:" + sha256(contents).hexdigest(), path.name)
         files = UploadFileSet(self.job, self.directory.name, (receipt,), 1024 * 1024, 1024 * 1024)
-        handler = SecsContribution(ScientificWorkerConfig("unused", "unused", device="cpu"))
+        handler = SecsContribution(ScientificWorkerConfig("/unused/checkpoint", "/unused/molformer.lock.toml", device="cpu"))
         handler.inference, handler.candidates = Mock(), Mock()
         analysis = SecsJobAnalysis(contribution=handler)
         analysis.initialize()

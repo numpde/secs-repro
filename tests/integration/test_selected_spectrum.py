@@ -37,7 +37,7 @@ class SelectedSpectrumTests(unittest.TestCase):
         receipt = VerifiedUploadFile('job:fixture', 'upload:chosen', len(contents),
                                      'sha256:' + sha256(contents).hexdigest(), self.source.name)
         self.files = UploadFileSet('job:fixture', str(self.root), (receipt,), 128 * 1024 * 1024, 256 * 1024 * 1024)
-        self.science = SecsContribution(ScientificWorkerConfig('unused', 'unused', device='cpu',
+        self.science = SecsContribution(ScientificWorkerConfig('/unused/checkpoint', '/unused/molformer.lock.toml', device='cpu',
             neighbours=8, initial_population_size=2))
         self.science.inference = Mock(embed_spectrum=Mock(return_value=np.array([1., 0.], dtype=np.float32)))
         self.science.candidates = Mock(wraps=StaticCandidateSource([]))

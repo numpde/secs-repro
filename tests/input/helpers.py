@@ -36,7 +36,7 @@ class WorkerCase(unittest.TestCase):
         self.inference = Mock()
         self.candidates = Mock()
         self.model_projection = ToolConversation((Mock(),), max_turns=1, secrets=())
-        self.worker = SecsContribution(ScientificWorkerConfig('unused', 'unused', device='cpu'))
+        self.worker = SecsContribution(ScientificWorkerConfig('/unused/checkpoint', '/unused/molformer.lock.toml', device='cpu'))
         self.worker.inference, self.worker.candidates = self.inference, self.candidates
         self.analysis = SecsJobAnalysis(contribution=self.worker)
         self.analysis.initialize()

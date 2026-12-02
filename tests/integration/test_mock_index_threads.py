@@ -22,7 +22,7 @@ class MockIndexThreadsTests(unittest.TestCase):
             self.assertEqual(faiss.omp_get_max_threads(), 2)
             return inference
         with patch('secs_inference.model.SecsInference.load', side_effect=load):
-            science = MockIndexContribution(ScientificWorkerConfig("unused", "unused", device="cpu"))
+            science = MockIndexContribution(ScientificWorkerConfig("/unused/checkpoint", "/unused/molformer.lock.toml", device="cpu"))
             science.initialize(assets=None)
             self.assertEqual(science.candidates.index.ntotal, 8)
         self.assertEqual(torch.get_num_threads(), 2)
