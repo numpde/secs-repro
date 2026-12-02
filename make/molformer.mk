@@ -16,7 +16,7 @@ molformer/cache:
 	cache_parent="$(dir $(MOLFORMER_CACHE))"
 	mkdir -p "$$cache_parent"
 	revision=$$(git rev-parse HEAD)
-	run=$$(python3 -B make/work.py begin --operation prepare-model --profile molformer --engine "$$SECS_DOCKER_ENDPOINT" --output cache.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation prepare-model --profile molformer --engine "$$SECS_DOCKER_ENDPOINT" --output cache.json --revision "$$revision")
 	stage="$$run/inputs/cache"
 	mkdir -m 700 "$$stage"
 	source tools/retain_uncertain_stage.sh
@@ -44,5 +44,5 @@ molformer/cache:
 	rm -rf "$$cache_path"
 	mv -T "$$stage" "$$cache_path"
 	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; print(json.dumps({"cache":sys.argv[1],"lock_sha256":digest(Path(sys.argv[2]))}))' "$$cache_path" "$(MOLFORMER_LOCK)" > "$$run/cache.json"
-	python3 -B make/work.py complete "$$run"
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"

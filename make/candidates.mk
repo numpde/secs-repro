@@ -26,7 +26,7 @@ candidates:
 	test -z "$${ARCHIVE_INPUT}" || test -z "$${ARCHIVE_URL_INPUT}" || { \
 		printf '%s\n' 'ARCHIVE and ARCHIVE_URL are mutually exclusive.' >&2; exit 2; \
 	}; \
-	source "$(REPOSITORY_ROOT)/make/operator.sh"; \
+	source "$(REPOSITORY_ROOT)/make/bootstrap/acquisition/tools/operator.sh" "$(REPOSITORY_ROOT)"; \
 	target=$$(REPRO_EXPLICIT_INPUTS="$${SECS_WORKER_TARGET:+TARGET}" REPRO_TARGET="$$SECS_WORKER_TARGET" choose TARGET 'cpu gpu'); \
 	gpu_args=(); device=cpu; \
 	if test "$$target" = gpu; then \
@@ -60,7 +60,7 @@ candidates:
 	output_parent=$$(dirname -- "$(CANDIDATE_DIRECTORY)"); \
 	mkdir -p -- "$$output_parent"; \
 	revision=$$(git rev-parse HEAD); \
-	run=$$(python3 -B make/work.py begin --operation candidates --profile "$$target" --engine "$$SECS_DOCKER_ENDPOINT" --output candidates.json --revision "$$revision"); \
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation candidates --profile "$$target" --engine "$$SECS_DOCKER_ENDPOINT" --output candidates.json --revision "$$revision"); \
 	stage="$$run/inputs/bundle"; mkdir -m 2770 "$$stage"; \
 	stage=$$(realpath -e -- "$$stage"); \
 	chmod 2770 "$$stage"; \
@@ -131,5 +131,5 @@ candidates:
 	chmod g-s,u=rwx,go=rx "$$stage"; \
 	mv -T -- "$$stage" "$(CANDIDATE_DIRECTORY)"; \
 	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; p=Path(sys.argv[1])/"manifest.json"; print(json.dumps({"directory":sys.argv[1],"manifest_sha256":digest(p)}))' "$(CANDIDATE_DIRECTORY)" > "$$run/candidates.json"; \
-	python3 -B make/work.py complete "$$run"
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"

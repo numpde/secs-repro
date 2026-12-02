@@ -91,7 +91,7 @@ candidates/qualification:
 			return 2
 		fi
 	}
-	run=$$(python3 -B make/work.py begin --operation qualification --profile "$(notdir $(CHECKPOINT_DIRECTORY))" --engine "$$SECS_DOCKER_ENDPOINT" --output qualification.json --revision "$$repository_revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation qualification --profile "$(notdir $(CHECKPOINT_DIRECTORY))" --engine "$$SECS_DOCKER_ENDPOINT" --output qualification.json --revision "$$repository_revision")
 	stage="$$run/inputs/qualification"
 	mkdir -m 2770 "$$stage"
 	run_id=$${run##*/}
@@ -118,9 +118,9 @@ candidates/qualification:
 		fi
 		if test "$$cleanup_failed" -eq 0; then
 			if [[ $$original_status == 0 ]]; then
-				python3 -B make/work.py complete "$$run" || cleanup_failed=1
+				python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run" || cleanup_failed=1
 			else
-				python3 -B make/work.py fail "$$run" --exit-status "$$original_status" || cleanup_failed=1
+				python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" fail "$$run" --exit-status "$$original_status" || cleanup_failed=1
 			fi
 		else
 			printf 'Qualification container retirement is unconfirmed; retaining %s\n' "$$stage" >&2

@@ -8,7 +8,7 @@ wheelhouse/tool:
 wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check: private export SECS_WHEELHOUSE_PROFILE := $(value PROFILE)
 wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check: private export SECS_WHEELHOUSE_PROFILE_ORIGIN := $(origin PROFILE)
 wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check:
-	@source make/operator.sh
+	@source make/bootstrap/acquisition/tools/operator.sh "$(REPOSITORY_ROOT)"
 	REPRO_EXPLICIT_INPUTS=
 	if [[ $$SECS_WHEELHOUSE_PROFILE_ORIGIN == 'command line' ]]; then REPRO_EXPLICIT_INPUTS=PROFILE; fi
 	REPRO_PROFILE=$$SECS_WHEELHOUSE_PROFILE
@@ -20,7 +20,7 @@ wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check:
 	$(DOCKER_MAKE) --no-print-directory provider/wheelhouse/tool WHEELHOUSE="$$wheelhouse_directory"
 	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
 	operation='$(@F)'
-	run=$$(python3 -B make/work.py begin --operation "$$operation" --profile "$$SECS_WHEELHOUSE_PROFILE" --engine "$$SECS_DOCKER_ENDPOINT" --output wheelhouse.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation "$$operation" --profile "$$SECS_WHEELHOUSE_PROFILE" --engine "$$SECS_DOCKER_ENDPOINT" --wheelhouse "$$wheelhouse_directory" --output wheelhouse.json --revision "$$revision")
 	stage="$$run/inputs/wheelhouse"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
@@ -58,4 +58,4 @@ wheelhouse/prepare wheelhouse/lock wheelhouse/acquire wheelhouse/check:
 			cat "$$stage/result-0.json" ;;
 	esac
 	python3 -B tools/wheelhouse_inputs.py result "$$stage" --operation "$$operation" > "$$run/wheelhouse.json"
-	python3 -B make/work.py complete "$$run"
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run"

@@ -58,7 +58,7 @@ retain_artifact_run() {
             printf 'Operation returned success without publishing its run: %s\n' "$run" >&2
             status=1
         fi
-        if ! python3 -B "$operation_root/make/work.py" fail "$run" --exit-status "$status"; then
+        if ! python3 -B "$operation_root/make/bootstrap/acquisition/tools/work.py" --root "$operation_root" fail "$run" --exit-status "$status"; then
             printf 'Could not publish the confirmed failure; retained run: %s\n' "$run" >&2
         fi
     fi

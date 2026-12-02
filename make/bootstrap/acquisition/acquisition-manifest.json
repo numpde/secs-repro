@@ -37,13 +37,13 @@
     },
     "acquisition_tool/context.py": {
       "mode": 420,
-      "sha256": "2b7b1b285c2c9b6592f71ac28fa3ead2c5447bfafa3225f3d981243ecdcffd67",
-      "size": 8483
+      "sha256": "01fe5c468d594b07a3713fdafcb742ee1b68911be7486324959660abb8ea6f9f",
+      "size": 8749
     },
     "acquisition_tool/dns.py": {
       "mode": 420,
-      "sha256": "ddc3971d3f5990a7231c8ec43fd0f5373a4bc2fbf9d0b85a136ce47eff115732",
-      "size": 3921
+      "sha256": "50351a5da50ee47ac8bcab078811159bcbc06ccd71bf052b045141f41a2dd455",
+      "size": 4881
     },
     "acquisition_tool/gateway.py": {
       "mode": 420,
@@ -57,8 +57,8 @@
     },
     "acquisition_tool/identity_main.py": {
       "mode": 420,
-      "sha256": "a88f3dbec87250e54faf8f29c7226db46da444434ca2ee66625b514003953c0f",
-      "size": 6455
+      "sha256": "ab71cada75969c5f4eaed108c00e01197acc81c2858b870c37e84bbefc6e5251",
+      "size": 6736
     },
     "acquisition_tool/installer/requirements/installer-release.json": {
       "mode": 420,
@@ -242,8 +242,8 @@
     },
     "provider_core/_type_requirements.py": {
       "mode": 420,
-      "sha256": "3996615c332b8f9b9dbdfa11810388fd5e2577544f651819b7f27bf2a0c207b1",
-      "size": 5495
+      "sha256": "c0c1e1bca072226c4eef864d14b15679efcbcf49a3cd99e2c1ebc95141fea6af",
+      "size": 5494
     },
     "provider_core/adapters/__init__.py": {
       "mode": 420,
@@ -262,8 +262,8 @@
     },
     "provider_core/bound_http_proxy.py": {
       "mode": 420,
-      "sha256": "e2ecc2c602fcc6aceaeb6ec28685b0af1f36fd58bb0dec845e4bcd2e215111cf",
-      "size": 29513
+      "sha256": "f8ce90a102db514c870a5b8773187409f903c8ab8ed11851584f9df8b036b6ec",
+      "size": 30365
     },
     "provider_core/container_guard.py": {
       "mode": 420,
@@ -272,8 +272,8 @@
     },
     "provider_core/diagnostic_text.py": {
       "mode": 420,
-      "sha256": "46a29fbbc2c4ff7ecf7b1aa765bc4f6163f8ba35894f9a443aed240456895ebc",
-      "size": 2331
+      "sha256": "c44f52ce5f2be2717d7413547b14fcf0169106eeeefc477cc3b0a1691d3d14f0",
+      "size": 6528
     },
     "provider_core/type_requirements.py": {
       "mode": 420,
@@ -292,8 +292,8 @@
     },
     "provider_core/validation/upstream/dns.py": {
       "mode": 420,
-      "sha256": "89326cfcd4eab10fc3f91a7a665021abb2f63779cf46db341ab991416f91cfa7",
-      "size": 7543
+      "sha256": "79fb42a4fc0eb84cc9aa5e1780e7de7d5fb0e4454a35d63c3348c32ff9c468b5",
+      "size": 7885
     },
     "provider_core/validation/upstream/host_resolver.py": {
       "mode": 420,
@@ -302,8 +302,8 @@
     },
     "provider_core/validation/upstream/http_proxy.py": {
       "mode": 420,
-      "sha256": "bebf25d560bc8dc4154b4f575887d290145c23557af7b66bc74ff3f03678fd88",
-      "size": 2848
+      "sha256": "23bbb2d6d1d491e78cd58f8bb1313516e9110ab4a49e95c212052fb58edbb71d",
+      "size": 2774
     },
     "python_socks-3.2.2.dist-info/METADATA": {
       "mode": 420,
@@ -640,12 +640,22 @@
       "sha256": "662428e243eb0d61b0c8de9d08a1e027bba01fa0384c4637fa2a39b6d93d8862",
       "size": 23751
     },
+    "tools/operator.sh": {
+      "mode": 420,
+      "sha256": "9b812653f70e53a2a7a8fb1f09f5bbedceab22d1f50138f4daeb236819f96408",
+      "size": 4956
+    },
+    "tools/work.py": {
+      "mode": 420,
+      "sha256": "66b85898dbe6be6f01dec01821d2c35e9e3a4b345403218d40048470ad5fa146",
+      "size": 19525
+    },
     "type_requirements.py": {
       "mode": 420,
-      "sha256": "3996615c332b8f9b9dbdfa11810388fd5e2577544f651819b7f27bf2a0c207b1",
-      "size": 5495
+      "sha256": "c0c1e1bca072226c4eef864d14b15679efcbcf49a3cd99e2c1ebc95141fea6af",
+      "size": 5494
     }
   },
-  "release_version": "0.7.9",
-  "source_revision": "3d95b7224e03642ca843ffa49422b4986a977831"
+  "release_version": "0.12.2",
+  "source_revision": "a3458b6c927df0f5b31db81d6796c7e832d93806"
 }

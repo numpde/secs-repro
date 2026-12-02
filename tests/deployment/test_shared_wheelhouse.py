@@ -14,7 +14,7 @@ import unittest
 from tools.wheelhouse_inputs import capture, build_context, operation_result, publish
 
 ROOT = Path(__file__).resolve().parents[2]
-stream_context = runpy.run_path(str(ROOT / 'tools/bootstrap/acquisition/acquisition_tool/context.py'))['stream_context']
+stream_context = runpy.run_path(str(ROOT / 'make/bootstrap/acquisition/acquisition_tool/context.py'))['stream_context']
 
 def standalone_make_environment():
     environment = os.environ.copy()
@@ -125,7 +125,7 @@ class SharedWheelhouseTests(unittest.TestCase):
             subprocess.run(['python3', str(ROOT / 'tools/packages_stream_inputs.py'), str(stage), str(repo), 'cpu'],
                            capture_output=True, check=True)
             destinations = {item['destination'] for item in json.loads((stage / 'sources.json').read_text())}
-            self.assertIn('tools/bootstrap/acquisition/acquisition_tool/installer/wheels/pip-26.2.2-py3-none-any.whl', destinations)
+            self.assertIn('make/bootstrap/acquisition/acquisition_tool/installer/wheels/pip-26.2.2-py3-none-any.whl', destinations)
             self.assertEqual(json.loads((stage / 'manifest.json').read_text()), [])
             self.assertIn('src/module.py', destinations)
             self.assertIn('secs/src/module.py', destinations)

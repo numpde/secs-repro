@@ -51,7 +51,7 @@ def _identity_owner(bundle: Path):
 
 def _mapped_ids(endpoint, image, uid, gid):
     """Translate the host writer through the selected engine's actual namespace."""
-    bundle = Path(__file__).resolve().parents[1] / "tools/bootstrap/acquisition"
+    bundle = Path(__file__).resolve().parents[1] / "make/bootstrap/acquisition"
     owner = _identity_owner(bundle)
     arguments = ["--endpoint", endpoint, "--image", image,
                  "--interpreter", "/usr/local/bin/python3", "--user-uid", "0", "--user-gid", "0",

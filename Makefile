@@ -42,10 +42,10 @@ DOCKER_MAKE_TARGETS += checkpoint checkpoint/image checkpoint/manifest
 
 .PHONY: tmp/clean tmp/timer/install
 tmp/clean:
-	@$(HOST_PYTHON) "$(REPOSITORY_ROOT)/make/work.py" clean
+	@$(HOST_PYTHON) "$(REPOSITORY_ROOT)/make/bootstrap/acquisition/tools/work.py" --root "$(REPOSITORY_ROOT)" clean
 
 tmp/timer/install:
-	@$(HOST_PYTHON) "$(REPOSITORY_ROOT)/make/work.py" timer-install
+	@$(HOST_PYTHON) "$(REPOSITORY_ROOT)/make/bootstrap/acquisition/tools/work.py" --root "$(REPOSITORY_ROOT)" timer-install
 
 help:
 	@printf '%s\n' \
@@ -220,7 +220,7 @@ checkpoint:
 		exit 2
 	fi
 	revision=$$(git rev-parse HEAD)
-	run=$$(python3 -B make/work.py begin --operation checkpoint-prepare --profile "$(notdir $(CHECKPOINT_DIRECTORY))" --engine "$$SECS_DOCKER_ENDPOINT" --output checkpoint.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation checkpoint-prepare --profile "$(notdir $(CHECKPOINT_DIRECTORY))" --engine "$$SECS_DOCKER_ENDPOINT" --output checkpoint.json --revision "$$revision")
 	checkpoint_stage="$$run/inputs/output"
 	mkdir -m 700 "$$checkpoint_stage"
 	source tools/retain_uncertain_stage.sh
@@ -299,7 +299,7 @@ checkpoint:
 	ln "$$checkpoint_stage/$(CHECKPOINT_WEIGHTS_FILENAME)" "$(CHECKPOINT_WEIGHTS)"
 	rm -- "$$checkpoint_stage/$(CHECKPOINT_WEIGHTS_FILENAME)"
 	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; print(json.dumps({"manifest":sys.argv[1],"manifest_sha256":digest(Path(sys.argv[1])),"weights":sys.argv[2]}))' "$(CHECKPOINT_MANIFEST)" "$(CHECKPOINT_WEIGHTS)" > "$$run/checkpoint.json"
-	python3 -B make/work.py complete "$$run"
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 checkpoint/manifest:
@@ -323,7 +323,7 @@ checkpoint/manifest:
 	fi
 	output_dir=$$(realpath -e -- "$(CHECKPOINT_DIRECTORY)")
 	revision=$$(git rev-parse HEAD)
-	run=$$(python3 -B make/work.py begin --operation checkpoint-manifest --profile "$(notdir $(CHECKPOINT_DIRECTORY))" --engine "$$SECS_DOCKER_ENDPOINT" --output checkpoint.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation checkpoint-manifest --profile "$(notdir $(CHECKPOINT_DIRECTORY))" --engine "$$SECS_DOCKER_ENDPOINT" --output checkpoint.json --revision "$$revision")
 	manifest_stage="$$run/inputs/output"
 	mkdir -m 700 "$$manifest_stage"
 	source tools/retain_uncertain_stage.sh
@@ -356,7 +356,7 @@ checkpoint/manifest:
 	secs_engine_active=0
 	mv -f "$$manifest_stage/$(CHECKPOINT_MANIFEST_FILENAME)" "$(CHECKPOINT_MANIFEST)"
 	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; print(json.dumps({"manifest":sys.argv[1],"sha256":digest(Path(sys.argv[1]))}))' "$(CHECKPOINT_MANIFEST)" > "$$run/checkpoint.json"
-	python3 -B make/work.py complete "$$run"
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run"
 
 include make/packages.mk
 include make/wheelhouse.mk

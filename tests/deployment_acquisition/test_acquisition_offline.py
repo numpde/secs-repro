@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
-from make.work import retained_run, write_record
+from make.bootstrap.acquisition.tools.work import retained_run, write_record
 
 ROOT = Path(__file__).resolve().parents[2]
 

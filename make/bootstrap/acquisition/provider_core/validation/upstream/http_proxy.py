@@ -50,7 +50,7 @@ def read_port(port_text: str) -> int:
     try:
         port = int(port_text)
     except ValueError as cause:
-        raise ValueError(f"{reprlib.repr(port_text)=} should encode an int between {MIN_PORT=} and {MAX_PORT=}") from cause
+        raise ValueError(f"Destination port should encode an int between {MIN_PORT=} and {MAX_PORT=}") from cause
 
     return _require_port(port)
 
@@ -70,9 +70,7 @@ def read_absolute_http_port(target: SplitResult) -> int:
         port = target.port
     except ValueError as cause:
         # urllib rejects malformed and out-of-range ports before returning a number
-        port_text = target.netloc.rpartition(":")[2]
-
-        raise ValueError(f"{reprlib.repr(port_text)=} should encode an int between {MIN_PORT=} and {MAX_PORT=}") from cause
+        raise ValueError(f"Destination port should encode an int between {MIN_PORT=} and {MAX_PORT=}") from cause
 
     if port is None:
         # RFC 9110 sections 4.2.1 and 4.2.2 define omitted HTTP/HTTPS ports

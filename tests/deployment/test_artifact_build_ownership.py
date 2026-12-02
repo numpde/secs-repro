@@ -7,7 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from make.work import allocate_run, read_record
+from make.bootstrap.acquisition.tools.work import allocate_run, read_record
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,7 +20,9 @@ class ArtifactBuildOwnershipTests(unittest.TestCase):
         for name in ('tools', 'make'):
             (self.root / name).mkdir()
         shutil.copyfile(ROOT / 'tools/retain_uncertain_stage.sh', self.root / 'tools/retain_uncertain_stage.sh')
-        shutil.copyfile(ROOT / 'make/work.py', self.root / 'make/work.py')
+        shutil.copyfile(ROOT / 'tools/image_operation_lock.sh', self.root / 'tools/image_operation_lock.sh')
+        (self.root / 'make/bootstrap/acquisition/tools/work.py').parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / 'make/bootstrap/acquisition/tools/work.py', self.root / 'make/bootstrap/acquisition/tools/work.py')
         self.artifact_run = allocate_run(self.root, 'build', {'profile': 'provider', 'engine': 'unix:///fixture.sock', 'dependencies': []}, 'images.json')
 
     def owner(self, active, status, *, settled=False):
@@ -65,7 +67,7 @@ exit "$4"
 
     def test_literal_variant_is_refused_before_capture_or_engine_dispatch(self):
         makefile = self.root / 'Makefile'
-        makefile.write_text('SHELL := /bin/bash\n.SHELLFLAGS := -eu -o pipefail -c\n.ONESHELL:\n' + f'REPOSITORY_ROOT := {ROOT}\ninclude {ROOT}/make/packages.mk\n')
+        makefile.write_text('SHELL := /bin/bash\n.SHELLFLAGS := -eu -o pipefail -c\n.ONESHELL:\n' + f'REPOSITORY_ROOT := {self.root}\ninclude {ROOT}/make/packages.mk\n')
         marker = self.root / 'expanded-variant'
         environment = os.environ.copy()
         for name in ('MAKEFLAGS', 'MFLAGS', 'GNUMAKEFLAGS', 'MAKEOVERRIDES', 'MAKEFILES', 'MAKELEVEL', 'BASH_ENV', 'ENV'):

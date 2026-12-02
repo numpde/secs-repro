@@ -9,7 +9,7 @@ import sys
 
 def capture_installer_inputs(stage, repository, dockerfile):
     """Capture the verified SDK installer and Dockerfile before wheel selection."""
-    bundle = repository / 'tools/bootstrap/acquisition'
+    bundle = repository / 'make/bootstrap/acquisition'
     previous_verifier_bytecode = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(bundle))
@@ -24,7 +24,7 @@ def capture_installer_inputs(stage, repository, dockerfile):
     sources = [(repository / dockerfile, dockerfile, None)]
     for name, entry in entries.items():
         if name.startswith('acquisition_tool/installer/') or name == 'type_requirements.py':
-            sources.append((bundle / name, f'tools/bootstrap/acquisition/{name}', entry))
+            sources.append((bundle / name, f'make/bootstrap/acquisition/{name}', entry))
     result = []
     for source, destination, entry in sources:
         metadata = source.lstat()

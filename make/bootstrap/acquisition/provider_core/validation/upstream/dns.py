@@ -4,17 +4,25 @@ from provider_core.container_guard import require_container
 
 require_container()
 
-import reprlib
 import socket
 import struct
+from typing import LiteralString
+
+from provider_core.diagnostic_text import OperatorNote
 
 
 class DNSResponseRejected(OSError):
     """A DNS reply cannot supply the requested IPv4 records."""
 
+    def __init__(self, message: LiteralString):
+        super().__init__(OperatorNote(message))
+
 
 class DNSNameRejected(ValueError):
     """A DNS wire name cannot be decoded within the selected work cap."""
+
+    def __init__(self, message: LiteralString):
+        super().__init__(OperatorNote(message))
 
 
 def normalize_dns_name(hostname: str) -> str:
@@ -37,7 +45,7 @@ def read_dns_labels(hostname: str) -> list[bytes]:
     max_name_bytes = 253
 
     if not (name_byte_count <= max_name_bytes):
-        raise ValueError(f"{name_byte_count=} should be at most {max_name_bytes=}")
+        raise DNSNameRejected(f"{name_byte_count=} should be at most {max_name_bytes=}")
 
     (min_label_bytes, max_label_bytes) = (1, 63)
 
@@ -45,7 +53,7 @@ def read_dns_labels(hostname: str) -> list[bytes]:
         label_byte_count = len(dns_label)
 
         if not (min_label_bytes <= label_byte_count <= max_label_bytes):
-            raise ValueError(f"{label_byte_count=} should be between {min_label_bytes=} and {max_label_bytes=}")
+            raise DNSNameRejected(f"{label_byte_count=} should be between {min_label_bytes=} and {max_label_bytes=}")
 
     return labels
 
@@ -169,8 +177,11 @@ def read_ipv4_response(
     expected_question = (1, 1)
 
     if not (question_name == expected_name):
-        # Compression can expand names beyond the packet size; keep previews bounded.
-        raise DNSResponseRejected(f"{reprlib.repr(question_name)=} should match {reprlib.repr(expected_name)=}")
+        question_name_bytes = len(question_name)
+        expected_name_bytes = len(expected_name)
+        raise DNSResponseRejected(
+            f"DNS response question does not match the requested name: {question_name_bytes=}; {expected_name_bytes=}."
+        )
 
     if not ((question_type, question_class) == expected_question):
         raise DNSResponseRejected(f"{(question_type, question_class)=} should match {expected_question=}")

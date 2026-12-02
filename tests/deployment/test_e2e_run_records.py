@@ -17,7 +17,8 @@ class E2ERunRecordTests(unittest.TestCase):
         root = Path(temporary)
         for name in ('make', 'tools', 'cache', 'checkpoint'):
             (root / name).mkdir()
-        for name in ('make/work.py', 'make/tests.mk', 'tools/image_operation_lock.sh', 'tools/wheelhouse_inputs.py'):
+        for name in ('make/bootstrap/acquisition/tools/work.py', 'make/tests.mk', 'tools/image_operation_lock.sh', 'tools/wheelhouse_inputs.py'):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, root / name)
         (root / 'checkpoint/manifest.json').write_text('{"fixture":true}')
         (root / 'model.lock.toml').write_text('fixture model lock')

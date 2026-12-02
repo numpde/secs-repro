@@ -195,6 +195,7 @@ def main(argv=None):
             stream_context(manifest, output)
     # silent-defaults: allow-exception-outcome -- Export failures return nonzero after reporting the cause; partial output is never success.
     except (OSError, ValueError, TypeError, tarfile.TarError) as error:
+        # diagnostic-flow: allow-exception-text-flattening -- Final operator stderr describes the admitted local export; partial tar bytes remain a failed result; proof=tests/repository/test_acquisition_context.py::ContextTests.test_cli_late_hash_failure_is_nonzero
         print(f"Context export failed: {error=!s}", file=sys.stderr)
 
         return 1

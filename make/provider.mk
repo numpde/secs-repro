@@ -26,7 +26,7 @@ endef
 DOCKER_MAKE_TARGETS += test/deployment/e2e test/deployment/acquisition-network
 test/deployment:
 	@cd "$(REPOSITORY_ROOT)"
-	PYTHONPATH="$(REPOSITORY_ROOT)/make" python3 -B -m unittest discover -v -s tests/deployment -p 'test_*.py'
+	PYTHONPATH="$(REPOSITORY_ROOT)" python3 -B -m unittest discover -v -s tests/deployment -p 'test_*.py'
 
 test/deployment/wheelhouse:
 	@cd "$(REPOSITORY_ROOT)"
@@ -98,7 +98,7 @@ provider/image:
 	source tools/wheelhouse_selection.sh
 	select_wheelhouse
 	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
-	run=$$(python3 -B make/work.py begin --operation build --profile provider --engine "$$SECS_DOCKER_ENDPOINT" --output images.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation build --profile provider --engine "$$SECS_DOCKER_ENDPOINT" --wheelhouse "$$wheelhouse_directory" --output images.json --revision "$$revision")
 	stage="$$run/inputs/build"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
@@ -115,7 +115,7 @@ provider/image:
 	wheel_id=$$(python3 -B tools/wheelhouse_inputs.py context "$$stage" --pool "$$wheelhouse_directory")
 	id=$$(printf '%s\n' "$(PROVIDER_PYTHON_BASE)" "$(WHEELHOUSE_TOOL_SHA256)" "$$source_id" "$$wheel_id" | sha256sum | cut -d' ' -f1)
 	secs_engine_active=1
-	if python3 -I -S -B tools/bootstrap/acquisition/acquisition_tool/context.py --manifest "$$stage/context.json" | \
+	if python3 -I -S -B make/bootstrap/acquisition/acquisition_tool/context.py --manifest "$$stage/context.json" | \
 	$(DOCKER) build --quiet --network none --pull=false \
 		--build-arg PYTHON_BASE="$(PROVIDER_PYTHON_BASE)" \
 		--build-arg PROVIDER_INPUT_ID="$$id" \
@@ -130,7 +130,7 @@ provider/image:
 	[[ $$image =~ ^sha256:[0-9a-f]{64}$$ ]] || { printf '%s\n' 'Docker returned an invalid provider image ID.' >&2; exit 1; }
 	$(DOCKER) tag "$$image" "secs-repro/provider:inputs-$$id"
 	$(DOCKER) tag "$$image" "$(PROVIDER_IMAGE_TAG)"
-	python3 -B make/work.py publish "$$run" --image-id-file "$$stage/image-id" \
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" publish "$$run" --image-id-file "$$stage/image-id" \
 		--tag "secs-repro/provider:inputs-$$id" --tag "$(PROVIDER_IMAGE_TAG)"
 	printf '%s\n' "$$image"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
@@ -138,12 +138,12 @@ provider/image:
 # Source maintenance uses the trusted checked-in updater, without Docker or a wheelhouse.
 .PHONY: provider-tools/verify-checked-in-source-hashes provider-tools/update-checked-in-source-from-pinned-release provider-tools/import-checked-in-source
 provider-tools/verify-checked-in-source-hashes:
-	@bash tools/bootstrap/acquisition/acquisition_tool/maintain_source.sh verify --source-dir tools/bootstrap/acquisition
+	@bash make/bootstrap/acquisition/acquisition_tool/maintain_source.sh verify --source-dir make/bootstrap/acquisition
 
 provider-tools/update-checked-in-source-from-pinned-release:
-	@bash tools/bootstrap/acquisition/acquisition_tool/maintain_source.sh update --source-dir tools/bootstrap/acquisition --pin-file requirements/provider-tools-source.json
+	@bash make/bootstrap/acquisition/acquisition_tool/maintain_source.sh update --source-dir make/bootstrap/acquisition --pin-file make/bootstrap/release.json
 
 provider-tools/import-checked-in-source: private export SOURCE_ARCHIVE_INPUT := $(if $(filter command line,$(origin INPUT_RELEASE_ARCHIVE)),$(value INPUT_RELEASE_ARCHIVE))
 provider-tools/import-checked-in-source:
 	@test -n "$${SOURCE_ARCHIVE_INPUT}" || { printf '%s\n' 'Set INPUT_RELEASE_ARCHIVE=<archive path> on the Make command line.' >&2; exit 2; }
-	@bash tools/bootstrap/acquisition/acquisition_tool/maintain_source.sh import --source-dir tools/bootstrap/acquisition --pin-file requirements/provider-tools-source.json --archive "$${SOURCE_ARCHIVE_INPUT}"
+	@bash make/bootstrap/acquisition/acquisition_tool/maintain_source.sh import --source-dir make/bootstrap/acquisition --pin-file make/bootstrap/release.json --archive "$${SOURCE_ARCHIVE_INPUT}"

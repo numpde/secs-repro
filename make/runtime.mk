@@ -6,7 +6,7 @@ unexport DEPLOYMENT
 .PHONY: up down config status logs
 up down config status logs:
 	@test "$(HOST_UID)" -ne 0 -a "$(HOST_GID)" -ne 0 || { printf '%s\n' 'Run SECS runtime operations as a non-root operator.' >&2; exit 2; }
-	source make/operator.sh
+	source make/bootstrap/acquisition/tools/operator.sh "$(REPOSITORY_ROOT)"
 	deployment=$$(choose DEPLOYMENT '$(notdir $(patsubst %/,%,$(wildcard deployments/*/)))')
 	select_docker
 	python3 -B make/runtime.py "$@" --host "$$docker_host" --deployment "$$deployment"

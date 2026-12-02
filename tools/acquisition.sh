@@ -9,13 +9,13 @@ secs_acquire() {
     esac
     local _secs_root _secs_endpoint
     _secs_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || return 2
-    python3 -I -S -B "$_secs_root/tools/bootstrap/acquisition/acquisition_tool/source_update.py" verify --source-dir "$_secs_root/tools/bootstrap/acquisition" || return $?
+    python3 -I -S -B "$_secs_root/make/bootstrap/acquisition/acquisition_tool/source_update.py" verify --source-dir "$_secs_root/make/bootstrap/acquisition" || return $?
     if [[ $_secs_mode == online ]]; then
         source "$_secs_root/tools/network_interface.sh"
         select_network_interface || return $?
     fi
     _secs_endpoint=$(python3 -B "$_secs_root/tools/docker_context.py" --inherited-endpoint) || return $?
-    source "$_secs_root/tools/bootstrap/acquisition/acquisition_tool/owner.sh"
+    source "$_secs_root/make/bootstrap/acquisition/acquisition_tool/owner.sh"
     _secs_acquisition_worker() {
         local _secs_worker_status
         if [[ $_secs_mode == online ]]; then

@@ -28,7 +28,7 @@ def run_lock(root):
     try:
         metadata = os.fstat(descriptor)
         if metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
-            raise ValueError(f'Cannot coordinate runs in {parent}: only the operator may replace its run directories')
+            raise ValueError(f'Cannot coordinate runs in {parent=}: only the operator may replace its run directories')
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         yield parent
     finally:
@@ -51,7 +51,7 @@ def read_record(path):
     with os.fdopen(descriptor) as stream:
         metadata = os.fstat(stream.fileno())
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_size > 65536:
-            raise ValueError(f'Cannot read run record {path}: it must be a bounded operator-owned regular file')
+            raise ValueError(f'Cannot read run record {path=}: it must be a bounded operator-owned regular file')
         return json.load(stream)
 
 
@@ -64,7 +64,7 @@ def allocate_run(root, operation, request, output):
         for suffix in ('', '.in-progress', '.failed'):
             existing = parent / (name + suffix)
             if existing.exists() or existing.is_symlink():
-                raise FileExistsError(f'Cannot begin run {name}: that timestamp is already allocated')
+                raise FileExistsError(f'Cannot begin run {name=}: that timestamp is already allocated')
         directory = parent / (name + '.in-progress')
         directory.mkdir(mode=0o755)
         (directory / 'inputs').mkdir(mode=0o755)
@@ -79,15 +79,15 @@ def complete_run(root, directory, facts, outcome):
         raise ValueError('Cannot publish a run without an established success or failure outcome')
     with run_lock(root) as parent:
         if directory.parent != parent or RUN_NAME.fullmatch(directory.name) is None or not directory.name.endswith('.in-progress'):
-            raise ValueError(f'Cannot publish run {directory}: select this checkout\'s unfinished run')
+            raise ValueError(f'Cannot publish run {directory=}: select this checkout\'s unfinished run')
         for path in (directory, directory / 'inputs'):
             metadata = path.lstat()
             if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
-                raise ValueError(f'Cannot publish run {directory}: its directories must be operator-controlled')
+                raise ValueError(f'Cannot publish run {directory=}: its directories must be operator-controlled')
         request = read_record(directory / 'inputs/request.json')
         output = request['output']
         if Path(output).name != output or not output.endswith('.json'):
-            raise ValueError(f'Cannot publish run {directory}: its output must name a local JSON file')
+            raise ValueError(f'Cannot publish run {directory=}: its output must name a local JSON file')
         if facts is None:
             if request['operation'] == 'build':
                 raise ValueError('Cannot complete an image build from JSON alone: publish its builder IID receipt')
@@ -96,7 +96,7 @@ def complete_run(root, directory, facts, outcome):
         name = directory.name.removesuffix('.in-progress') + ('.failed' if outcome == 'failure' else '')
         target = parent / name
         if target.exists() or target.is_symlink():
-            raise FileExistsError(f'Cannot publish run {name}: its terminal directory already exists')
+            raise FileExistsError(f'Cannot publish run {name=}: its terminal directory already exists')
         directory.rename(target)
     clean_runs(root)
 
@@ -117,10 +117,10 @@ def read_image_id(receipt):
     with os.fdopen(descriptor, 'rb') as stream:
         metadata = os.fstat(stream.fileno())
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_size > 80:
-            raise ValueError(f'Cannot read image ID: {receipt} must be a bounded operator-owned IID receipt')
+            raise ValueError(f'Cannot read image ID: {receipt=} must be a bounded operator-owned IID receipt')
         raw = stream.read(81)
     if re.fullmatch(rb'sha256:[0-9a-f]{64}\n?', raw) is None:
-        raise ValueError(f'Cannot read image ID: {receipt} must contain one image ID with at most one terminating newline')
+        raise ValueError(f'Cannot read image ID: {receipt=} must contain one image ID with at most one terminating newline')
     return raw.removesuffix(b'\n').decode('ascii')
 
 
@@ -129,8 +129,9 @@ def publish_images(root, directory, receipt, tags):
     request = read_record(directory / 'inputs/request.json')
     if (request['operation'], request['output']) != ('build', 'images.json'):
         raise ValueError('Cannot publish image run: select a build run declaring images.json')
-    if not receipt.resolve(strict=True).is_relative_to(directory / 'inputs'):
-        raise ValueError(f'Cannot publish image run: its IID receipt must belong to {directory / "inputs"}')
+    inputs_directory = directory / 'inputs'
+    if not receipt.resolve(strict=True).is_relative_to(inputs_directory):
+        raise ValueError(f'Cannot publish image run: its IID receipt must belong to {inputs_directory=}')
     if tags is None:
         raise ValueError('Cannot publish image run without its original tags')
     identity = read_image_id(receipt)
@@ -147,18 +148,18 @@ def run_snapshot(parent):
             continue  # Older layouts are outside this owner's deletion authority.
         metadata = directory.lstat()
         if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
-            raise ValueError(f'Cannot inspect run {directory}: it must be a real operator-owned directory')
+            raise ValueError(f'Cannot inspect run {directory=}: it must be a real operator-owned directory')
         for child in ('inputs', 'logs'):
             metadata = (directory / child).lstat()
             if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
-                raise ValueError(f'Cannot inspect run {directory}: {child} must be a real operator-owned directory')
+                raise ValueError(f'Cannot inspect run {directory=}: {child=} must be a real operator-owned directory')
         request = read_record(directory / 'inputs/request.json')
         output = request['output']
         if Path(output).name != output or not output.endswith('.json'):
-            raise ValueError(f'Cannot inspect run {directory}: its output must name a local JSON file')
+            raise ValueError(f'Cannot inspect run {directory=}: its output must name a local JSON file')
         dependencies = request['dependencies']
         if type(dependencies) is not list or any(type(name) is not str for name in dependencies):
-            raise ValueError(f'Cannot inspect run {directory}: dependency references must be directory names')
+            raise ValueError(f'Cannot inspect run {directory=}: dependency references must be directory names')
         completed = None
         facts = None
         if directory.name.endswith('.in-progress'):
@@ -167,10 +168,10 @@ def run_snapshot(parent):
             facts = read_record(directory / output)
             completed = datetime.fromisoformat(facts['completed_at'])
             if completed.utcoffset() != timedelta(0):
-                raise ValueError(f'Cannot inspect run {directory}: completion time must be UTC')
+                raise ValueError(f'Cannot inspect run {directory=}: completion time must be UTC')
             expected = 'failure' if directory.name.endswith('.failed') else 'success'
             if facts['outcome'] != expected:
-                raise ValueError(f'Cannot inspect run {directory}: directory state contradicts its output')
+                raise ValueError(f'Cannot inspect run {directory=}: directory state contradicts its output')
             if expected == 'success':
                 scope = (request['operation'], request['engine'], request['profile'])
                 candidate = (completed, directory.name)
@@ -183,23 +184,47 @@ def run_snapshot(parent):
         name = pending.pop()
         for dependency in entries[name][1]['dependencies']:
             if dependency not in entries:
-                raise ValueError(f'Cannot clean runs: {name} requires missing run {dependency}')
+                raise ValueError(f'Cannot clean runs: {name=} requires missing run {dependency=}')
             if dependency not in protected:
                 protected.add(dependency)
                 pending.append(dependency)
     return entries, protected
 
 
-def recent_profiles(root):
+
+def require_settled_engine_runs(root, engine):
+    """The caller holds the checkout image lease; native owners settle runs.
+
+    An unfinished run can outlive its client and may still own engine resources.
+    Neither an absent IID nor a readable one establishes retirement.
+    """
     with run_lock(root) as parent:
         entries, _protected = run_snapshot(parent)
-        profiles = []
+        for directory, request, facts, _completed in entries.values():
+            if request['engine'] in (None, engine) and facts is None:
+                raise RuntimeError(
+                    f'Cannot retire images on {engine=}: operation {directory=} is unfinished; '
+                    'the original operation owner must establish settlement before image cleanup'
+                )
+
+
+def successful_requests(root):
+    with run_lock(root) as parent:
+        entries, _protected = run_snapshot(parent)
         successes = [entry for entry in entries.values() if entry[2] is not None and entry[2]['outcome'] == 'success'
                      and entry[1]['operation'] in ('build', 'prepare', 'lock', 'acquire', 'check')]
-        for _directory, request, _facts, _completed in sorted(successes, key=lambda entry: (entry[3], entry[0].name), reverse=True):
-            if request['profile'] not in profiles:
-                profiles.append(request['profile'])
-        return profiles
+        return [request for _directory, request, _facts, _completed in
+                sorted(successes, key=lambda entry: (entry[3], entry[0].name), reverse=True)]
+
+
+def recent_profiles(root):
+    return list(dict.fromkeys(request['profile'] for request in successful_requests(root)))
+
+
+def recent_wheelhouses(root):
+    """Suggest only cache paths captured by successful operations, never secrets."""
+    return list(dict.fromkeys(request['wheelhouse'] for request in successful_requests(root)
+                              if 'wheelhouse' in request))[:5]
 
 
 def latest_output(root, operation, engine, profile):
@@ -210,7 +235,7 @@ def latest_output(root, operation, engine, profile):
                       if entry[2] is not None and entry[2]['outcome'] == 'success'
                       and (entry[1]['operation'], entry[1]['engine'], entry[1]['profile']) == (operation, engine, profile)]
         if not candidates:
-            raise NoRetainedOutput(f'Cannot select {operation} output for {profile} on {engine}: no successful retained run exists')
+            raise NoRetainedOutput(f'Cannot select {operation=} output for {profile=} on {engine=}: no successful retained run exists')
         directory, request, facts, _completed = max(candidates, key=lambda entry: (entry[3], entry[0].name))
         return directory / request['output'], facts
 
@@ -224,7 +249,7 @@ def clean_runs(root, *, now=None):
         entries, protected = run_snapshot(parent)
         for directory, _request, _facts, completed in entries.values():
             if completed is not None and completed > now:
-                raise ValueError(f'Cannot clean run {directory}: its completion time is in the future')
+                raise ValueError(f'Cannot clean run {directory=}: its completion time is in the future')
         for name, (directory, _request, _facts, completed) in entries.items():
             if name in protected:
                 continue
@@ -250,7 +275,7 @@ def timer_units(root):
             raise ValueError('Cannot schedule cleanup: unit arguments must not contain control characters')
         return '"' + value.replace('%', '%%').replace('\\', '\\\\').replace('"', '\\"').replace('$', '$$') + '"'
 
-    command = quoted(sys.executable) + ' -B ' + quoted(str(root / 'make/work.py')) + ' clean'
+    command = quoted(sys.executable) + ' -B ' + quoted(str(Path(__file__).resolve())) + ' --root ' + quoted(str(root.resolve())) + ' clean'
     service = '[Unit]\nDescription=Clean completed provider runs\n[Service]\nType=oneshot\nExecStart=' + command + '\n'
     timer = '[Unit]\nDescription=Daily provider run cleanup\n[Timer]\nOnCalendar=daily\nPersistent=true\nUnit=' + stem + '.service\n[Install]\nWantedBy=timers.target\n'
     return {stem + '.service': service, stem + '.timer': timer}
@@ -263,14 +288,14 @@ def install_timer(root):
         directory.mkdir(mode=0o700, exist_ok=True)
         metadata = directory.lstat()
         if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
-            raise ValueError(f'Cannot install cleanup timer: {directory} must be a real operator-owned directory')
+            raise ValueError(f'Cannot install cleanup timer: {directory=} must be a real operator-owned directory')
     units = timer_units(root)
     for name, content in units.items():
         path = directory / name
         if path.exists() or path.is_symlink():
             metadata = path.lstat()
             if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022 or path.read_text() != content:
-                raise FileExistsError(f'Cannot install cleanup timer: {path} is not an operator-controlled copy of the reviewed unit')
+                raise FileExistsError(f'Cannot install cleanup timer: {path=} is not an operator-controlled copy of the reviewed unit')
     for name, content in units.items():
         path = directory / name
         if not path.exists():
@@ -300,8 +325,9 @@ if __name__ == '__main__':
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, required=True)
     commands = parser.add_subparsers(dest='action', required=True)
-    for action in ('profiles', 'clean', 'timer-install'):
+    for action in ('profiles', 'wheelhouses', 'clean', 'timer-install'):
         commands.add_parser(action)
     begin = commands.add_parser('begin')
     begin.add_argument('--operation', required=True)
@@ -309,6 +335,7 @@ if __name__ == '__main__':
     begin.add_argument('--engine', required=True)
     begin.add_argument('--output', required=True)
     begin.add_argument('--revision', required=True)
+    begin.add_argument('--wheelhouse')
     output = commands.add_parser('output')
     output.add_argument('--operation', required=True)
     output.add_argument('--engine', required=True)
@@ -326,10 +353,13 @@ if __name__ == '__main__':
     failure.add_argument('--exit-status', type=int, required=True)
     args = parser.parse_args()
     action = args.action
-    root = Path(__file__).resolve().parents[1]
+    root = args.root.resolve(strict=True)
     if action == 'profiles':
         for profile in recent_profiles(root):
             print(profile)
+    elif action == 'wheelhouses':
+        for wheelhouse in recent_wheelhouses(root):
+            print(wheelhouse)
     elif action == 'clean':
         clean_runs(root)
     elif action == 'timer-install':
@@ -338,6 +368,8 @@ if __name__ == '__main__':
         if re.fullmatch(r'[0-9a-f]{40}', args.revision) is None:
             raise ValueError('Cannot begin a run: revision must be the owner\'s captured 40-digit Git commit ID')
         request = {'profile': args.profile, 'engine': args.engine, 'revision': args.revision, 'dependencies': []}
+        if args.wheelhouse is not None:
+            request['wheelhouse'] = args.wheelhouse
         print(allocate_run(root, args.operation, request, args.output))
     elif action == 'output':
         path, _facts = latest_output(root, args.operation, args.engine, args.profile)

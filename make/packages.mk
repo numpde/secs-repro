@@ -11,7 +11,7 @@ DOCKER_MAKE_TARGETS += packages/images/retire
 
 packages/images/retire:
 	@cd "$(REPOSITORY_ROOT)"
-	python3 -m tools.retire_images
+	python3 -B -m tools.retire_images
 DOCKER_MAKE_TARGETS += packages/base-images/pull packages/lock-image packages/locks/write \
 	packages/cpu/wheelhouse packages/gpu/wheelhouse packages/wheelhouse \
 	packages/cpu/image packages/gpu/image packages/image packages/images
@@ -61,7 +61,7 @@ packages/image:
 	source tools/wheelhouse_selection.sh
 	select_wheelhouse
 	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
-	run=$$(python3 -B make/work.py begin --operation build --profile "packages-$$SECS_BUILD_VARIANT" --engine "$$SECS_DOCKER_ENDPOINT" --output images.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation build --profile "packages-$$SECS_BUILD_VARIANT" --engine "$$SECS_DOCKER_ENDPOINT" --wheelhouse "$$wheelhouse_directory" --output images.json --revision "$$revision")
 	stage="$$run/inputs/build"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
@@ -78,7 +78,7 @@ packages/image:
 	wheel_id=$$(python3 -B tools/wheelhouse_inputs.py context "$$stage" --pool "$$wheelhouse_directory")
 	id=$$(printf '%s\n' "$(PYTHON_BASE)" "$$SECS_BUILD_VARIANT" "$(WHEELHOUSE_TOOL_SHA256)" "$$source_id" "$$wheel_id" | sha256sum | cut -d' ' -f1)
 	secs_engine_active=1
-	if python3 -I -S -B tools/bootstrap/acquisition/acquisition_tool/context.py --manifest "$$stage/context.json" | \
+	if python3 -I -S -B make/bootstrap/acquisition/acquisition_tool/context.py --manifest "$$stage/context.json" | \
 	$(DOCKER) build --quiet --network none --pull=false \
 		--build-arg PYTHON_BASE="$(PYTHON_BASE)" \
 		--build-arg PACKAGES_INPUT_ID="$$id" \
@@ -94,7 +94,7 @@ packages/image:
 	[[ $$image =~ ^sha256:[0-9a-f]{64}$$ ]] || { printf '%s\n' 'Docker returned an invalid package image ID.' >&2; exit 1; }
 	$(DOCKER) tag "$$image" "secs-repro/packages-$$SECS_BUILD_VARIANT:inputs-$$id"
 	$(DOCKER) tag "$$image" "$$package_tag"
-	python3 -B make/work.py publish "$$run" --image-id-file "$$stage/image-id" \
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" publish "$$run" --image-id-file "$$stage/image-id" \
 		--tag "secs-repro/packages-$$SECS_BUILD_VARIANT:inputs-$$id" --tag "$$package_tag"
 	printf '%s\n' "$$image"
 	retire_images_after_operation "$(REPOSITORY_ROOT)"

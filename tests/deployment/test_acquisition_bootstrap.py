@@ -12,7 +12,7 @@ from unittest import TestCase, mock
 from tools import installer_inputs
 
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = ROOT / 'tools/bootstrap/acquisition'
+BUNDLE = ROOT / 'make/bootstrap/acquisition'
 sys.path.insert(0, str(BUNDLE))
 try:
     UPDATER = runpy.run_path(str(BUNDLE / 'acquisition_tool/source_update.py'))
@@ -23,7 +23,7 @@ finally:
 class AcquisitionBootstrapTests(TestCase):
     def test_checked_in_bundle_matches_source_pin(self):
         manifest = UPDATER['verify'](BUNDLE)
-        pin = UPDATER['read_pin'](ROOT / 'requirements/provider-tools-source.json')
+        pin = UPDATER['read_pin'](ROOT / 'make/bootstrap/release.json')
         self.assertEqual(manifest['release_version'], pin['version'])
 
     def test_capture_hashes_the_bytes_passed_to_docker(self):
@@ -39,7 +39,7 @@ class AcquisitionBootstrapTests(TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             repository = root / 'repository'
-            bundle = repository / 'tools/bootstrap/acquisition'
+            bundle = repository / 'make/bootstrap/acquisition'
             shutil.copytree(BUNDLE, bundle)
             dockerfile = repository / 'containers/provider/Dockerfile'
             dockerfile.parent.mkdir(parents=True)

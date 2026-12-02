@@ -9,7 +9,7 @@ test/input/image:
 	source tools/wheelhouse_selection.sh
 	select_wheelhouse
 	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
-	run=$$(python3 -B make/work.py begin --operation build --profile test-input --engine "$$SECS_DOCKER_ENDPOINT" --output images.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation build --profile test-input --engine "$$SECS_DOCKER_ENDPOINT" --wheelhouse "$$wheelhouse_directory" --output images.json --revision "$$revision")
 	stage="$$run/inputs/build"
 	source tools/retain_uncertain_stage.sh
 	secs_engine_active=0
@@ -22,7 +22,7 @@ test/input/image:
 	python3 -B tools/wheelhouse_inputs.py test-inputs "$$stage" --repository "$(REPOSITORY_ROOT)"
 	python3 -B tools/wheelhouse_inputs.py context "$$stage" --pool "$$wheelhouse_directory" > /dev/null
 	secs_engine_active=1
-	if python3 -I -S -B tools/bootstrap/acquisition/acquisition_tool/context.py --manifest "$$stage/context.json" | \
+	if python3 -I -S -B make/bootstrap/acquisition/acquisition_tool/context.py --manifest "$$stage/context.json" | \
 	$(DOCKER) build --quiet --network none --pull=false --build-arg PACKAGES_IMAGE="$$cpu_packages_tag" \
 		--iidfile "$$stage/image-id" --file tests/input/Dockerfile - > /dev/null; then
 		secs_engine_active=0
@@ -33,7 +33,7 @@ test/input/image:
 	image=$$(cat "$$stage/image-id")
 	[[ $$image =~ ^sha256:[0-9a-f]{64}$$ ]] || { printf '%s\n' 'Docker returned an invalid test image ID.' >&2; exit 1; }
 	# The outer test owner prunes images after borrowing this untagged output.
-	python3 -B make/work.py publish "$$run" --image-id-file "$$stage/image-id" --untagged
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" publish "$$run" --image-id-file "$$stage/image-id" --untagged
 	printf '%s\n' "$$image"
 
 .PHONY: test/integration test/integration/challenges test/support
@@ -278,7 +278,7 @@ test/provider/mock-runner/e2e:
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"
 	provider_image=$$($(DOCKER_MAKE) --no-print-directory provider/image)
 	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
-	run=$$(python3 -B make/work.py begin --operation test --profile provider-mock-runner-e2e --engine "$$SECS_DOCKER_ENDPOINT" --output test.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation test --profile provider-mock-runner-e2e --engine "$$SECS_DOCKER_ENDPOINT" --output test.json --revision "$$revision")
 	stage="$$run/inputs/e2e"
 	mkdir -m 700 "$$stage"
 	umask 077
@@ -299,9 +299,9 @@ test/provider/mock-runner/e2e:
 		fi
 		if [[ $$status == 0 ]]; then
 			printf '{"exit_status":0}\n' > "$$run/test.json"
-			python3 -B make/work.py complete "$$run" || status=$$?
+			python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run" || status=$$?
 		else
-			if ! python3 -B make/work.py fail "$$run" --exit-status "$$status"; then
+			if ! python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" fail "$$run" --exit-status "$$status"; then
 				printf 'Could not publish the retired test failure; retained run: %s\n' "$$run" >&2
 			fi
 		fi
@@ -349,7 +349,7 @@ test/provider/e2e:
 	controller_user=$$(python3 -B -m tools.engine_identity "$$provider_image")
 	worker_user=$$(python3 -B -m tools.engine_identity "$$cpu_image")
 	revision=$$(git -C "$(REPOSITORY_ROOT)" rev-parse --verify HEAD)
-	run=$$(python3 -B make/work.py begin --operation test --profile provider-e2e --engine "$$SECS_DOCKER_ENDPOINT" --output test.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation test --profile provider-e2e --engine "$$SECS_DOCKER_ENDPOINT" --output test.json --revision "$$revision")
 	stage="$$run/inputs/e2e"
 	mkdir -m 700 "$$stage"
 	umask 077
@@ -379,9 +379,9 @@ test/provider/e2e:
 		done
 		if [[ $$status == 0 ]]; then
 			printf '{"exit_status":0}\n' > "$$run/test.json"
-			python3 -B make/work.py complete "$$run" || status=$$?
+			python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run" || status=$$?
 		else
-			if ! python3 -B make/work.py fail "$$run" --exit-status "$$status"; then
+			if ! python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" fail "$$run" --exit-status "$$status"; then
 				printf 'Could not publish the retired test failure; retained run: %s\n' "$$run" >&2
 			fi
 		fi

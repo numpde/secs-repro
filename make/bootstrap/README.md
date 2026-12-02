@@ -1,7 +1,7 @@
 # Acquisition source
 
-`tools/bootstrap/acquisition` is the source archive selected by
-`requirements/provider-tools-source.json`. Its embedded manifest records the
+`make/bootstrap/acquisition` is the source archive selected by
+`make/bootstrap/release.json`. Its embedded manifest records the
 payload inventory and release provenance. Runtime SDK locks and their issuer
 record remain independent inputs.
 

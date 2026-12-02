@@ -21,7 +21,7 @@ fixtures/input/write:
 	fi
 	output_directory=$$(realpath -e -- tests/fixtures/input)
 	revision=$$(git rev-parse HEAD)
-	run=$$(python3 -B make/work.py begin --operation fixtures --profile input --engine "$$SECS_DOCKER_ENDPOINT" --output fixtures.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation fixtures --profile input --engine "$$SECS_DOCKER_ENDPOINT" --output fixtures.json --revision "$$revision")
 	stage="$$run/inputs/generated"
 	mkdir -m 700 "$$stage"
 	source tools/retain_uncertain_stage.sh
@@ -46,7 +46,7 @@ fixtures/input/write:
 	python3 -B -c 'import json,sys; from pathlib import Path; from tools.wheelhouse_inputs import digest; p=Path(sys.argv[1]); print(json.dumps({"directory":sys.argv[2],"files":[{"name":f.name,"sha256":digest(f)} for f in sorted(p.iterdir())]}))' "$$stage" "$$output_directory" > "$$run/fixtures.json"
 	# A failed reference read must not publish a partly generated corpus.
 	for artifact in "$$stage"/*; do mv -f -- "$$artifact" "$$output_directory/"; done
-	python3 -B make/work.py complete "$$run"
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run"
 
 fixtures/frontend-reference/base-image/pull:
 	reference_output=$$(python3 tools/frontend_reference_lock.py values "$(FRONTEND_REFERENCE_LOCK)")
@@ -57,7 +57,7 @@ fixtures/frontend-reference/image:
 	@source tools/image_operation_lock.sh
 	hold_image_operation_lock "$(REPOSITORY_ROOT)"
 	repository_revision=$$(git rev-parse HEAD)
-	run=$$(python3 -B make/work.py begin --operation build --profile frontend-reference --engine "$$SECS_DOCKER_ENDPOINT" --output images.json --revision "$$repository_revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation build --profile frontend-reference --engine "$$SECS_DOCKER_ENDPOINT" --output images.json --revision "$$repository_revision")
 	build_context="$$run/inputs/build"
 	frontend_context="$$run/inputs/frontend"
 	mkdir -m 700 "$$build_context" "$$frontend_context"
@@ -94,7 +94,7 @@ fixtures/frontend-reference/image:
 		--tag "$(FRONTEND_REFERENCE_IMAGE_TAG):inputs-$${image_id#sha256:}" \
 		"$$build_context"
 	secs_engine_active=0
-	python3 -B make/work.py publish "$$run" --image-id-file "$$build_context/image-id" --tag "$(FRONTEND_REFERENCE_IMAGE_TAG):inputs-$${image_id#sha256:}"
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" publish "$$run" --image-id-file "$$build_context/image-id" --tag "$(FRONTEND_REFERENCE_IMAGE_TAG):inputs-$${image_id#sha256:}"
 
 fixtures/frontend-reference/write:
 	@if test "$(HOST_UID)" -eq 0; then
@@ -103,7 +103,7 @@ fixtures/frontend-reference/write:
 	fi
 	output_directory=$$(realpath -e -- "$(dir $(FRONTEND_BRUKER_REFERENCE_OUTPUT))")
 	revision=$$(git rev-parse HEAD)
-	run=$$(python3 -B make/work.py begin --operation fixtures --profile frontend --engine "$$SECS_DOCKER_ENDPOINT" --output fixtures.json --revision "$$revision")
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation fixtures --profile frontend --engine "$$SECS_DOCKER_ENDPOINT" --output fixtures.json --revision "$$revision")
 	stage="$$run/inputs/generated"
 	mkdir -m 700 "$$stage"
 	source tools/retain_uncertain_stage.sh
@@ -147,4 +147,4 @@ fixtures/frontend-reference/write:
 	mv -f "$$stage/$(notdir $(FRONTEND_BRUKER_REFERENCE_OUTPUT))" "$(FRONTEND_BRUKER_REFERENCE_OUTPUT)"
 	mv -f "$$stage/$(notdir $(FRONTEND_JCAMP_REFERENCE_OUTPUT))" "$(FRONTEND_JCAMP_REFERENCE_OUTPUT)"
 	mv -f "$$stage/$(notdir $(FRONTEND_NTUPLES_REFERENCE_OUTPUT))" "$(FRONTEND_NTUPLES_REFERENCE_OUTPUT)"
-	python3 -B make/work.py complete "$$run"
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run"

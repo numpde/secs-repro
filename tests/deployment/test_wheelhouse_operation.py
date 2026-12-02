@@ -19,9 +19,10 @@ class WheelhouseOperationTests(unittest.TestCase):
         pool.mkdir()
         for name in ('make', 'tools'):
             (root / name).mkdir(parents=True)
-        for name in ('make/work.py', 'make/operator.sh', 'make/wheelhouse.mk',
+        for name in ('make/bootstrap/acquisition/tools/work.py', 'make/bootstrap/acquisition/tools/operator.sh', 'make/wheelhouse.mk',
                      'tools/image_operation_lock.sh', 'tools/retain_uncertain_stage.sh',
                      'tools/wheelhouse_inputs.py'):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, root / name)
         project_path = Path(temporary) / 'project.toml'
         project_path.write_text(project)

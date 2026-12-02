@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from make.work import read_image_id, run_lock, run_snapshot
+from make.bootstrap.acquisition.tools.work import read_image_id, require_settled_engine_runs
 
 ROOT = Path(__file__).resolve().parent.parent
 STAGE_ROOT = Path("/tmp")
@@ -148,23 +148,11 @@ def staged_images():
             if not receipt.exists() and not receipt.is_symlink():
                 continue
             result.add(read_image_id(receipt))
-    if (ROOT / "tmp").exists():
-        with run_lock(ROOT) as parent:
-            entries, _protected = run_snapshot(parent)
-            for directory, request, _output, _completed in entries.values():
-                if not directory.name.endswith(".in-progress") or request["operation"] != "build":
-                    continue
-                stage = directory / "inputs/build"
-                if stage.is_symlink() or not stage.is_dir() or stage.stat().st_uid != os.getuid():
-                    raise Refused(f"Cannot inspect active build stage {stage}: it must be an operator-owned directory.")
-                receipt = stage / "image-id"
-                if not receipt.exists() and not receipt.is_symlink():
-                    raise Refused(f"Image retirement is unconfirmed for active build {directory}; its IID receipt is absent.")
-                result.add(read_image_id(receipt))
     return result
 
 
 def retire():
+    require_settled_engine_runs(ROOT, os.environ.get("SECS_DOCKER_ENDPOINT"))
     parent = ROOT / "config" / "deployments"
     protected = pins(parent) | staged_images()
     containers = docker("ps", "--all", "--quiet", "--no-trunc").splitlines()
@@ -214,7 +202,7 @@ def main(arguments=None):
             retire()
         finally:
             os.close(fd)
-    except (Refused, OSError, ValueError, UnicodeError) as error:
+    except (Refused, RuntimeError, OSError, ValueError, UnicodeError) as error:
         print(f"Cannot complete image retirement: {error}. Retry make packages/images/retire; earlier removals are not rolled back.", file=sys.stderr)
         return 1
     return 0

@@ -31,9 +31,10 @@ import threading
 import time
 import pathlib
 from http import HTTPStatus
+from typing import LiteralString
 
 from provider_core.adapters import dns as dns_adapter, http_proxy
-from provider_core.diagnostic_text import CredentialRedactingFormatter
+from provider_core.diagnostic_text import CredentialRedactingFormatter, OperatorNote
 from provider_core.type_requirements import require_type
 from provider_core.validation.upstream import dns
 from provider_core.validation.upstream.host_resolver import nameserver_tokens
@@ -75,8 +76,8 @@ class ProxyResolutionFailed(OSError):
     """Safe owned DNS reason; native query failures remain private evidence."""
 
     # silent-defaults: allow-contract -- Missing resolver configuration has no native query failures; failed queries supply their original exceptions.
-    def __init__(self, message, failures=()):
-        super().__init__(message)
+    def __init__(self, message: LiteralString, failures=()):
+        super().__init__(OperatorNote(message))
         self.failures = tuple(failures)
 
 
@@ -132,13 +133,16 @@ def receive_headers(client: socket.socket) -> tuple[bytes, bytes]:
             return (bytes(request_buffer[:header_byte_count]), bytes(request_buffer[header_byte_count:]))
 
 
-def _dns_servers(resolver_file: pathlib.Path | None = None) -> tuple[str, ...]:
+def _dns_servers(resolver_file: pathlib.Path | None = None, *, interface: str) -> tuple[str, ...]:
     """Read explicit captured resolvers, or existing service resolver configuration."""
 
     if resolver_file is not None:
         resolver_paths = (resolver_file,)
     else:
         resolver_paths = (pathlib.Path("/run/systemd/resolve/resolv.conf"), pathlib.Path("/etc/resolv.conf"))
+        if interface == "system":
+            # Honor the configured system stub instead of bypassing its routing.
+            resolver_paths = tuple(reversed(resolver_paths))
 
     for resolver_path in resolver_paths:
         try:
@@ -154,13 +158,13 @@ def _dns_servers(resolver_file: pathlib.Path | None = None) -> tuple[str, ...]:
             except ValueError:
                 continue
 
-            if (address.version == 4) and (not address.is_loopback):
+            if (address.version == 4) and (interface == "system" or not address.is_loopback):
                 servers.append(str(address))
 
         if servers:
             return tuple(dict.fromkeys(servers))
 
-    raise ProxyResolutionFailed(f"No non-loopback IPv4 DNS server found in {reprlib.repr(resolver_paths)=}")
+    raise ProxyResolutionFailed("Cannot resolve proxy destination: no usable IPv4 DNS server is configured for the selected route.")
 
 
 def _query_ipv4(
@@ -217,7 +221,11 @@ def resolve_ipv4_bound(
     errors = []
     failures = []
 
-    for server in _dns_servers() if dns_servers is None else dns_servers:
+    for server in _dns_servers(interface=interface) if dns_servers is None else dns_servers:
+        try:
+            server = str(ipaddress.IPv4Address(server))
+        except (TypeError, ValueError) as cause:
+            raise ProxyResolutionFailed("Configured DNS server must be a literal IPv4 address.") from cause
         try:
             _remaining(deadline, "DNS resolution")
         except TimeoutError as expired:
@@ -232,7 +240,8 @@ def resolve_ipv4_bound(
 
             for _ in range(16):
                 if current_dns_name in visited:
-                    raise dns.DNSResponseRejected(f"{reprlib.repr(current_dns_name)=} should not already be in {reprlib.repr(visited)=}")
+                    alias_hop_count = len(visited)
+                    raise dns.DNSResponseRejected(f"DNS alias chain repeats a name after {alias_hop_count=}.")
 
                 visited.add(current_dns_name)
                 (addresses, aliases) = _query_ipv4(current_dns_name, server, interface, deadline=deadline)
@@ -245,9 +254,10 @@ def resolve_ipv4_bound(
 
                 current_dns_name = aliases[current_dns_name]
 
-            errors.append(f"{server = }: response contains no IPv4 address for {host = }")
+            errors.append(f"{server = }: response contains no requested IPv4 address")
         except (OSError, UnicodeError, ValueError) as error:
-            errors.append(f"{server=}: {error=!s}")
+            query_error_type = type(error).__name__
+            errors.append(f"{server=}: {query_error_type=}")
             failures.append(error)
 
     # silent-defaults: allow-contract -- Distinguish failed DNS queries from completed replies containing no IPv4 address; neither outcome selects another route.
@@ -255,9 +265,9 @@ def resolve_ipv4_bound(
 
     failure = ProxyResolutionFailed(f"Cannot resolve proxy destination on the selected interface: {reason = }.", failures)
 
-    # Preserve source-bearing evidence privately; service logs use only the
-    # owned reason above and bounded native exception classes/errno.
-    failure.add_note("; ".join(errors))
+    # Notes are part of ordinary tracebacks. Preserve original query failures
+    # separately; only resolver identities and code-owned summaries belong here.
+    failure.add_note(OperatorNote("; ".join(errors)))
 
     raise failure
 
@@ -344,7 +354,7 @@ def relay(left: socket.socket, right: socket.socket) -> None:
                 # Keep the native exception and its traceback. The relay knows
                 # direction and operation, but cannot infer HTTP acceptance
                 # from encrypted bytes or claim a failed write delivered none.
-                error.add_note(f"Proxy relay {direction = }: could not {operation = }; delivery may be partial.")
+                error.add_note(OperatorNote(f"Proxy relay {direction = }: could not {operation = }; delivery may be partial."))
 
                 raise
 
@@ -585,7 +595,7 @@ def require_interface_name(interface: str) -> None:
     interface_pattern = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}"
 
     if not re.fullmatch(interface_pattern, interface):
-        raise ValueError(f"{reprlib.repr(interface)=} should match {interface_pattern=}")
+        raise ValueError(OperatorNote("Cannot select the network interface: its name must match [A-Za-z0-9][A-Za-z0-9_.-]{0,14}."))
 
 
 def require_interface(interface: str) -> None:
@@ -594,8 +604,8 @@ def require_interface(interface: str) -> None:
 
     try:
         socket.if_nametoindex(interface)
-    except OSError:
-        raise ValueError(f"Cannot find {reprlib.repr(interface)=}") from None
+    except OSError as cause:
+        raise ValueError(OperatorNote("Cannot start proxy: the selected network interface does not exist.")) from cause
 
 
 def publish_readiness(ready_file, content):
@@ -689,9 +699,10 @@ def main() -> None:
         dns_servers = None
 
         if args.resolver_file is not None:
-            dns_servers = _dns_servers(args.resolver_file)
+            dns_servers = _dns_servers(args.resolver_file, interface=args.interface)
     except (ValueError, OSError) as error:
-        raise SystemExit(str(error)) from None
+        log_failure("Proxy startup admission", error)
+        raise SystemExit(1) from None
 
     # Prove interface binding before publishing readiness, without any transfer.
     if args.interface != "system":

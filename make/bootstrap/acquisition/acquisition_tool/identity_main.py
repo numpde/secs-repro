@@ -169,6 +169,7 @@ def main(argv=None):
 
         status = 2
     except (ValueError, StepError) as failure:
+        # diagnostic-flow: allow-exception-text-flattening -- Final local operator output supplements the separately retained probe and retirement receipts; proof=tests/acquisition_identity/test_identity.py::IdentityTests.test_request_refusal_records_no_dispatch_without_traceback
         print(f"Cannot map engine identity: {failure=!s}", file=sys.stderr)
         status = 2
     finally:

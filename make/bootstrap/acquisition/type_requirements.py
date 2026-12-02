@@ -108,10 +108,8 @@ def _raise_mismatch(
     if source_expr is not None:
         checked_expression = source_expr
     else:
-        try:
-            checked_expression = repr(expr)
-        except Exception:
-            checked_expression = "<unrenderable>"
+        # Missing source must not promote a runtime value into diagnostic text.
+        checked_expression = "<source unavailable>"
 
     if relation == "instance":
         raise error_factory(f"{checked_expression=} should be an instance of {expected_type=}; {actual_type=}")

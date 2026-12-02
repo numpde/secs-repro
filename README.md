@@ -258,3 +258,7 @@ discovery also describes representations they cannot decode.
 1D proton policy, then `secs_inference.spectra.secs` prepares the model grid.
 `make test/input/core` exercises the input package without a model cache;
 `make test/input` also checks its scientific-worker integration.
+
+Host operation records, output suggestions and cleanup use the verified archive
+selected by [make/bootstrap/release.json](make/bootstrap/release.json). The existing
+daily cleanup timer invokes that archived owner; runtime SDK locks are separate.

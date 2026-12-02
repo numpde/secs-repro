@@ -1,23 +1,10 @@
 #!/usr/bin/env bash
 # Sourced by Make recipes: select explicit inputs or ask through the terminal.
 
-operator_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-
-remember_choice() (
-    local file=$1 value=$2 option
-    shift 2
-    local -a recent=("$value")
-    for option in "$@"; do
-        if [[ $option != "$value" ]]; then recent+=("$option"); fi
-        if [[ ${#recent[@]} == 5 ]]; then break; fi
-    done
-    umask 077
-    mkdir -p -- "${file%/*}"
-    printf '%s\n' "${recent[@]}" > "$file"
-)
+operator_root=$(cd -- "${1:?Supply the owning checkout root when sourcing the operator helper}" && pwd -P)
 
 choose() {
-    local name=$1 choices=${2:-} input="REPRO_$1" value option number valid history=
+    local name=$1 choices=${2:-} input="REPRO_$1" value option number valid
     local -a options=()
     # Discovery commands may return one choice per line.
     read -ra options <<< "${choices//$'\n'/ }"
@@ -27,7 +14,7 @@ choose() {
         if [[ $name == PROFILE ]]; then
             local recent_profile recent_profiles
             local -a ordered=()
-            recent_profiles=$(python3 -B "$operator_root/make/work.py" profiles) || return $?
+            recent_profiles=$(python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/work.py" --root "$operator_root" profiles) || return $?
             while IFS= read -r recent_profile; do
                 for option in "${options[@]}"; do
                     if [[ $option == "$recent_profile" ]]; then ordered+=("$option"); fi
@@ -42,16 +29,18 @@ choose() {
             printf 'Supply %s=<value> on the make command line; a terminal is required to ask for it.\n' "$name" >&2
             return 2
         fi
-        case $name in
-            WHEELHOUSE|PROXY_URL)
-                history="$operator_root/tmp/inputs/$name"
-                if [[ -f $history ]]; then mapfile -t options < "$history"; fi
-                ;;
-        esac
+        if [[ $name == WHEELHOUSE && -z $choices ]]; then
+            local recent_wheelhouses
+            recent_wheelhouses=$(python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/work.py" --root "$operator_root" wheelhouses) || return $?
+            options=()
+            while IFS= read -r option; do
+                if [[ -n $option ]]; then options+=("$option"); fi
+            done <<< "$recent_wheelhouses"
+        fi
         for number in "${!options[@]}"; do
             printf '  %s) %s\n' "$((number+1))" "${options[number]}" >&3
         done
-        if [[ -n $history ]]; then
+        if [[ -z $choices ]]; then
             printf 'Select %s or enter a new value (Enter cancels) > ' "$name" >&3
         else
             printf 'Select %s (Enter cancels) > ' "$name" >&3
@@ -77,12 +66,6 @@ choose() {
         if [[ -z $valid ]]; then
             printf 'Invalid %s=%s. Choose from %s.\n' "$name" "$value" "${options[*]}" >&2
             return 2
-        fi
-    fi
-    # History is advisory. Never retain proxy userinfo, queries or fragments.
-    if [[ -n $history && ! ( $name == PROXY_URL && ( $value == *@* || $value == *'?'* || $value == *'#'* ) ) ]]; then
-        if ! remember_choice "$history" "$value" "${options[@]}"; then
-            printf 'Could not remember %s in %s; continuing with the selected value.\n' "$name" "$history" >&2
         fi
     fi
     printf '%s\n' "$value"
