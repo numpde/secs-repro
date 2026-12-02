@@ -17,6 +17,10 @@ from datetime import UTC, datetime, timedelta
 RUN_NAME = re.compile(r'[0-9]{8}-[0-9]{6}-[0-9]{6}_[a-z][a-z0-9-]*(\.in-progress|\.failed)?')
 
 
+class NoRetainedOutput(LookupError):
+    """The requested scope has no success; retained records were read intact."""
+
+
 @contextmanager
 def run_lock(root):
     parent = root / 'tmp'
@@ -201,7 +205,7 @@ def latest_output(root, operation, engine, profile):
                       if entry[2] is not None and entry[2]['outcome'] == 'success'
                       and (entry[1]['operation'], entry[1]['engine'], entry[1]['profile']) == (operation, engine, profile)]
         if not candidates:
-            raise FileNotFoundError(f'Cannot select {operation} output for {profile} on {engine}: no successful retained run exists')
+            raise NoRetainedOutput(f'Cannot select {operation} output for {profile} on {engine}: no successful retained run exists')
         directory, request, facts, _completed = max(candidates, key=lambda entry: (entry[3], entry[0].name))
         return directory / request['output'], facts
 

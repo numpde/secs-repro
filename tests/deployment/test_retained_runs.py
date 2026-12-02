@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import work
+from work import NoRetainedOutput
 
 from work import allocate_run, clean_runs, complete_run, install_timer, latest_output, publish_images, read_record, recent_profiles, retained_run, timer_units, write_record
 
@@ -194,14 +195,14 @@ class RetainedRunTests(unittest.TestCase):
         self.publish()
         for operation, engine, profile in (('prepare', 'unix:///fixture.sock', 'provider'), ('build', 'unix:///other.sock', 'provider'), ('build', 'unix:///fixture.sock', 'worker-cpu')):
             with self.subTest(operation=operation, engine=engine, profile=profile):
-                with self.assertRaisesRegex(FileNotFoundError, 'no successful retained run'):
+                with self.assertRaisesRegex(NoRetainedOutput, 'no successful retained run'):
                     latest_output(self.root, operation, engine, profile)
         request = {'profile': 'worker-cpu', 'engine': 'unix:///fixture.sock', 'dependencies': []}
         run = allocate_run(self.root, 'build', request, 'images.json')
-        with self.assertRaises(FileNotFoundError):
+        with self.assertRaises(NoRetainedOutput):
             latest_output(self.root, 'build', request['engine'], request['profile'])
         complete_run(self.root, run, {'exit_status': 23}, 'failure')
-        with self.assertRaises(FileNotFoundError):
+        with self.assertRaises(NoRetainedOutput):
             latest_output(self.root, 'build', request['engine'], request['profile'])
 
     def test_bash_begin_requires_the_owners_captured_revision_before_effects(self):
@@ -212,6 +213,12 @@ class RetainedRunTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('revision', result.stderr)
             self.assertFalse((repository / 'tmp').exists())
+
+    def test_missing_retained_record_is_not_an_absent_output_scope(self):
+        completed = self.publish()
+        (completed / 'images.json').unlink()
+        with self.assertRaises(FileNotFoundError):
+            latest_output(self.root, 'build', 'unix:///fixture.sock', 'provider')
 
     def test_invalid_iid_stays_unfinished_until_existing_owner_confirms_failure(self):
         repository, script, environment = self.cli_repository()
