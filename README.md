@@ -52,9 +52,12 @@ success.
 On 2026-12-02, the CPU images were built and started with `localhost-mock-index`
 on fw's rootless `science` engine, and the API accepted the signed Hello for
 `SECS (mock index)`. The provider's credential mounts are read-only; the worker
-receives no credentials or GPU grants. Automated tests, new scientific Jobs and
-full candidate-index qualification remain deferred. Model assets, credentials,
-retained volumes and ProArt services are preserved. Deferred legacy
+receives no credentials or GPU grants. Deployment, provider, input and CPU
+integration suites passed, including isolated real-model search and durable
+handoff, offline wrapper termination and container removal, and shared acquisition
+relay checks. No live API
+Jobs were submitted; full candidate-index qualification remains open. Model
+assets, credentials, retained volumes and ProArt services are preserved. Deferred legacy
 responsibilities are recorded in note 009. The separate ProArt CUDA selection
 remains configuration only; no CUDA build, probe or deployment was performed.
 
