@@ -16,7 +16,7 @@ from provider_core.diagnostics import failure_evidence, write_stderr
 from provider_core.execution import ConditionRecovery, ObservationRecovery
 from provider_core.execution_setup import ExecutionSettings
 from provider_core.hello_publisher import HelloPublisher, HelloService
-from provider_core.interpreter_settings import InterpreterSettings
+from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, JobServicePolicy, serve_provider
 from provider_core.lifetime import ProviderLifetime
 from provider_core.ownership import LiveAttemptLimits
@@ -30,7 +30,7 @@ from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF, analysis_offering_description
 from secs_inference.provider.config import CONFIG_PATH, ProviderConfig, decode_provider_config, mock_flags
 from secs_inference.provider.configuration_error import ConfigurationError
-from secs_inference.provider.interpreter_config import INTERPRETER_DIRECTORY, InterpreterConfigurationError, read_endpoints, interpreter_policy
+from secs_inference.provider.interpreter_config import INTERPRETER_DIRECTORY, interpreter_policy
 from secs_inference.provider.mock_runner_session import MockRunnerSession
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.sources import AttemptSources
@@ -75,25 +75,12 @@ def _api_recovery_policies(*, exchange_seconds, retirement_seconds, poll_seconds
 
 
 def _read_chat_settings(interpretation_seconds, retirement_seconds):
-    endpoints = []
     try:
-        configured = read_endpoints(INTERPRETER_DIRECTORY, read_startup_file)
-    except InterpreterConfigurationError as cause:
-        # The portable deployment parser owns this credential-free explanation;
-        # classify it here, where the SDK runtime and operator sink are available.
-        endpoint_configuration_issue = str(cause)
-        raise ConfigurationError(t"Cannot configure interpreter endpoints: {endpoint_configuration_issue=}") from cause
-    for endpoint in configured:
-        selected = {
-            "configuration_id": endpoint.name,
-            "model": endpoint.model,
-            "url": endpoint.url,
-            "key_file": endpoint.key_file,
-            "reasoning_effort": endpoint.reasoning_effort,
-        }
-        if endpoint.ca_file is not None:
-            selected["ca_file"] = endpoint.ca_file
-        endpoints.append(selected)
+        endpoints = read_interpreter_endpoints(INTERPRETER_DIRECTORY, read_definition=read_startup_file)
+    except (ValueError, OSError) as cause:
+        # Keep the shared cause private; the operator sees only the selected directory.
+        interpreter_directory = str(INTERPRETER_DIRECTORY)
+        raise ConfigurationError(t"Cannot configure interpreter endpoints: {interpreter_directory=}") from cause
     return InterpreterSettings.from_config({
         "endpoints": endpoints,
         "transport": {"retirement_seconds": retirement_seconds,

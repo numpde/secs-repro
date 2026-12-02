@@ -71,7 +71,7 @@ preserved. The ProArt CUDA selection remains configuration only; no CUDA build,
 probe or deployment was performed. Deferred responsibilities are recorded in
 note 009.
 
-The public dependency declarations select provider-core 0.12.5,
+The public dependency declarations select provider-core 0.12.6,
 nmr-diagnostics 0.1.1 and nmr-input 0.2.5 on Python 3.14. The API and native
 environments use separate locks; the native environment omits API-only extras.
 The SDK includes a bounded structured diagnostic beside the existing failure
@@ -272,3 +272,9 @@ discovery also describes representations they cannot decode.
 Host operation records, output suggestions and cleanup use the verified archive
 selected by [make/bootstrap/release.json](make/bootstrap/release.json). The existing
 daily cleanup timer invokes that archived owner; runtime SDK locks are separate.
+
+The released SDK reads interpreter definitions in filename order: one to four
+TOML files, including hidden files, with at most 32 directory entries and a
+64 KiB limit per definition. Key and CA references name sibling files; key names
+need no `.key` suffix. The SDK captures their bytes once at startup and owns
+credential admission and TLS trust. SECS retains its conversation policy.
