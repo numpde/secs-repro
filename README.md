@@ -122,6 +122,8 @@ Dependency declarations live in `builds/<profile>/pyproject.toml`, with complete
 remote-origin selections in `wheelhouse.lock`. Profiles are `provider`, `native`,
 `packages-cpu` and `packages-gpu`. The independent Wheelhouse release is pinned
 in `builds/wheelhouse-release.json`, following ChefNMR2's build workflow.
+Online and offline Wheelhouse workers use the shared acquisition owner for
+namespace identity, container retirement and the input-release receipt.
 
 After changing a dependency declaration, run `make wheelhouse/prepare` for its
 exact-wheel prerequisites, then `make wheelhouse/lock`, both with `PROFILE`,

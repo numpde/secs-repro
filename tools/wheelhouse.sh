@@ -12,8 +12,6 @@ capture_wheelhouse() {
 wheelhouse_run() {
     local image=$1 captured=$2 network=$3 pool_access=$4
     shift 4
-    local identity
-    identity=$(python3 -m tools.engine_identity "$image") || return $?
     local -a grants=(--read-only --cap-drop ALL --security-opt no-new-privileges:true
         --pids-limit 128 --cpus 2 --memory 2g --memory-swap 2g
         --tmpfs /tmp:rw,nosuid,nodev,size=1g,mode=1777
@@ -24,13 +22,8 @@ wheelhouse_run() {
         --entrypoint python)
     local -a application=(-I -S /input/wheelhouse.pyz "$@")
     begin_retained_engine "$stage"
-    if [[ $network == online ]]; then
-        source tools/acquisition.sh
-        secs_acquire "$image" grants application
-    else
-        "$REPOSITORY_ROOT/tools/docker.sh" run --rm --pull never --network none \
-            --user "$identity" "${grants[@]}" "$image" "${application[@]}"
-    fi
+    source tools/acquisition.sh
+    secs_acquire "$network" "$image" grants application
     secs_engine_active=0
     unset SECS_RETIREMENT_RECEIPT
 }

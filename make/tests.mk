@@ -270,7 +270,7 @@ interpreter/model-behavior:
 		--mount "type=bind,src=$(REPOSITORY_ROOT)/tests/model_behavior,dst=/tests,readonly" \
 		--entrypoint python)
 	application=(-P /tests/test_interpreter_live.py --failfast)
-	secs_acquire "$$provider_image" grants application
+	secs_acquire online "$$provider_image" grants application
 	retire_images_after_operation "$(REPOSITORY_ROOT)"
 
 .PHONY: test/provider/e2e test/provider/mock-runner/e2e

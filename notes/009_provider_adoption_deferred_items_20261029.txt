@@ -493,3 +493,26 @@ provider lane passed 121 tests. An earlier 0.5.15 input run failed to import two
 test modules because its native-only SDK pulled in httpx. The ProArt input lane
 did not reach its tests: its shared pool lacks the pinned CPU Torch wheel. No
 running worker or provider was updated by these checks.
+
+Offline worker ownership (2026-12-02)
+------------------------------------
+
+Wheelhouse workers now use the shared acquisition owner in both offline and
+online mode. That owner supplies namespace identity, confirms the exact worker
+exit and container retirement, and publishes the input-release receipt. The
+local Wheelhouse adapter no longer runs a second image identity probe.
+The maintained consumer checks proved an offline loopback-only namespace,
+host-owned output files, stdout and status 23, and receipt-gated input release;
+the existing online GET/CONNECT route check also passed. No dependency pin or
+running provider changed for this host workflow correction.
+
+Offline callers that stream stdin, including the checkpoint converter, retain
+the local Docker adapter. The bundled acquisition_worker starts its container
+with `docker start --attach` and does not attach caller stdin. Preserve the
+existing stdin, status, TERM and exact-container retirement contracts until the
+shared owner can supply that duty naturally.
+
+The frontend reference image still uses the local adapter's network-enabled
+Docker build path. The shared acquisition worker owns container execution, not
+image-build network attachment. Its successful adoption for Wheelhouse does
+not qualify or replace that remaining build path.

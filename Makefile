@@ -260,7 +260,7 @@ checkpoint:
 			$(DOCKER) run --rm --pull never --network none "$${extractor_args[@]}" "$$extractor_image" "$${extractor_application[@]}"
 		else
 			source tools/acquisition.sh
-			secs_acquire "$$extractor_image" extractor_args extractor_application
+			secs_acquire online "$$extractor_image" extractor_args extractor_application
 		fi
 	}
 	run_checkpoint_extractor \

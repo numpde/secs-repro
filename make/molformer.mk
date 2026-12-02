@@ -33,7 +33,7 @@ molformer/cache:
 		--entrypoint python)
 	application=(-P /opt/materialize.py --lock /input/molformer.lock.toml --output /output)
 	begin_retained_engine "$$stage"
-	secs_acquire "$$packages_image" grants application
+	secs_acquire online "$$packages_image" grants application
 	secs_engine_active=0
 	chmod 0755 "$$stage"
 	rm -rf "$$cache_path"

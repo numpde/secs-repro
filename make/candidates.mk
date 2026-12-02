@@ -101,7 +101,7 @@ candidates:
 		application=( \
 			-P /opt/extract.py "$$@" --spec /input/checkpoint.toml \
 			--member-spec /input/candidates.toml --scratch-directory /scratch); \
-		secs_acquire "$(CHECKPOINT_IMAGE_TAG)" grants application; \
+		secs_acquire online "$(CHECKPOINT_IMAGE_TAG)" grants application; \
 	}; \
 	secs_engine_active=1; \
 	if test -n "$${ARCHIVE_INPUT}"; then \

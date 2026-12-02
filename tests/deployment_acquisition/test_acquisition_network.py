@@ -71,7 +71,7 @@ for tunnel in (False, True):
                 process = subprocess.Popen(
                     ['bash', '-c',
                      'source tools/acquisition.sh; grants=(--read-only --entrypoint python3); '
-                     'application=(-I -B -c "$2" "$3"); secs_acquire "$1" grants application',
+                     'application=(-I -B -c "$2" "$3"); secs_acquire online "$1" grants application',
                      'bash', os.environ['DEPLOYMENT_TEST_IMAGE'], worker, str(origin.server_port)],
                     cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 )

@@ -39,7 +39,7 @@ test/deployment/release-asset:
 .PHONY: test/deployment/e2e
 test/deployment/acquisition-network:
 	@cd "$(REPOSITORY_ROOT)"
-	DEPLOYMENT_TEST_IMAGE="$(PYTHON_BASE)" python3 -B -m unittest discover -v -s tests/deployment_acquisition -p test_acquisition_network.py
+	DEPLOYMENT_TEST_IMAGE="$(PYTHON_BASE)" python3 -B -m unittest discover -v -s tests/deployment_acquisition -p 'test_acquisition_*.py'
 
 test/deployment/e2e:
 	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
@@ -84,7 +84,7 @@ provider/wheelhouse/tool:
 	application=( \
 		-I -B -c 'import sys; sys.path.insert(0, "/workspace"); from tools.acquire_release_asset import main; raise SystemExit(main())' \
 		acquire /wheelhouse "$(WHEELHOUSE_TOOL_NAME)" "$(WHEELHOUSE_TOOL_SHA256)" "$(WHEELHOUSE_TOOL_URL)")
-	secs_acquire "$(PROVIDER_PYTHON_BASE)" grants application
+	secs_acquire online "$(PROVIDER_PYTHON_BASE)" grants application
 
 provider/wheelhouse:
 	@$(DOCKER_MAKE) --no-print-directory wheelhouse/acquire PROFILE=provider

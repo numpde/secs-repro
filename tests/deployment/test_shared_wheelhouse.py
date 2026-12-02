@@ -24,6 +24,13 @@ def standalone_make_environment():
 
 class SharedWheelhouseTests(unittest.TestCase):
 
+    def test_invalid_worker_mode_refuses_before_source_verification_or_engine_setup(self):
+        script = 'source tools/acquisition.sh; python3() { echo unexpected-dispatch; return 99; }; grants=(); application=(); secs_acquire unsupported image grants application'
+        result = subprocess.run(['bash', '-c', script], cwd=ROOT, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, '')
+        self.assertIn('select offline or online', result.stderr)
+
     def test_lock_receipt_preserves_the_bytes_published_before_a_later_replacement(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
