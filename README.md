@@ -49,20 +49,30 @@ as uncertain replacement, with no invented rollback. Use one canonical checkout
 per project on each engine. Status and logs do not imply accepted Hello or Job
 success.
 
-On 2026-12-02, the CPU images were built and started with `localhost-mock-index`
-on fw's rootless `science` engine, and the API accepted the signed Hello for
-`SECS (mock index)`. The provider's credential mounts are read-only; the worker
-receives no credentials or GPU grants. Deployment, provider, input and CPU
-integration suites passed, including isolated real-model search and durable
-handoff, offline wrapper termination and container removal, and shared acquisition
-relay checks. No live API
-Jobs were submitted; full candidate-index qualification remains open. Model
-assets, credentials, retained volumes and ProArt services are preserved. Deferred legacy
-responsibilities are recorded in note 009. The separate ProArt CUDA selection
-remains configuration only; no CUDA build, probe or deployment was performed.
+On 2026-12-02, revision `b997e98` was deployed with `localhost-mock-index`
+on fw's rootless `science` engine, using nmr-input 0.2.5 and provider-core 0.12.3.
+All 80 input and 70 provider checks passed. The API accepted a fresh signed Hello
+for `SECS (mock index)` at 19:40:07 UTC; both final containers had zero restarts.
+Provider credential mounts are read-only; the worker receives no credentials or
+GPU grants. Scientific package versions were unchanged.
+
+The rollout initially selected `localhost`, which requires the full candidate
+index and failed because that data is absent locally. After the native worker
+retired with exit code 0, the stopped containers were replaced through the
+maintained `localhost-mock-index` deployment. The original volumes were retained.
+Failure and recovery evidence are in
+`tmp/20261202-194128-764138_deployment/deployment.json`.
+
+Earlier qualification covered isolated real-model search, durable handoff,
+offline termination and shared acquisition. This dependency update did not
+repeat those model checks or submit live API Jobs. Full candidate-index
+qualification remains open. Model assets, credentials and ProArt services are
+preserved. The ProArt CUDA selection remains configuration only; no CUDA build,
+probe or deployment was performed. Deferred responsibilities are recorded in
+note 009.
 
 The public dependency declarations select provider-core 0.12.3,
-nmr-diagnostics 0.1.1 and nmr-input 0.2.3 on Python 3.14. The API and native
+nmr-diagnostics 0.1.1 and nmr-input 0.2.5 on Python 3.14. The API and native
 environments use separate locks; the native environment omits API-only extras.
 The SDK includes a bounded structured diagnostic beside the existing failure
 code and message. Authorized API readback requests it with
