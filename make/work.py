@@ -11,7 +11,6 @@ import shutil
 import stat
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 from datetime import UTC, datetime, timedelta
 
 RUN_NAME = re.compile(r'[0-9]{8}-[0-9]{6}-[0-9]{6}_[a-z][a-z0-9-]*(\.in-progress|\.failed)?')
@@ -274,20 +273,6 @@ def install_timer(root):
                 stream.write(content)
     subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
     subprocess.run(['systemctl', '--user', 'enable', '--now', next(name for name in units if name.endswith('.timer'))], check=True)
-
-
-@contextmanager
-def temporary_run_directory(root: Path, kind: str):
-    """Remove this run's scratch on normal exit or exception."""
-    parent = root / 'tmp'
-    parent.mkdir(mode=0o755, exist_ok=True)
-    parent /= kind
-    parent.mkdir(parents=True, exist_ok=True)
-
-    with TemporaryDirectory(prefix='run-', dir=parent) as name:
-        directory = Path(name)
-        directory.chmod(0o755)
-        yield directory
 
 
 @contextmanager
