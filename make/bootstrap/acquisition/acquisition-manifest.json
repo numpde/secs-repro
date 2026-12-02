@@ -97,8 +97,8 @@
     },
     "acquisition_tool/owner.sh": {
       "mode": 420,
-      "sha256": "1a1c056aefdf51e68687dbc45771bc83b0bbaa832f1aed45822c06e1abf7ecb4",
-      "size": 38443
+      "sha256": "4b5edb8e84dcb021eebf8945ce9fa9e4539c0f29a501326341c914a98ae0459a",
+      "size": 39387
     },
     "acquisition_tool/source_download.py": {
       "mode": 420,
@@ -671,6 +671,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.12.5",
-  "source_revision": "ff6d4f9002bcef2e4a4afd8a5c6396373f8a5378"
+  "release_version": "0.12.6",
+  "source_revision": "afb29b190c0f1ad552d93b84dd53a6e357f6c326"
 }

@@ -424,13 +424,25 @@ _acq_start_route() {
 }
 
 acquisition_worker() {
-    local _acq_budget=untimed
+    local _acq_budget=untimed _acq_container_user= _acq_user_part _acq_timeout_set=false
     [[ $# -gt 0 ]] || return 2
-    if [[ $1 == --timeout ]]; then
+    while [[ ${1-} == --timeout || ${1-} == --container-user ]]; do
         [[ $# -ge 2 ]] || return 2
-        _acq_budget=$2
+        if [[ $1 == --timeout ]]; then
+            [[ $_acq_timeout_set == false ]] || return 2
+            _acq_timeout_set=true
+            _acq_budget=$2
+        else
+            [[ -z $_acq_container_user && $2 == *:* && ${2#*:} != *:* ]] || return 2
+            _acq_container_user=$2
+            for _acq_user_part in "${2%%:*}" "${2#*:}"; do
+                if [[ ! $_acq_user_part =~ ^(0|[1-9][0-9]{0,9})$ ]] || (( _acq_user_part > 4294967294 )); then
+                    _acq_fail 'Worker container user requires a canonical numeric UID:GID pair.'; return 2
+                fi
+            done
+        fi
         shift 2
-    fi
+    done
     [[ $# == 5 ]] || return 2
     [[ -v _acq_active && $_acq_active == true ]] || return 2
     local _acq_mode=$1 _acq_result_name=$2 _acq_image=$3 _acq_create_name=$4 _acq_app_name=$5
@@ -444,8 +456,12 @@ acquisition_worker() {
                 _acq_fail 'Worker creation network, user namespace, user and CID belong to the acquisition owner.'; return 2 ;;
         esac
     done
-    _acq_scope_identity || { _acq_failed=true; return 2; }
-    local -a _acq_worker_options=(--pull never --user "$_acq_scope_uid:$_acq_scope_gid" "${_acq_create_ref[@]}")
+    if [[ -z $_acq_container_user || $_acq_mode == online ]]; then
+        _acq_scope_identity || { _acq_failed=true; return 2; }
+    fi
+    # Execution identity is an explicit container grant. Mapping still owns the
+    # scope's helpers and remains the worker default for host-owned outputs.
+    local -a _acq_worker_options=(--pull never --user "${_acq_container_user:-$_acq_scope_uid:$_acq_scope_gid}" "${_acq_create_ref[@]}")
     if [[ $_acq_mode == online ]]; then
         _acq_start_route || { _acq_failed=true; return 2; }
         _acq_worker_options+=(--network "container:${_acq_cids[relay]}"
