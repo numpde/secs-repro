@@ -1,4 +1,4 @@
-"""An interrupted acquisition must retire its own Docker container."""
+"""The offline wrapper owns retirement; online work uses shared acquisition."""
 
 import os
 from pathlib import Path
@@ -14,9 +14,25 @@ DOCKER = ["docker", "--host", os.environ["SECS_DOCKER_ENDPOINT"]]
 
 class AcquisitionRetirementTests(unittest.TestCase):
     def test_run_preserves_input_output_and_exit_status(self):
-        for interface, network in (("lo", "bridge"), ("system", "bridge"), ("", "none")):
-            with self.subTest(interface=interface, network=network):
-                self._check_run_input_output_and_exit_status(interface, network)
+        self._check_run_input_output_and_exit_status("", "none")
+
+    def test_online_workers_require_shared_acquisition(self):
+        for interface in ("lo", "system"):
+            with self.subTest(interface=interface):
+                name = "secs-acquisition-refusal-" + uuid4().hex
+                environment = os.environ | {"SECS_NETWORK_INTERFACE_INPUT": interface,
+                                            "SECS_NETWORK_INTERFACE_ORIGIN": "command line"}
+                result = subprocess.run(
+                    ["bash", str(ROOT / "tools/docker.sh"), "run", "--rm", "--name", name,
+                     "--network", "bridge", "--pull", "never", "--entrypoint", "sh",
+                     os.environ["DEPLOYMENT_TEST_IMAGE"], "-c", "exit 79"],
+                    cwd=ROOT, env=environment, capture_output=True, timeout=20,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, b"")
+                self.assertEqual(result.stderr.strip(), b"Networked workers use the shared acquisition owner.")
+                observed = subprocess.run([*DOCKER, "inspect", name], capture_output=True)
+                self.assertNotEqual(observed.returncode, 0, "Refused online worker still exists")
 
     def _check_run_input_output_and_exit_status(self, interface, network):
         image = os.environ["DEPLOYMENT_TEST_IMAGE"]
@@ -34,9 +50,7 @@ class AcquisitionRetirementTests(unittest.TestCase):
         self.assertIn(b"failure", result.stderr)
 
     def test_term_retires_the_running_container(self):
-        for interface, network in (("lo", "bridge"), ("system", "bridge"), ("", "none")):
-            with self.subTest(interface=interface, network=network):
-                self._check_term_retires_container(interface, network)
+        self._check_term_retires_container("", "none")
 
     def _check_term_retires_container(self, interface, network):
         image = os.environ["DEPLOYMENT_TEST_IMAGE"]
