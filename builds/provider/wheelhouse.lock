@@ -1,7 +1,7 @@
 {
   "metadata": {
-    "013f3503ef0a018460eab780f5c5fea9f107c2c38cf69c22e6d72be9b0ec6ac0": "356043a2b974c70439a837e3ba5a6b84024ab17f8d61907c21a6c8238989691f",
     "188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90": "66e81ac2e41775b5ebddcfbb9f4ae77158e4c5739fd52d231e14f2fffda9c8de",
+    "2bec4f4b5413298f444849ad2714e19200ac6bd6ddcd1cab37d858f55f82a2c7": "c6c5def2c4455c671ec965e398d89fcfbe85f8423b6a3aa931cab15a2421a43e",
     "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55": "fe2d4fda6199128978779e0cf27f3c045c531863fcdd987eacc74f3a18d41c21",
     "3f7b347782ab7e4cf4c798496ae3a82787d9f21ec12676a9c564355eeef8daa8": "c3eb8984172bedc8e056655e1419351f4497374a91b7b709dbc4a1340f50e1e9",
     "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8": "b05084ca1d50879865178d9fff9fabeab61bdfb1f361bfbde95421ffc8f9be46",
@@ -20,7 +20,7 @@
     "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0": "614985b278f601b8ef863f82783b991cc3ada4b89f592eb71c7c48c5f2ef2298",
     "f1d62fb172db35c6478c9323da34ff37d1f3d37d7d44337a9d94ba8c583e5730": "bb1956097beb504f190f8ea20c859b5dfea567679a247ce252d7813dd73f361d"
   },
-  "project-sha256": "52c9b08a1bdb592c2c25891e24ef869df55820e05e27109026a225c81125a8c3",
+  "project-sha256": "5c8f9dddf7720ad6b0fa25b159f24ea8c258fd7f0c1bb496a3260c32f5a4477c",
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
@@ -180,16 +180,16 @@
         ]
       },
       {
-        "index": "https://raw.githubusercontent.com/numpde/nmr-input/d05913e1a60b8474aa39710f743356c7d61d18dd/simple/nmr-input.html",
+        "index": "https://raw.githubusercontent.com/numpde/nmr-input/bc2c0e127c2999923c4a82d7b3e9d53d0cea31e8/simple/nmr-input.html",
         "name": "nmr-input",
-        "version": "0.2.3",
+        "version": "0.2.5",
         "wheels": [
           {
             "hashes": {
-              "sha256": "013f3503ef0a018460eab780f5c5fea9f107c2c38cf69c22e6d72be9b0ec6ac0"
+              "sha256": "2bec4f4b5413298f444849ad2714e19200ac6bd6ddcd1cab37d858f55f82a2c7"
             },
-            "name": "nmr_input-0.2.3-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-input/releases/download/v0.2.3/nmr_input-0.2.3-py3-none-any.whl"
+            "name": "nmr_input-0.2.5-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-input/releases/download/v0.2.5/nmr_input-0.2.5-py3-none-any.whl"
           }
         ]
       },
