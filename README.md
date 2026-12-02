@@ -38,8 +38,11 @@ retirement, then requires a clean SDK exit before changing workers. The
 worker check uses its actual mounted TOML/device and the same constructor as
 science startup, without calling model initialization. It also reads the small
 checkpoint manifest and MolFormer lock through the SDK; this does not load or
-qualify model/index bytes. Public TOMLs and local CA files are 0644; signing
-and interpreter keys keep their private modes.
+qualify model/index bytes. The SDK requires public startup files to be owned by
+container root or the runtime UID, readable to that UID and not writable by
+group/others. Install the reviewed public TOMLs, CA certificates, MolFormer lock
+and checkpoint manifest as 0644; a collaborative checkout's 0664 files fail admission. Up does not
+change permissions. Signing and interpreter keys keep their private modes.
 The shared checkout-directory lease excludes image builds, retirement and other lifecycle
 changes. Stop has no artificial kill deadline. Failure after drain is retained
 as uncertain replacement, with no invented rollback. Use one canonical checkout

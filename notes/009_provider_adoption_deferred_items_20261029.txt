@@ -86,6 +86,12 @@ It deliberately does not duplicate scientific artifact decoding or initializatio
 Final normalized previews are retained in qualification/diagnostic-integration/
 runtime/published/workflow-port/ for all five named configurations, after the
 shared-socket alias correction. No model, test or image build was executed.
+The ProArt source pull preserved its existing changed secs submodule and the
+production source preview rendered there too. Its collaborative checkout made
+new public TOMLs 0664. SDK 0.12 public startup admission also forbids group writes,
+not just missing read access; new public TOMLs and the existing public MolFormer
+lock are normalized to 0644 on both hosts. Checkpoint-manifest metadata was
+already 0644, and model bytes, private keys and live processes are unchanged.
 
 Historical qualification baseline
 ---------------------------------
