@@ -16,6 +16,27 @@ SCHEMA_ID = "secs.provider.config.v5"
 CONFIG_PATH = Path("/run/config/provider/provider.toml")
 
 
+def mock_flags(environment):
+    """Admit the same explicit execution mode in startup and preflight."""
+    index = environment.get("SECS_MOCK_INDEX", "0")
+    runner = environment.get("SECS_MOCK_RUNNER", "0")
+    if index not in ("0", "1") or runner not in ("0", "1") or index == runner == "1":
+        raise ConfigurationError("Cannot start SECS: mock index and mock runner must be 0 or 1 and cannot both be selected")
+    return index == "1", runner == "1"
+
+
+def source_capacity(raw, environment):
+    """Project this image's actual Upload policy for deployment admission."""
+    config = decode_provider_config(raw)
+    _, mock_runner = mock_flags(environment)
+    if config.execution is None or mock_runner:
+        return None
+    # One native/parser working allowance in addition to retained Uploads and
+    # the reader-owned staging bound; this is capacity policy, not reserved RAM.
+    return {"service": "worker", "retained_bytes": config.execution.max_total_bytes,
+            "working_bytes": 64 * 1024 * 1024}
+
+
 @dataclass(frozen=True, slots=True)
 class ExecutionConfig:
     """Execution is enabled by this table, never by finding ambient credentials."""

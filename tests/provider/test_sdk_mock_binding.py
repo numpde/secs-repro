@@ -16,9 +16,7 @@ from secs_inference.provider.mock_runner import MESSAGE, RESULT_SCHEMA_ID, MockR
 class SdkMockBindingTests(unittest.IsolatedAsyncioTestCase):
     async def test_actual_sdk_worker_reuses_the_mock_contribution_and_retires_its_scratch(self):
         with TemporaryDirectory() as temporary:
-            configuration = Path("/tmp/native-config")
-            configuration.mkdir(mode=0o700)
-            self.addCleanup(configuration.rmdir)
+            configuration = Path("/run/config/worker")
             snapshot = configuration / "worker.toml"
             snapshot.write_text('device = "cpu"\nmock_runner = true\n')
             snapshot.chmod(0o600)

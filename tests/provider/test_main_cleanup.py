@@ -76,7 +76,7 @@ class MainBoundaryTests(unittest.TestCase):
             with self.subTest(code=code):
                 script = (
                     "from secs_inference.provider import main\n"
-                    "async def fail():\n"
+                    "async def fail(config_path):\n"
                     f"    raise BaseExceptionGroup('contained exit', [SystemExit({code!r})])\n"
                     "main.run_provider = fail\n"
                     "raise SystemExit(main.main())\n"
@@ -97,7 +97,7 @@ class MainBoundaryTests(unittest.TestCase):
                 with (patch.object(main, "run_provider", new=AsyncMock(side_effect=primary)),
                       patch.object(main, "write_stderr", side_effect=reporting)):
                     try:
-                        main.main()
+                        main.main([])
                     except BaseException as caught:
                         observed = caught
                     else:

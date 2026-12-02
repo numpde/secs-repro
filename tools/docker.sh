@@ -187,7 +187,7 @@ mkdir -m 700 "$scratch/gateway" "$scratch/gateway-ready"
 bootstrap_dir="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/bootstrap/acquisition")"
 python3 -I -S -B "$bootstrap_dir/acquisition_tool/source_update.py" verify --source-dir "$bootstrap_dir"
 repository_dir="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
-proxy_user=$(cd "$repository_dir" && python3 -m deployment.rootless_access "${SECS_BOOTSTRAP_IMAGE:?Pinned bootstrap image is required}")
+proxy_user=$(cd "$repository_dir" && python3 -m tools.engine_identity "${SECS_BOOTSTRAP_IMAGE:?Pinned bootstrap image is required}")
 resolver_mount=()
 if [[ -f /run/systemd/resolve/resolv.conf ]]; then
     resolver_mount=(--mount type=bind,src=/run/systemd/resolve/resolv.conf,dst=/run/systemd/resolve/resolv.conf,readonly)

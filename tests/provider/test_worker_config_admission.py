@@ -52,7 +52,7 @@ class WorkerConfigAdmissionTests(unittest.TestCase):
 
     def test_full_factory_captures_settings_without_loading_science(self):
         path = self.configuration('checkpoint_directory = "/checkpoint"\nmolformer_lock = "/input/lock.toml"\ndevice = "cpu"\n')
-        with patch.object(worker_model, "Path", return_value=path):
+        with patch.object(worker_model, "Path", return_value=path), patch.dict(worker_model.os.environ, {"SECS_WORKER_DEVICE": "cpu"}):
             contribution = worker_model.construct(startup={})
         self.assertIs(type(contribution), worker_model.SecsContribution)
         self.assertIsNone(contribution.inference)
@@ -61,7 +61,7 @@ class WorkerConfigAdmissionTests(unittest.TestCase):
 
     def test_selected_contribution_must_match_the_captured_worker_mode(self):
         path = self.configuration('device = "cpu"\nmock_index = true\n')
-        with patch.object(worker_model, "Path", return_value=path):
+        with patch.object(worker_model, "Path", return_value=path), patch.dict(worker_model.os.environ, {"SECS_WORKER_DEVICE": "cpu"}):
             with self.assertRaises(ConfigurationError):
                 worker_model.construct(startup={})
             contribution = worker_model.construct_mock_index(startup={})

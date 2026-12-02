@@ -2,6 +2,94 @@ SECS provider adoption: deferred work and qualification limits
 ============================================================
 2026-10-29
 
+Current deployment-workflow port -- 2 December 2026
+--------------------------------------------------
+Source-only port of the existing Chef/Mol/Magnet workflow. The named Compose
+compositions and small stdlib launcher replace the generated plan, deployment.env
+selector, ACL/copy helpers and configuration publisher. Public policies select
+the actual existing local and ProArt principals; credential and interpreter
+inputs are direct read-only grants from the agreed API-hostname/profile/provider
+tree. No secret bytes, credentials, services, model assets or retained volumes
+are changed by this source work.
+
+The four local modes share secs-localhost and its existing SDK lifetime. Full
+science and MockIndex retain one model host, one preparation at a time, native
+source-cache supervision and the original fixed source expiry. MockIndex is
+explicitly the eight-molecule real-model demo. MockRunner has no source-cache or
+model grants. Hello-only has no worker and receives no interpreter keys. ProArt's
+saved GPU UUID, CUDA device, model precision and scientific settings are preserved
+as configuration; no GPU command or build is run.
+
+Up checks declared source capacity using the selected API decoder and native
+reader factory, before lifecycle effects. The SDK owns capacity arithmetic and
+actual mount selection. Uploads + reader staging + 64 MiB working allowance must
+fit scratch and memory; this is necessary declared capacity, not a model RSS or
+archive-expansion guarantee. Strict SDK startup admission uses the same captured
+objects as normal service construction, without opening transports or native
+resources. It does not establish route reachability or worker compatibility.
+
+The original service owns work, report drain and scientific/native retirement.
+The small lifecycle owner holds the existing checkout inode lease, verifies
+project/checkout labels, stops the exact original provider without a kill timer
+and requires exit zero before replacing workers. It makes no rollback claim.
+New images seed empty session directories and lease files, replacing both old
+initializer roles. Existing session/lifetime/source volumes and old initializer
+containers remain intact; no generic orphan removal is added.
+
+Deferred legacy responsibilities rather than replacement consumer machinery:
+* Automatic volume ownership repair and input ACL grants. Operators must admit
+  existing asset permissions and legacy session custody before cutover. A fresh
+  image seeds only an empty volume, never repairs populated state.
+* Saved image-pin publication, build-and-update transactions, generation rollback,
+  old API-route retirement and ownership/IPAM validation of an external forwarded
+  egress network. The source compositions use their ordinary named provider bridge
+  and existing shared API sockets; arbitrary forwarded networks are not supported.
+  Failed post-drain replacement may leave partial services; inspect status/logs,
+  preserve volumes and resolve the actual error before retrying.
+* Container-wide worker-TOML capture across later native-child replacement.
+  Native constructors now read the individual read-only configuration bind.
+  Host operators remain trusted: use atomic installation and an explicit clean
+  recreation, rather than editing mounted input bytes in place. SDK source-file
+  and scientific deadlines are unchanged; this is not a hot-reload contract.
+* New joint API/native image and route qualification. Tests and image builds
+  remain deferred by user instruction. New source must not be activated with
+  older images lacking the startup/capacity/native configuration entrypoints.
+
+The retired image-pin files are still read only by image retention, so inactive
+deployments' original image IDs remain protected. Namespace mapping still needed
+by acquisition and real scientific fixtures uses the existing verified SDK probe
+under tools.engine_identity; the old forward-mapping/ACL/controller code is gone.
+No SDK, dependency lock or scientific inference algorithm is changed.
+
+First source panel, frozen draft against 6828076:
+C1 ownership 8/10; C2 necessity 9/10; C3 credential isolation 7/10;
+C4 scientific/native preservation 7/10; C5 failure ordering 7/10;
+C6 workflow 7/10; C7 clarity 8/10; C8 evidence/reproducibility 7/10.
+Accepted findings and corrections: declare mounted endpoint-directory traversal
+permissions; make both already-verified public local CA certificates 0644; admit
+the exact worker TOML/device before provider retirement using the real selected
+constructor without model initialization. Factory selection is shared with real
+SDK startup, not reimplemented validation. Shared socket aliases were corrected
+to the actual SDK names before final source previews. No private-key mode or
+bytes changed. All five Compose previews render; they are configuration evidence,
+not execution tests. Existing meaningful acquisition/science/delivery fixtures
+remain, with path/admission adaptations. Tests for the deleted controller/copy
+mechanism are retired rather than emulated. New runtime qualification is deferred
+by instruction; no fake tests or score waiver substitutes for that evidence.
+The loss of container-wide copied TOML semantics is the explicitly authorized
+defer above, not grounds to rebuild a freezer. The all-provider bar remains open.
+The follow-up caught copied nonsecret TOMLs retaining private source modes;
+the three new local policy/config files are now 0644. Native preflight also
+admits absolute config paths and reads the small manifest/lock through the SDK
+under the real service UID, refusing missing/unreadable paths before stop.
+It deliberately does not duplicate scientific artifact decoding or initialization.
+Final normalized previews are retained in qualification/diagnostic-integration/
+runtime/published/workflow-port/ for all five named configurations, after the
+shared-socket alias correction. No model, test or image build was executed.
+
+Historical qualification baseline
+---------------------------------
+
 This note records the original qualification baseline. SECS was deployed later;
 historical statements below that no deployment had yet occurred describe that
 baseline, not current deployment status.

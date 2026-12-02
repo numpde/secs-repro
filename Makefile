@@ -102,7 +102,7 @@ help:
 	'  make test/support' \
 	'      Check public support projections and every declared semantic evidence requirement.' \
 	'  make test/deployment' \
-	'      Test configuration publication, saved-state ownership and container lifecycle rules.' \
+	'      Check acquisition, image retention and the remaining host-tool boundaries.' \
 	'  make test/deployment/wheelhouse' \
 	'      Check shared wheelhouse selection and captured build inputs.' \
 	'  make test/deployment/release-asset' \
@@ -110,37 +110,17 @@ help:
 	'  make provider/wheelhouse/tool DOCKER_CONTEXT=<local-context>' \
 	'      Acquire the pinned shared wheelhouse tool into the selected pool.' \
 	'  make test/deployment/e2e DOCKER_CONTEXT=<local-context>' \
-	'      Test offline Compose start/stop/restart and retained state using disposable services.' \
+	'      Check acquisition-worker retirement with disposable services; legacy controller proofs are retired.' \
 	'  make test/deployment/acquisition-network DOCKER_CONTEXT=<local-context>' \
 	'      Test the isolated acquisition route using an offline local origin.' \
 	'  make test/provider/mock-runner/e2e DOCKER_CONTEXT=<local-context>' \
 	'      Test the mock runner and durable delivery handoff without model files.' \
-	'  make provider/deployment/init DEPLOYMENT=<name> [TARGET=cpu|gpu] [USE_MOCK_INDEX=yes|no] [USE_MOCK_RUNNER=yes|no]' \
-	'      The mock index contains eight molecules and requires CPU; omitted TARGET prompts.' \
-	'      Mock runner performs no model work; it cannot be combined with a mock index.' \
-	'      Copy committed examples into private config/deployments/<name>; no services start.' \
-	'  make provider/deployment/config DEPLOYMENT=<name> [USE_MOCK_INDEX=yes|no] DOCKER_CONTEXT=<local-context>' \
-	'      Render saved provider.toml and worker settings; Docker runs the existing provider image to project shared grants.' \
-	'      No deployment services start.' \
-	'  make provider/deployment/grant DEPLOYMENT=<name> [USE_MOCK_INDEX=yes|no] DOCKER_CONTEXT=<local-context>' \
-	'      Grant mapped-UID read access to private inputs and prepare runtime-owned secret copies; no services start.' \
-	'      [shared].project and gid must match the shared services and select their volumes and socket group.' \
-	'  make provider/credential/install DEPLOYMENT=<name> SOURCE=<private-file>' \
-	'  make provider/interpreter-key/install DEPLOYMENT=<name> KEY_NAME=<name.key> SOURCE=<private-file>' \
-	'      Install an owner-only secret once; existing files are never overwritten.' \
-	'  make provider/deployment/up DEPLOYMENT=<name> [USE_MOCK_INDEX=yes|no] DOCKER_CONTEXT=<local-context>' \
-	'      Start the named deployment from its saved config using existing images; no build or download.' \
-		'  make provider/deployment/update DEPLOYMENT=<name> [UPDATE_WORKER=cpu|gpu] [USE_MOCK_INDEX=yes|no] WHEELHOUSE=<directory> DOCKER_CONTEXT=<local-context>' \
-	'      Build the provider and optionally a CPU or GPU worker, drain, pin their exact images, then restart.' \
-	'      Saved worker settings and durable state remain; services may be recreated. Startup failure retains evidence.' \
-	'  make provider/deployment/status DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>' \
-	'  make provider/logs DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>' \
-	'  make provider/deployment/down DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>' \
-	'      Down drains provider, then stops the worker; state and containers remain.' \
+	'  make config|up|down|status|logs DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>' \
+	'      Select checked-in localhost, localhost-mock-index, localhost-mock-runner, localhost-hello or nmr-dapp32-com.' \
+	'      Capacity and SDK startup admission precede clean provider retirement; up never builds, pulls or copies keys.' \
+	'      Source port only: tests/builds are deferred and no activation is qualified.' \
 	'  make packages/images/retire DOCKER_CONTEXT=<local-context>' \
-	'      Retire obsolete provider images while preserving saved and container images.' \
-	'  make provider/deployment/retire-api DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>' \
-	'      Drain and retire the old private API route; preserve scientific and shared storage.' \
+	'      Preserve old saved image pins, all container images and current build tags.' \
 	'  make test/provider/e2e DOCKER_CONTEXT=<local-context>' \
 	'      Prove hello, verified input, real model/FAISS/GA and durable handoff retry offline.' \
 	'      Uses eight fixture candidates, not the full index; see notes/004_provider_execution.txt.' \
@@ -356,6 +336,7 @@ checkpoint/manifest:
 include make/packages.mk
 include make/wheelhouse.mk
 include make/provider.mk
+include make/runtime.mk
 include make/molformer.mk
 include make/tests.mk
 include make/candidates.mk

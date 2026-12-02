@@ -101,8 +101,7 @@ class ImageRetirementTests(unittest.TestCase):
             retirement.select([current, old], set())
 
     def test_invalid_container_inventory_prevents_removal(self):
-        with mock.patch.object(retirement, "_private_directory"), mock.patch.object(retirement, "_locked_parent") as lock, mock.patch.object(retirement, "pins", return_value=set()), mock.patch.object(retirement, "staged_images", return_value=set()), mock.patch.object(retirement, "docker", return_value="bad-container\n") as docker:
-            lock.return_value.__enter__.return_value = None
+        with mock.patch.object(retirement, "pins", return_value=set()), mock.patch.object(retirement, "staged_images", return_value=set()), mock.patch.object(retirement, "docker", return_value="bad-container\n") as docker:
             with self.assertRaises(retirement.Refused):
                 retirement.retire()
             docker.assert_called_once_with("ps", "--all", "--quiet", "--no-trunc")
@@ -122,7 +121,7 @@ class ImageRetirementTests(unittest.TestCase):
                 removals.append(args)
             return ""
 
-        with mock.patch.object(retirement, "_private_directory"), mock.patch.object(retirement, "_locked_parent"), mock.patch.object(retirement, "pins", return_value=set()), mock.patch.object(retirement, "staged_images", return_value=set()), mock.patch.object(retirement, "docker", side_effect=fake_docker):
+        with mock.patch.object(retirement, "pins", return_value=set()), mock.patch.object(retirement, "staged_images", return_value=set()), mock.patch.object(retirement, "docker", side_effect=fake_docker):
             retirement.retire()
         self.assertEqual(removals, [])
 

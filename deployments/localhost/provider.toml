@@ -1,0 +1,43 @@
+schema_id = "secs.provider.config.v5"
+
+# The shared service owner supplies this operator-owned settings file.
+[shared]
+project = "nmr-api-delivery"
+gid = 1000
+
+[api]
+origin = "https://nmr.localhost:10443"
+profile = "dev-local"
+topology = "dev-local"
+provider_ref = "provider:secs-fw-a"
+credential_file = "/run/secrets/provider/provider.signing.private.json"
+exchange_seconds = 30
+retirement_seconds = 10
+ca_file = "/run/config/provider/api-ca.crt"
+
+[delivery]
+exchange_seconds = 30
+retry_initial_seconds = 1
+retry_max_seconds = 30
+
+[hello]
+display_name = "SECS"
+provider_description = "Ranks and refines molecular-structure candidates from a molecular formula and one processed one-dimensional proton NMR spectrum. Guide, license, attribution, and source details: https://numpde.github.io/secs-repro/"
+publication_interval_seconds = 3600
+retry_initial_seconds = 5
+
+# Omit this table to publish hello without accepting Jobs.
+[execution]
+# gpt-5.6-luna requires none for function tools on Chat Completions.
+# Other endpoints may use a different effort, or omit it for their default.
+upload_store_origin = "https://nmr.localhost:10443"
+work_seconds = 1800
+worker_startup_seconds = 600
+poll_seconds = 5
+max_upload_bytes = 134217728
+max_total_bytes = 268435456
+
+upload_store_use_private_ca = true
+
+[interpreter]
+timeout_seconds = 120

@@ -8,57 +8,50 @@ The provider uses the shared [provider-core SDK](https://github.com/numpde/nmr-p
 for Attempt control, verified transfers, source-cache validity, typed scientific calls,
 native supervision, Hello publication and durable delivery. SECS retains scientific
 selection, preparation and interpretation policy.
-Each named deployment keeps its shared socket grant in
-`config/deployments/<name>/provider.toml` under `[shared]`: set the project name
-and socket group ID to the values used by the shared services. These select the
-API proxy and outbox volumes. The same file selects that provider's API identity.
-The grant values are nonsecret. Select direct runtime credentials with the optional
-absolute `RUNTIME_CREDENTIALS_DIRECTORY` in that deployment's `deployment.env`,
-alongside its image pins and host data paths. Local `secs-fw-a` uses
-`/home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/secs-fw-a`.
-That directory contains `credential.json` and the ordered endpoint TOMLs and
-sibling keys under `interpreters/provider/openai-chat-completions.d/`. Ancestors
-are operator-owned `0700`; the mounted endpoint directory is operator-owned
-with its mapped runtime group and mode `0750`. Files belong to the mapped runtime
-UID with mode `0400`. Provision the directory once; ordinary startup never stages keys.
-The signing installer uses the selected image and actual UID mapping and refuses
-different existing bytes. Startup binds the signer and selected endpoint directory
-read-only and checks them through the SDK before changing
-deployment state; it never copies into a selected direct directory or falls back if
-that directory is missing or invalid. Issuer originals and old runtime files remain.
-For deployments not yet selecting this directory, the older
-`secrets/deployments/<name>` installation and per-start runtime-copy path remain.
-This is a migration boundary for those saved deployments.
-Use `make provider/credential/install DEPLOYMENT=<name> SOURCE=/absolute/path/to/credential`
-for an explicit signing-credential installation. Rotation requires a newly issued
-credential, explicit installation and bind recreation, then a signed check; review
-pending outbox dependence before retiring the old credential. Startup does not rotate keys.
-For an existing v4 deployment, move its interpreter URL, model, reasoning effort
-and optional CA selection to `00-primary.toml` in that provider's installed
-endpoint directory, based on `config/interpreter.d/00-primary.toml.example`.
-The endpoint references `00-primary.key` as a sibling filename. Optional CA
-certificates also stay beside their endpoint TOML. Set `schema_id` to
-`secs.provider.config.v5`, move the interpretation
-timeout to `[interpreter].timeout_seconds`, and remove the old interpreter fields
-and `max_turns` from `[execution]`. Install the existing key with the endpoint
-directory; the legacy single-key installer is not used for direct directories.
-For initial provisioning, the credential owner installs the reviewed endpoint
-TOML, its referenced key and optional CA as regular files into this directory.
-Use the provider's actual mapped host UID/GID (from the selected engine's
-`linux-idmap` result) for those files and mode `0400`. Keep the endpoint directory
-owned by the operator, set its group to that mapped GID and mode `0750`, and keep
-its ancestors mode `0700`. The provider does not own a second credential installer
-or copy these files on startup. These common-store inputs are already installed
-on fw and ProArt; do not substitute keys from another provider or API profile.
-Additional endpoint files are tried in filename order. Perform this configuration
-migration before updating the deployment. Hello-only and mock-runner deployments
-do not require interpreter endpoint files or keys.
-The direct-credential preflight checks the SDK's file ownership, mode and size rules.
-The update preflight checks that endpoint files and selected keys exist, but the
-new provider validates model URLs, key contents and TLS trust when it starts,
-after the old deployment has drained. Check those settings before an update.
-The launcher borrows the independently managed API proxy and outbox sockets.
-`network.toml` separately controls interpreter and upload-store egress.
+The deployment workflow now follows Chef/Mol: checked-in Compose and explicit
+`make config`, `up`, `down`, `status` and `logs`, with `DEPLOYMENT=<name>` and
+`DOCKER_CONTEXT=<local-context>`. Each deployment's public policy is in
+`deployments/<name>/provider.toml`; static overlays declare the actual image,
+shared API sockets, egress and native grants. There is no deployment.env selector,
+service generator, secret copier, automatic ACL grant or saved-pin update.
+
+Runtime credentials come directly from
+`~/.local/share/nmr/credentials/<api-hostname>/<profile>/<provider>/` on the
+selected Docker host. The provider receives only its own `credential.json` and,
+when interpretation is used, its ordered
+`interpreters/provider/openai-chat-completions.d/` directory. Endpoint TOMLs name
+sibling keys and optional CA files; numeric prefixes retain endpoint order.
+The SDK reads the exact read-only mounts under runtime UID 1000. Operator-owned
+parents remain private; installed secret leaves must map to that UID and use
+0400/0600.
+The mounted endpoint directory must also be traversable/readable by that runtime
+identity: operator owner, mapped runtime group and mode 0750, with private 0700
+ancestors. These directory grants do not relax the secret leaves' strict modes.
+Initial installation and rotation belong to the credential owner,
+not ordinary startup. Register a new credential reference, drain with `make down`,
+install atomically, recreate with `make up`, verify signed acceptance and review
+pending outbox dependencies before revoking the old credential.
+
+Up admits declared source capacity in the selected API/native images, checks
+checkout/project ownership and strict startup files before requesting provider
+retirement, then requires a clean SDK exit before changing workers. The
+worker check uses its actual mounted TOML/device and the same constructor as
+science startup, without calling model initialization. It also reads the small
+checkpoint manifest and MolFormer lock through the SDK; this does not load or
+qualify model/index bytes. Public TOMLs and local CA files are 0644; signing
+and interpreter keys keep their private modes.
+The shared checkout-directory lease excludes image builds, retirement and other lifecycle
+changes. Stop has no artificial kill deadline. Failure after drain is retained
+as uncertain replacement, with no invented rollback. Use one canonical checkout
+per project on each engine. Status and logs do not imply accepted Hello or Job
+success.
+
+This source port has not been built or tested; do not activate it with older
+images. Existing services, model assets, credentials and retained volumes are
+unchanged. Joint API/native qualification and deferred legacy responsibilities
+are recorded in note 009. The separate ProArt CUDA selection is preserved as
+configuration only; no CUDA build, probe or deployment was performed.
+
 The public dependency declarations select provider-core 0.12.0,
 nmr-diagnostics 0.1.1 and nmr-input 0.2.3 on Python 3.14. The API and native
 environments use separate locks; the native environment omits API-only extras.
@@ -104,11 +97,13 @@ creation. Initialization and scientific dependencies must remain compatible with
 that profile. Runner or host failure still requires an external runtime/storage
 lifetime owner; this update does not certify deployment expiry in those cases.
 
-The old persistent source volume is no longer mounted or initialized. Updating
-does not delete its existing contents; inspect and retire any retained data
-separately after confirming the old deployment is drained. The deployed Compose
-role name `sources-init` remains for inventory continuity, but now initializes
-only session-directory ownership before `session-init` creates its lock.
+The old persistent source volume is not mounted. Its existing contents and
+retained initializer containers remain untouched. New empty session volumes
+receive their private directory and lease from the image, as in Chef/Mol;
+there are no sources-init/session-init services or startup ownership repairs.
+Worker configuration is read directly by the original native constructor.
+Replacing it requires an explicit clean recreation; no container-wide copied
+configuration is claimed across later native-child replacements.
 SECS owns the prompt in `provider/prompts/interpreter.md` and the explicit limits
 in `provider/interpreter_policy.toml`, relative to `src/secs_inference`.
 Select a shared package cache with `WHEELHOUSE=/path/to/wheelhouse` for dependency
@@ -135,33 +130,24 @@ once and pins that endpoint across nested commands and cleanup; it does not
 change Docker's global current context. Select a local Unix-socket context for
 each Docker-using Make command with `DOCKER_CONTEXT=<local-context>`. Direct
 Docker CLI commands should use `--context <local-context>`.
-Initialize a named CPU deployment with `TARGET=cpu`, then build and select the
-CPU packages image. The retained GPU selection requires the separate Python
-3.14 migration described above before use.
-For deployment checks, `make provider/deployment/init DEPLOYMENT=<name> TARGET=cpu
-USE_MOCK_INDEX=yes` selects a real model with an eight-molecule starting index.
-Its advertised offering and results identify the limited index; it does not
-represent a full scientific search. Omitting the flag selects the full index.
-Alternatively, initialize with `TARGET=cpu USE_MOCK_RUNNER=yes` to return a
-clearly marked mock result without an interpreter, model, or candidate files.
-The mock runner and mock index cannot be selected together.
-The mock runner is selected during initialization. For a deployment initialized
-with a full CPU worker, pass `USE_MOCK_INDEX=yes` to `provider/deployment/config`
-or `provider/deployment/up` to select the limited index for that invocation.
-Omitting the flag uses the saved worker configuration. Stop a running deployment
-before starting it with a different selection.
-For a deployment initialized before this option was added, create the private
-settings file once with `cp --no-clobber config/worker.mock-index.toml.example
-config/deployments/<name>/worker.mock-index.toml`, then set its mode to `0600`.
-Mock modes can consume Jobs already queued for the selected provider, even after
-its mock offering is advertised. A separate test provider principal or disposable
-API isolates those Jobs; a separate credential for the same principal does not.
-For example, initialize `localhost` with the CPU worker and use
-`make provider/deployment/up DEPLOYMENT=localhost USE_MOCK_INDEX=yes DOCKER_CONTEXT=<local-context>`
-when the limited index is wanted. Initialize `localhost-mock` with
-`TARGET=cpu USE_MOCK_RUNNER=yes` and install its own mock-provider credential.
-The CPU candidate index can be built with `make candidates TARGET=cpu DOCKER_CONTEXT=<local-context>`;
-the existing index and its evidence are never replaced by that command.
+Named source compositions are `localhost` (full CPU), `localhost-mock-index`
+(real CPU model with eight starting molecules), `localhost-mock-runner` (marked
+model-less SDK exercise), `localhost-hello` (publication only) and
+`nmr-dapp32-com` (the retained ProArt selection). For example:
+
+```sh
+make config DEPLOYMENT=localhost-mock-index DOCKER_CONTEXT=science
+make up DEPLOYMENT=localhost-mock-index DOCKER_CONTEXT=science
+```
+
+The four local modes deliberately share the existing provider principal and
+`secs-localhost` project/lifetime. Select only one, and drain before switching
+modes. Mock offerings/results remain explicitly marked. They can consume Jobs
+already queued for that principal; a separate credential does not isolate them.
+Full CPU execution still needs the complete candidate index; MockIndex does not.
+Hello-only and mock-runner modes receive no interpreter keys or model assets.
+The candidate builder remains `make candidates TARGET=cpu`; it does not overwrite
+an existing index or its evidence.
 
 Networked acquisition requires `NETWORK_INTERFACE=<device>` or
 `NETWORK_INTERFACE=system`, supplied on the make command line or in the
@@ -173,22 +159,14 @@ Offline operations do not ask, and Docker base-image pulls use the daemon's
 default route. Git commands and provider API traffic use their normal routes;
 wheel and GitHub release asset downloads use the selected acquisition route.
 
-`make provider/deployment/down DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>` stops
-admission and waits for work and selected reports before stopping the scientific
-worker. It may wait indefinitely while delivery is unavailable; interruption
-leaves shutdown unconfirmed.
+`make down DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>` asks the original
+provider to retire before removing dependent services. Delivery can keep this
+waiting indefinitely; interruption leaves retirement unconfirmed. State volumes
+are retained. Build API/native images explicitly with the existing `provider/image`
+and `packages/cpu/image` owners, then use `make up`; up never builds, pulls or
+rewrites image pins. Old deployment.env files remain retention records only.
 
-Update a named deployment with
-`make provider/deployment/update DEPLOYMENT=<name> WHEELHOUSE=<directory> DOCKER_CONTEXT=<local-context>`.
-It builds the CPU provider, validates the exact image, checks the saved plan,
-then drains the deployment, updates its private immutable provider image pin,
-and starts it from the saved configuration. Worker settings and durable state
-are retained; services may be recreated. A failed drain leaves the old pin in
-place. A pin or startup failure reports the observed partial state for status
-and log inspection. Ordinary `up` remains a no-build operation using the saved
-image pins.
-
-Successful image builds, tests, and deployment updates retire obsolete owned
+Successful image builds and tests retire obsolete owned
 provider and package images. Nested builds defer retirement while their caller
 holds the checkout lock; the caller retries after releasing the checkout lock.
 Run `make packages/images/retire DOCKER_CONTEXT=<local-context>` to retry separately.

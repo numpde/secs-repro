@@ -1,0 +1,55 @@
+# Referenced only by execution deployments; Hello-only starts no native host.
+services:
+  worker:
+    image: secs-repro/packages-cpu:local
+    pull_policy: never
+    platform: linux/amd64
+    restart: unless-stopped
+    init: true
+    user: '1000:1000'
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    cpus: 8
+    mem_limit: 64g
+    memswap_limit: 64g
+    stop_grace_period: 20s
+    environment:
+      HF_HUB_CACHE: /cache/hub
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_MODULES_CACHE: /modules
+      PYTHONDONTWRITEBYTECODE: '1'
+      TORCHINDUCTOR_CACHE_DIR: /tmp/torchinductor
+      OMP_NUM_THREADS: '8'
+      OPENBLAS_NUM_THREADS: '8'
+      MKL_NUM_THREADS: '8'
+      SECS_WORKER_DEVICE: cpu
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
+    # Retained Uploads (256 MiB) + reader staging (256 MiB) + working allowance (64 MiB).
+    - /run/runner-scratch:rw,nosuid,nodev,noexec,size=576m,uid=1000,gid=1000,mode=0700
+    - /run/runner-status:rw,nosuid,nodev,noexec,size=1m,uid=1000,gid=1000,mode=0700
+    - /modules:rw,nosuid,nodev,noexec,size=16m,mode=1777
+    entrypoint: [/bin/sh, /usr/local/libexec/secs-worker, --source-cache]
+    command: [--role, secs, --socket, /run/secs/worker/worker.sock, --scratch, /run/runner-scratch, --status-directory, /run/runner-status, --owner-session-lifetime, --startup-seconds, '2', --terminate-seconds, '2', --kill-seconds, '2', --cleanup-seconds, '2', --, python, -I, -B, -m, provider_core.process_worker]
+    configs:
+    - {source: worker_config, target: /run/config/worker/worker.toml}
+    - {source: molformer_lock, target: /input/molformer.lock.toml}
+    volumes:
+    - session:/run/secs/worker
+    - type: bind
+      source: /home/ra/repos/secs-repro/checkpoints/residual_augment_resolution_physics_finetune_20250708_1747
+      target: /checkpoint
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/repos/secs-repro/cache/molformer
+      target: /cache
+      read_only: true
+      bind: {create_host_path: false}
+    logging:
+      driver: json-file
+      options: {max-file: '3', max-size: 10m}

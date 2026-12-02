@@ -1,0 +1,18 @@
+# This marked SDK exercise has no model, source cache or checkpoint grant.
+name: secs-localhost
+services:
+  provider:
+    extends: {file: deployments/localhost/compose.yaml, service: provider}
+    labels: {io.secs.mock-runner: '1'}
+  worker:
+    extends: {file: compose/inference.yaml, service: worker}
+    image: secs-repro/provider:local
+    entrypoint: [python, -I, -m, provider_core.runner]
+    labels: {io.secs.mock-runner: '1'}
+    configs: !override [{source: worker_config, target: /run/config/worker/worker.toml}]
+    volumes: !override [session:/run/secs/worker]
+configs:
+  deployment_provider: {file: deployments/localhost/provider.toml}
+  worker_config: {file: deployments/localhost-mock-runner/worker.toml}
+volumes:
+  session: {}

@@ -1,0 +1,14 @@
+services:
+  provider:
+    environment: {SECS_MOCK_INDEX: '0', SECS_MOCK_RUNNER: '0'}
+    volumes:
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/secs-pa-a/credential.json
+      target: /run/secrets/provider/provider.signing.private.json
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/secs-pa-a/interpreters/provider/openai-chat-completions.d
+      target: /run/config/provider/interpreter.d
+      read_only: true
+      bind: {create_host_path: false}

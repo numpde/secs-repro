@@ -1,0 +1,13 @@
+services:
+  provider:
+    volumes:
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/secs-fw-a/credential.json
+      target: /run/secrets/provider/provider.signing.private.json
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/repos/secs-repro/config/deployments/localhost/api-ca.crt
+      target: /run/config/provider/api-ca.crt
+      read_only: true
+      bind: {create_host_path: false}

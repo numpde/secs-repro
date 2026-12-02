@@ -26,7 +26,7 @@ fixtures/input/write:
 	trap 'retain_uncertain_stage "$$stage"' EXIT
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 	image=$$($(DOCKER_MAKE) --no-print-directory fixtures/frontend-reference/image)
-	runtime_user=$$(python3 -B -m deployment.rootless_access "$(PROVIDER_PYTHON_BASE)")
+	runtime_user=$$(python3 -B -m tools.engine_identity "$(PROVIDER_PYTHON_BASE)")
 	secs_engine_active=1
 	$(DOCKER) run --rm --init --pull never --network none --read-only \
 		--user "$$runtime_user" \
@@ -93,7 +93,7 @@ fixtures/frontend-reference/write:
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 	stage=$$(realpath -e -- "$$stage")
 	image=$$($(DOCKER_MAKE) --no-print-directory fixtures/frontend-reference/image)
-	runtime_user=$$(python3 -B -m deployment.rootless_access "$(PROVIDER_PYTHON_BASE)")
+	runtime_user=$$(python3 -B -m tools.engine_identity "$(PROVIDER_PYTHON_BASE)")
 	reference_container=(--rm --init --pull never --network none --read-only \
 		--user "$$runtime_user" \
 		--cap-drop ALL --security-opt no-new-privileges:true \

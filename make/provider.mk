@@ -22,61 +22,8 @@ define build_installer
 	[[ $$installer_id =~ ^sha256:[0-9a-f]{64}$$ ]] || { printf '%s\n' 'Docker returned an invalid installer image ID.' >&2; exit 1; }
 endef
 
-# Initialization is a host filesystem operation, not a build or API operation.
-# Pass the literal name through the environment to keep shell syntax out of it.
-.PHONY: provider/deployment/init provider/deployment/config provider/deployment/grant provider/deployment/up
-.PHONY: provider/deployment/status provider/deployment/down provider/deployment/update provider/deployment/retire-api provider/logs test/deployment
-.PHONY: test/deployment/e2e test/deployment/acquisition-network test/deployment/wheelhouse test/deployment/release-asset
-DOCKER_MAKE_TARGETS += provider/deployment/config provider/deployment/grant provider/deployment/up provider/deployment/status \
-	provider/deployment/down provider/deployment/retire-api provider/logs test/deployment/e2e
-DOCKER_MAKE_TARGETS += provider/deployment/update test/deployment/acquisition-network
-DOCKER_MAKE_TARGETS += provider/credential/install provider/interpreter-key/install
-provider/deployment/init provider/deployment/config provider/deployment/grant provider/deployment/up provider/deployment/update provider/deployment/status provider/deployment/down provider/deployment/retire-api provider/logs: private export DEPLOYMENT_INPUT := $(value DEPLOYMENT)
-provider/deployment/init: private export SECS_WORKER_TARGET := $(if $(filter command line,$(origin TARGET)),$(value TARGET),)
-provider/deployment/init: private export SECS_USE_MOCK_INDEX := $(if $(filter command line,$(origin USE_MOCK_INDEX)),$(value USE_MOCK_INDEX),0)
-provider/deployment/init: private export SECS_USE_MOCK_RUNNER := $(if $(filter command line,$(origin USE_MOCK_RUNNER)),$(value USE_MOCK_RUNNER),0)
-provider/deployment/config provider/deployment/grant provider/deployment/up provider/deployment/update: private export SECS_USE_MOCK_INDEX := $(if $(filter command line,$(origin USE_MOCK_INDEX)),$(value USE_MOCK_INDEX),)
-provider/deployment/config provider/deployment/grant provider/deployment/up provider/deployment/update: private export SECS_MOCK_FLAG_SUPPLIED := $(if $(filter command line,$(origin USE_MOCK_RUNNER)),1,0)
-provider/deployment/status provider/deployment/down provider/deployment/retire-api provider/logs: private export SECS_MOCK_FLAG_SUPPLIED := $(if $(filter command line,$(origin USE_MOCK_INDEX) $(origin USE_MOCK_RUNNER)),1,0)
-provider/deployment/init provider/deployment/config provider/deployment/grant provider/deployment/up provider/deployment/status provider/deployment/down provider/deployment/retire-api provider/logs:
-	@cd "$(REPOSITORY_ROOT)"
-	if [[ "$${SECS_MOCK_FLAG_SUPPLIED:-0}" == 1 ]]; then printf '%s\n' 'USE_MOCK_RUNNER is selected during init; USE_MOCK_INDEX is accepted during init, config, grant or up.' >&2; exit 2; fi
-	python3 -m deployment.provider_deployment "$(@F)" "$${DEPLOYMENT_INPUT}"
-	if [[ "$(@F)" == up ]]; then
-		$(DOCKER_MAKE) --no-print-directory packages/images/retire || printf '%s\n' 'Deployment started; image retirement was incomplete. Retry make packages/images/retire.' >&2
-	fi
-
-.PHONY: provider/credential/install provider/interpreter-key/install
-provider/credential/install provider/interpreter-key/install: private export DEPLOYMENT_INPUT := $(value DEPLOYMENT)
-provider/credential/install provider/interpreter-key/install: private export SECRET_SOURCE_INPUT := $(value SOURCE)
-provider/credential/install provider/interpreter-key/install: private export INTERPRETER_KEY_NAME_INPUT := $(value KEY_NAME)
-provider/credential/install provider/interpreter-key/install:
-	@cd "$(REPOSITORY_ROOT)"
-	key_name=()
-	if [[ "$(@F)" == install && "$@" == provider/interpreter-key/install ]]; then key_name=(--key-name "$${INTERPRETER_KEY_NAME_INPUT}"); fi
-	python3 -m deployment.provider_deployment "$(word 2,$(subst /, ,$@))-install" "$${DEPLOYMENT_INPUT}" --source "$${SECRET_SOURCE_INPUT}" "$${key_name[@]}"
-
-.PHONY: provider/deployment/update
-provider/deployment/update: private export SECS_UPDATE_WORKER := $(value UPDATE_WORKER)
-provider/deployment/update:
-	@source "$(REPOSITORY_ROOT)/tools/image_operation_lock.sh"
-	hold_image_operation_lock "$(REPOSITORY_ROOT)"
-	test "$(origin DEPLOYMENT)" = command\ line || { printf '%s\n' 'DEPLOYMENT must be set on the command line.' >&2; exit 2; }
-	@if [[ "$${SECS_MOCK_FLAG_SUPPLIED:-0}" == 1 ]]; then printf '%s\n' 'USE_MOCK_RUNNER is selected during init; USE_MOCK_INDEX is accepted during init, config, grant, up or update.' >&2; exit 2; fi
-	@cd "$(REPOSITORY_ROOT)"
-	case "$$SECS_UPDATE_WORKER" in ''|cpu|gpu) ;; *) printf '%s\n' 'UPDATE_WORKER must be cpu, gpu, or omitted.' >&2; exit 2 ;; esac
-	source tools/wheelhouse_selection.sh
-	select_wheelhouse
-	image_id=$$($(DOCKER_MAKE) --no-print-directory provider/image WHEELHOUSE="$$wheelhouse_directory")
-	worker_args=()
-	if [[ -n $$SECS_UPDATE_WORKER ]]; then
-		worker_id=$$($(DOCKER_MAKE) --no-print-directory "packages/$$SECS_UPDATE_WORKER/image" WHEELHOUSE="$$wheelhouse_directory")
-		worker_args=(--worker-image-id "$$worker_id")
-	fi
-	python3 -m deployment.provider_deployment update "$${DEPLOYMENT_INPUT}" --provider-image-id "$$image_id" "$${worker_args[@]}"
-	exec {secs_image_lock_fd}<&-
-	$(DOCKER_MAKE) --no-print-directory packages/images/retire || printf '%s\n' 'Deployment updated; image retirement was incomplete. Retry make packages/images/retire.' >&2
-
+.PHONY: test/deployment test/deployment/wheelhouse test/deployment/release-asset test/deployment/acquisition-network test/deployment/e2e
+DOCKER_MAKE_TARGETS += test/deployment/e2e test/deployment/acquisition-network
 test/deployment:
 	@cd "$(REPOSITORY_ROOT)"
 	python3 -B -m unittest discover -v -s tests/deployment -p 'test_*.py'

@@ -1,0 +1,25 @@
+# Preserve the existing ProArt GPU selection; no GPU build or deployment is implied.
+name: secs-nmr-dapp32-com
+services:
+  provider:
+    depends_on: {worker: {condition: service_started}}
+    volumes:
+    - type: volume
+      source: session
+      target: /run/secs/worker
+      read_only: true
+      volume: {nocopy: true}
+  worker:
+    extends: {file: compose/inference.yaml, service: worker}
+    image: secs-repro/packages-gpu:local
+    environment: {SECS_WORKER_DEVICE: 'cuda:0'}
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, device_ids: [GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347], capabilities: [gpu]}]
+configs:
+  deployment_provider: {file: deployments/nmr-dapp32-com/provider.toml}
+  worker_config: {file: deployments/nmr-dapp32-com/worker.toml}
+  molformer_lock: {file: molformer.lock.toml}
+volumes:
+  session: {}

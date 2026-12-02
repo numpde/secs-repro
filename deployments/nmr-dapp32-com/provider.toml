@@ -1,0 +1,30 @@
+schema_id = "secs.provider.config.v5"
+[shared]
+project = "nmr-api-delivery"
+gid = 1000
+[api]
+origin = "https://nmr.dapp32.com"
+profile = "run"
+topology = "web"
+provider_ref = "provider:secs-pa-a"
+credential_file = "/run/secrets/provider/provider.signing.private.json"
+exchange_seconds = 10
+retirement_seconds = 5
+[delivery]
+exchange_seconds = 30
+retry_initial_seconds = 1
+retry_max_seconds = 30
+[hello]
+display_name = "SECS"
+provider_description = "Ranks and refines molecular-structure candidates from a molecular formula and one processed one-dimensional proton NMR spectrum. Guide, license, attribution, and source details: https://numpde.github.io/secs-repro/"
+publication_interval_seconds = 3600
+retry_initial_seconds = 5
+[execution]
+upload_store_origin = "https://nmr.dapp32.com"
+work_seconds = 1800
+worker_startup_seconds = 600
+poll_seconds = 5
+max_upload_bytes = 134217728
+max_total_bytes = 268435456
+[interpreter]
+timeout_seconds = 120

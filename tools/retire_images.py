@@ -11,9 +11,6 @@ import subprocess
 import sys
 import tempfile
 
-from deployment.provider_deployment import _private_directory, _provider_image_ref, _worker_image_ref
-from deployment.templates import _locked_parent
-
 ROOT = Path(__file__).resolve().parent.parent
 STAGE_ROOT = Path("/tmp")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
@@ -115,13 +112,27 @@ def select(images, protected):
 
 
 def pins(parent):
+    """Retain legacy immutable image pins until their old deployments retire.
+
+    This reads the former pin record's two literal fields, not general dotenv
+    configuration. No new runtime writes or interprets those records.
+    """
     result = set()
+    if not parent.exists():
+        return result
     for directory in sorted(parent.iterdir()):
-        _private_directory(directory)
+        if directory.is_symlink() or not directory.is_dir():
+            raise Refused("Cannot retire images: a legacy deployment directory is ambiguous.")
         path = directory / "deployment.env"
-        for value in (_provider_image_ref(path), _worker_image_ref(path)):
-            if value:
-                result.add(value)
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+            raise Refused("Cannot retire images: a legacy image-pin record is missing or unreadable.")
+        lines = path.read_text(encoding="ascii").splitlines()
+        for key in ("PROVIDER_IMAGE_REF=", "WORKER_IMAGE_REF="):
+            values = [line[len(key):] for line in lines if line.startswith(key)]
+            if len(values) != 1 or values[0] and not IMAGE_ID.fullmatch(values[0]):
+                raise Refused("Cannot retire images: a legacy immutable image pin is malformed.")
+            if values[0]:
+                result.add(values[0])
     return result
 
 
@@ -146,38 +157,36 @@ def staged_images():
 
 def retire():
     parent = ROOT / "config" / "deployments"
-    _private_directory(parent)
-    with _locked_parent(parent):
-        protected = pins(parent) | staged_images()
-        containers = docker("ps", "--all", "--quiet", "--no-trunc").splitlines()
-        if any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in containers):
-            raise Refused("Docker returned an incomplete container inventory.")
-        for offset in range(0, len(containers), 64):
-            batch = containers[offset:offset + 64]
-            found = ids(docker("inspect", "--type", "container", "--format", "{{.Image}}", *batch))
-            if len(found) != len(batch):
-                raise Refused("Docker returned incomplete container image references.")
-            protected.update(found)
-        owned = set()
-        for label in set(LABELS.values()):
-            owned.update(ids(docker("image", "ls", "--all", "--quiet", "--no-trunc", "--filter", "label=" + label)))
-        images = []
-        owned = sorted(owned)
-        for offset in range(0, len(owned), 64):
-            images.extend(inspect_images(owned[offset:offset + 64]))
-        selected = select(images, protected)
-        removed = 0
-        for identifier in selected:
-            if docker("ps", "--all", "--quiet", "--no-trunc", "--filter", "ancestor=" + identifier).strip():
-                continue
-            refreshed = inspect_images([identifier])[0]
-            # Include the original census so current input identities remain protected.
-            others = [image for image in images if image["Id"] != identifier]
-            if identifier not in select(others + [refreshed], protected):
-                continue
-            docker("image", "rm", "--no-prune", identifier)
-            removed += 1
-        print(f"Retired {removed} obsolete provider and package images; saved pins and container images were preserved.")
+    protected = pins(parent) | staged_images()
+    containers = docker("ps", "--all", "--quiet", "--no-trunc").splitlines()
+    if any(not re.fullmatch(r"[0-9a-f]{64}", item) for item in containers):
+        raise Refused("Docker returned an incomplete container inventory.")
+    for offset in range(0, len(containers), 64):
+        batch = containers[offset:offset + 64]
+        found = ids(docker("inspect", "--type", "container", "--format", "{{.Image}}", *batch))
+        if len(found) != len(batch):
+            raise Refused("Docker returned incomplete container image references.")
+        protected.update(found)
+    owned = set()
+    for label in set(LABELS.values()):
+        owned.update(ids(docker("image", "ls", "--all", "--quiet", "--no-trunc", "--filter", "label=" + label)))
+    images = []
+    owned = sorted(owned)
+    for offset in range(0, len(owned), 64):
+        images.extend(inspect_images(owned[offset:offset + 64]))
+    selected = select(images, protected)
+    removed = 0
+    for identifier in selected:
+        if docker("ps", "--all", "--quiet", "--no-trunc", "--filter", "ancestor=" + identifier).strip():
+            continue
+        refreshed = inspect_images([identifier])[0]
+        # Include the original census so current input identities remain protected.
+        others = [image for image in images if image["Id"] != identifier]
+        if identifier not in select(others + [refreshed], protected):
+            continue
+        docker("image", "rm", "--no-prune", identifier)
+        removed += 1
+    print(f"Retired {removed} obsolete provider and package images; saved pins and container images were preserved.")
 
 
 def main(arguments=None):

@@ -13,7 +13,7 @@ wheelhouse_run() {
     local image=$1 captured=$2 network=$3 pool_access=$4
     shift 4
     local identity
-    identity=$(python3 -m deployment.rootless_access "$image") || return $?
+    identity=$(python3 -m tools.engine_identity "$image") || return $?
     local -a grants=(--read-only --cap-drop ALL --security-opt no-new-privileges:true
         --pids-limit 128 --cpus 2 --memory 2g --memory-swap 2g
         --tmpfs /tmp:rw,nosuid,nodev,size=1g,mode=1777

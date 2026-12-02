@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def mock_mapping(root, result='17:23', status=0):
     python = root / 'python3'
-    python.write_text(f'#!/bin/bash\nif [[ $1 == -m && $2 == deployment.rootless_access ]]; then printf "{result}\\n"; exit {status}; else exec /usr/bin/python3 "$@"; fi\n')
+    python.write_text(f'#!/bin/bash\nif [[ $1 == -m && $2 == tools.engine_identity ]]; then printf "{result}\\n"; exit {status}; else exec /usr/bin/python3 "$@"; fi\n')
     python.chmod(0o700)
 
 

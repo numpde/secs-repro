@@ -22,6 +22,8 @@ def main(stage, repository, variant, installer=False):
     (stage / 'manifest.json').write_text(json.dumps(selections, sort_keys=True))
     files.extend([(stage / 'packages.lock', f'requirements/packages-{variant}.lock'),
                   (stage / 'native.lock', 'requirements/native.lock')])
+    for name in ('materialize_molformer_cache.py', 'worker-entrypoint.sh'):
+        files.append((repository / 'tools' / name, f'tools/{name}'))
     for name in ('pyproject.toml', 'secs/pyproject.toml', 'secs/README.md'):
         files.append((repository / name, name))
     for name in ('src', 'secs/src'):

@@ -1,0 +1,18 @@
+name: secs-localhost
+services:
+  provider:
+    depends_on: {worker: {condition: service_started}}
+    volumes:
+    - type: volume
+      source: session
+      target: /run/secs/worker
+      read_only: true
+      volume: {nocopy: true}
+  worker:
+    extends: {file: compose/inference.yaml, service: worker}
+configs:
+  deployment_provider: {file: deployments/localhost/provider.toml}
+  worker_config: {file: deployments/localhost/worker.toml}
+  molformer_lock: {file: molformer.lock.toml}
+volumes:
+  session: {}

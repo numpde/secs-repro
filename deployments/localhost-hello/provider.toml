@@ -1,0 +1,22 @@
+schema_id = "secs.provider.config.v5"
+[shared]
+project = "nmr-api-delivery"
+gid = 1000
+[api]
+origin = "https://nmr.localhost:10443"
+profile = "dev-local"
+topology = "dev-local"
+provider_ref = "provider:secs-fw-a"
+credential_file = "/run/secrets/provider/provider.signing.private.json"
+exchange_seconds = 30
+retirement_seconds = 10
+ca_file = "/run/config/provider/api-ca.crt"
+[delivery]
+exchange_seconds = 30
+retry_initial_seconds = 1
+retry_max_seconds = 30
+[hello]
+display_name = "SECS"
+provider_description = "Hello-only SECS: no scientific execution is configured."
+publication_interval_seconds = 3600
+retry_initial_seconds = 5

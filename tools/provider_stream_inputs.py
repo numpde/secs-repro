@@ -15,8 +15,7 @@ def main(stage, repository, installer=False):
         capture_installer_inputs(stage, repository, 'containers/provider/Dockerfile')
         return
     selections = json.loads((stage / 'manifest.json').read_text())
-    files = [(stage / 'provider.lock', 'requirements/provider.lock'),
-             (repository / 'tools/copy_deployment_secrets.py', 'tools/copy_deployment_secrets.py')]
+    files = [(stage / 'provider.lock', 'requirements/provider.lock')]
     for name in ('__init__.py', 'model_failure.py'):
         files.append((repository / 'src/secs_inference' / name, f'src/secs_inference/{name}'))
     directory = repository / 'src/secs_inference/provider'

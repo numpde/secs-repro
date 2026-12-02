@@ -1,0 +1,24 @@
+services:
+  provider:
+    environment: {SECS_MOCK_INDEX: '0', SECS_MOCK_RUNNER: '0'}
+    volumes:
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/secs-fw-a/credential.json
+      target: /run/secrets/provider/provider.signing.private.json
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/secs-fw-a/interpreters/provider/openai-chat-completions.d
+      target: /run/config/provider/interpreter.d
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/repos/secs-repro/config/deployments/localhost/api-ca.crt
+      target: /run/config/provider/api-ca.crt
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/repos/secs-repro/config/deployments/localhost/upload-store-ca.crt
+      target: /run/config/provider/upload-store-ca.crt
+      read_only: true
+      bind: {create_host_path: false}

@@ -1,0 +1,4 @@
+services:
+  provider:
+    extends: {file: deployments/localhost-hello/provider.yaml, service: provider}
+    environment: {SECS_MOCK_RUNNER: '1'}

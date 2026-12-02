@@ -2,6 +2,7 @@
 
 from dataclasses import MISSING, asdict, dataclass, fields
 import math
+import os
 from pathlib import Path
 import tomllib
 
@@ -14,6 +15,7 @@ from provider_core.startup_file import read_startup_file
 from provider_core.upload_file import UploadFileSet
 
 from secs_inference.provider.configuration_error import ConfigurationError
+from secs_inference.provider.config import mock_flags
 from secs_inference.provider.input_operations import SelectedRepresentation
 from secs_inference.provider.input_rejection import InputPreparationRejected, PreparationRejection
 from secs_inference.provider.outcomes import AnalysisOutcome, NO_STARTING_CANDIDATES_MESSAGE
@@ -39,6 +41,9 @@ class ScientificWorkerConfig:
         for name in ("checkpoint_directory", "molformer_lock", "device"):
             if not isinstance(getattr(self, name), str) or not getattr(self, name):
                 raise ConfigurationError(t"Worker setting {name=} must be a nonempty string")
+        for name in ("checkpoint_directory", "molformer_lock"):
+            if not Path(getattr(self, name)).is_absolute():
+                raise ConfigurationError(t"Worker setting {name=} must be an absolute path inside the scientific worker")
         for name in ("smiles_batch_size", "initial_population_size", "neighbours", "threads",
                      "population_size", "offspring_size", "max_generations"):
             if type(getattr(self, name)) is not int or getattr(self, name) <= 0:
@@ -249,7 +254,7 @@ class MockIndexContribution(SecsContribution):
 
 
 def _configuration(*, mock_index):
-    raw = read_startup_file(Path("/tmp/native-config/worker.toml"), maximum_bytes=65536)
+    raw = read_startup_file(Path("/run/config/worker/worker.toml"), maximum_bytes=65536)
     try:
         document = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
@@ -257,29 +262,56 @@ def _configuration(*, mock_index):
     if document.pop("mock_runner", False) is not False:
         raise ConfigurationError("The scientific contribution cannot run as a mock runner")
     if document.pop("mock_index", False) is not mock_index:
-        raise ConfigurationError("The scientific contribution mode differs from the captured worker configuration")
+        raise ConfigurationError("The scientific contribution mode differs from the selected worker configuration")
     if mock_index:
         if document != {"device": "cpu"}:
             raise ConfigurationError("Mock index configuration requires CPU and its fixed search settings")
-        return ScientificWorkerConfig(
+        config = ScientificWorkerConfig(
             "/checkpoint", "/input/molformer.lock.toml", device="cpu", compute_dtype="float32",
             smiles_batch_size=8, threads=2, neighbours=8, initial_population_size=8,
             population_size=8, offspring_size=8, max_generations=1,
         )
-    try:
-        return ScientificWorkerConfig(**document)
-    except TypeError as error:
-        settings = fields(ScientificWorkerConfig)
-        required = tuple(setting.name for setting in settings if setting.default is MISSING)
-        allowed = tuple(setting.name for setting in settings)
-        raise ConfigurationError(t"Worker configuration requires {required=}; supported fields are {allowed=}") from error
+    else:
+        try:
+            config = ScientificWorkerConfig(**document)
+        except TypeError as error:
+            settings = fields(ScientificWorkerConfig)
+            required = tuple(setting.name for setting in settings if setting.default is MISSING)
+            allowed = tuple(setting.name for setting in settings)
+            raise ConfigurationError(t"Worker configuration requires {required=}; supported fields are {allowed=}") from error
+    if config.device != os.environ.get("SECS_WORKER_DEVICE"):
+        raise ConfigurationError("Cannot start scientific worker: its configured device differs from the selected hardware grant")
+    return config
 
 
 def construct(*, startup: dict) -> SecsContribution:
-    """Adopt only the captured full-science deployment in the offline child."""
+    """Admit full-science configuration in the original offline child."""
     return SecsContribution(_configuration(mock_index=False))
 
 
 def construct_mock_index(*, startup: dict) -> MockIndexContribution:
-    """Adopt only the captured demonstration-index deployment in the offline child."""
+    """Admit the selected demonstration-index deployment in the offline child."""
     return MockIndexContribution(_configuration(mock_index=True))
+
+
+def selected_contribution(*, mock_index, mock_runner):
+    """Select the same SDK type and constructor for admission and real startup."""
+    if mock_runner:
+        from secs_inference.provider.mock_runner import MockRunner, construct as construct_mock_runner
+        return MockRunner, construct_mock_runner
+    if mock_index:
+        return MockIndexContribution, construct_mock_index
+    return SecsContribution, construct
+
+
+def check_configuration():
+    """Admit mounted worker settings without calling scientific initialize()."""
+    index, runner = mock_flags(os.environ)
+    _, constructor = selected_contribution(mock_index=index, mock_runner=runner)
+    contribution = constructor(startup={})
+    if not runner:
+        # Check the small startup references through the SDK reader under this
+        # service's actual UID. Model bytes and their verification remain owned
+        # by scientific initialize(), not by a duplicate preflight loader.
+        read_startup_file(Path(contribution.config.checkpoint_directory) / "manifest.json", maximum_bytes=65536)
+        read_startup_file(Path(contribution.config.molformer_lock), maximum_bytes=65536)

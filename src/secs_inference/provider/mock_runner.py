@@ -24,11 +24,11 @@ class MockRunner(sdk.Contribution):
 
 def construct(*, startup: dict) -> MockRunner:
     """Construct the selected mock offering inside the SDK scientific worker."""
-    raw = read_startup_file(Path("/tmp/native-config/worker.toml"), maximum_bytes=65536)
+    raw = read_startup_file(Path("/run/config/worker/worker.toml"), maximum_bytes=65536)
     try:
         document = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigurationError("Worker configuration must be UTF-8 text with valid TOML syntax") from error
-    if document.get("mock_runner", False) is not True or document.get("device") != "cpu":
-        raise ConfigurationError("The mock runner contribution requires its captured CPU mock deployment")
+    if set(document) != {"mock_runner", "device"} or document["mock_runner"] is not True or document["device"] != "cpu":
+        raise ConfigurationError("The mock runner contribution requires only its selected CPU mock settings")
     return MockRunner()

@@ -1,15 +1,16 @@
 """Compose SECS science and policy around the shared provider lifecycle."""
 
 import asyncio
+import argparse
 from contextlib import asynccontextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import json
 import logging
 import os
 from pathlib import Path
 from secrets import token_hex
 
-from provider_core.api_config import api_settings_with_material, https_settings
+from provider_core.api_config import HttpsSettings, api_settings_with_material, https_settings
 from provider_core.analysis_calls import AnalysisCalls
 from provider_core.diagnostics import failure_evidence, write_stderr
 from provider_core.execution import ConditionRecovery, ObservationRecovery
@@ -27,14 +28,13 @@ from provider_core.uploads import require_store_origin
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF, analysis_offering_description
-from secs_inference.provider.config import CONFIG_PATH, decode_provider_config
+from secs_inference.provider.config import CONFIG_PATH, ProviderConfig, decode_provider_config, mock_flags
 from secs_inference.provider.configuration_error import ConfigurationError
 from secs_inference.provider.interpreter_config import INTERPRETER_DIRECTORY, InterpreterConfigurationError, read_endpoints, interpreter_policy
-from secs_inference.provider.mock_runner import MockRunner, construct as construct_mock_runner
 from secs_inference.provider.mock_runner_session import MockRunnerSession
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.sources import AttemptSources
-from secs_inference.provider.worker_model import SecsContribution, MockIndexContribution, construct, construct_mock_index
+from secs_inference.provider.worker_model import selected_contribution
 
 _LOG = logging.getLogger(__name__)
 LIFETIME_DIRECTORY = Path("/state")
@@ -114,16 +114,21 @@ def _upload_store_settings(execution, api_settings):
     return store_http
 
 
-async def run_provider(config_path=CONFIG_PATH):
+@dataclass(frozen=True)
+class Startup:
+    """Admitted inputs shared by the preflight and the original SDK service."""
+    config: ProviderConfig
+    clients: ProviderClients
+    mock_index: bool
+    mock_runner: bool
+    interpreter_settings: InterpreterSettings | None
+    store_http: HttpsSettings | None
+
+
+def capture_startup(config_path):
+    """Read strict startup files without entering API, worker or lifetime scopes."""
     config = decode_provider_config(read_startup_file(config_path, maximum_bytes=65536))
-    mock_marker = os.environ.get("SECS_MOCK_INDEX", "0")
-    if mock_marker not in ("0", "1"):
-        raise ConfigurationError("Cannot start SECS provider: mock index selection must be 0 or 1")
-    mock_index = mock_marker == "1"
-    runner_marker = os.environ.get("SECS_MOCK_RUNNER", "0")
-    if runner_marker not in ("0", "1") or (runner_marker == "1" and mock_index):
-        raise ConfigurationError("Cannot start SECS provider: mock runner and mock index selections conflict")
-    mock_runner = runner_marker == "1"
+    mock_index, mock_runner = mock_flags(os.environ)
     if mock_runner:
         config = replace(config, hello=replace(config.hello, mock_runner=True,
             display_name="SECS (mock runner)", provider_description="MOCK RUNNER: no model or scientific analysis is run."))
@@ -141,9 +146,19 @@ async def run_provider(config_path=CONFIG_PATH):
     if (LIFETIME_DIRECTORY / "journal").exists():
         raise ConfigurationError("Legacy Attempt journal remains: drain its obligations under the old runtime and retain its evidence before selecting a fresh SDK lifetime directory")
     interpreter_settings = None
+    store_http = None
     if config.execution is not None and not mock_runner:
         interpreter_settings = _read_chat_settings(config.interpretation_seconds, settings.http.retirement_seconds)
         store_http = _upload_store_settings(config.execution, settings)
+    return Startup(config, clients, mock_index, mock_runner, interpreter_settings, store_http)
+
+
+async def run_provider(config_path=CONFIG_PATH):
+    startup = capture_startup(config_path)
+    config, clients = startup.config, startup.clients
+    settings, provider_ref = clients.settings, clients.provider_ref
+    mock_index, mock_runner = startup.mock_index, startup.mock_runner
+    interpreter_settings, store_http = startup.interpreter_settings, startup.store_http
     diagnostic_secrets = () if interpreter_settings is None else interpreter_settings.diagnostic_secrets
     prose_services = () if interpreter_settings is None else interpreter_settings.services
     hello_retry_seconds = min(config.hello.retry_initial_seconds, 300)
@@ -203,8 +218,7 @@ async def run_provider(config_path=CONFIG_PATH):
                 raise BaseExceptionGroup("Scientific host construction and session disposal failed", [original, cleanup]) from None
             raise
         async with host:
-            contribution_type = MockRunner if mock_runner else (MockIndexContribution if mock_index else SecsContribution)
-            constructor = construct_mock_runner if mock_runner else (construct_mock_index if mock_index else construct)
+            contribution_type, constructor = selected_contribution(mock_index=mock_index, mock_runner=mock_runner)
             contribution = await execution_settings.start_contribution(
                 host=host, contribution_type=contribution_type, constructor=constructor, startup={},
             )
@@ -276,10 +290,17 @@ async def run_provider(config_path=CONFIG_PATH):
                          new_service=new_service, diagnostic_secrets=diagnostic_secrets)
 
 
-def main():
+def main(arguments=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, default=CONFIG_PATH)
+    parser.add_argument("--check-config", action="store_true")
+    arguments = parser.parse_args(arguments)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
-        asyncio.run(run_provider())
+        if arguments.check_config:
+            capture_startup(arguments.config)
+        else:
+            asyncio.run(run_provider(arguments.config))
     except BaseException as cause:
         try:
             write_stderr(json.dumps({"operation": "run SECS provider", "failure": failure_evidence(cause, secrets=())}).encode())

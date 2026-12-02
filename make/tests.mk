@@ -207,6 +207,7 @@ test/provider test/provider/configuration:
 		--pids-limit 32 --cpus 1 --memory 512m --memory-swap 512m \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
 		--env PYTHONPATH=/opt:/test-support \
+		--tmpfs /run/config/worker:rw,nosuid,nodev,noexec,size=64k,uid=65532,gid=65532,mode=0700 \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/e2e/tls_fixture.py",dst=/test-support/tls_fixture.py,readonly \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/config/provider.toml.example",dst=/workspace/config/provider.toml.example,readonly \
 		--mount type=bind,src="$$tests_dir",dst=/workspace/tests/provider,readonly \
@@ -253,13 +254,6 @@ interpreter/model-behavior:
 	for path in "$$config_dir" "$$key_dir" "$(REPOSITORY_ROOT)"; do
 		[[ "$$path" != *,* && "$$path" != *$$'\n'* ]] || { printf '%s\n' 'Live test mount paths cannot contain commas or newlines.' >&2; exit 2; }
 	done
-	key_names=$$(python3 -B -c 'from pathlib import Path; from deployment.provider_deployment import _interpreter_endpoints; import sys; print("\n".join(sorted({item.key_file.name for item in _interpreter_endpoints(Path(sys.argv[1]))})))' "$$config_dir")
-	key_mounts=()
-	while IFS= read -r name; do
-		key_file=$$(realpath -e -- "$$key_dir/$$name")
-		[[ "$$key_file" == "$$key_dir/$$name" && "$$key_file" != *,* && "$$key_file" != *$$'\n'* ]] || { printf '%s\n' 'Interpreter key path must be canonical and cannot contain commas or newlines.' >&2; exit 2; }
-		key_mounts+=(--mount "type=bind,src=$$key_file,dst=/run/secrets/provider/interpreters/$$name,readonly")
-	done <<< "$$key_names"
 	provider_image=$$($(DOCKER_MAKE) --no-print-directory provider/image)
 	source tools/acquisition.sh
 	export SECS_NETWORK_INTERFACE_ORIGIN='command line' SECS_NETWORK_INTERFACE_INPUT=system
@@ -267,7 +261,7 @@ interpreter/model-behavior:
 		--pids-limit 32 --cpus 1 --memory 256m --memory-swap 256m \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
 		--mount "type=bind,src=$$config_dir,dst=/run/config/provider,readonly" \
-		"$${key_mounts[@]}" \
+		--mount "type=bind,src=$$key_dir,dst=/run/config/provider/interpreter.d,readonly" \
 		--mount "type=bind,src=$(REPOSITORY_ROOT)/tests/model_behavior,dst=/tests,readonly" \
 		--entrypoint python)
 	application=(-P /tests/test_interpreter_live.py --failfast)
@@ -303,12 +297,13 @@ test/provider/mock-runner/e2e:
 		--user "$(HOST_UID):$(HOST_GID)" --cap-drop ALL --security-opt no-new-privileges:true \
 		--pids-limit 64 --cpus 1 --memory 512m --memory-swap 512m \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 \
+		--tmpfs /run/config/worker:rw,nosuid,nodev,noexec,size=64k,uid=$(HOST_UID),gid=$(HOST_GID),mode=0700 \
 		--tmpfs /run/secs:rw,nosuid,nodev,noexec,size=8m,uid=$(HOST_UID),gid=$(HOST_GID),mode=700 \
 		--mount type=bind,src="$(REPOSITORY_ROOT)/tests/e2e",dst=/tests,readonly \
 		--entrypoint /bin/sh "$$provider_image" -c '
-		mkdir -m 700 /run/secs/worker /tmp/native-config /tmp/native-scratch /tmp/native-status
-		printf "device = \"cpu\"\nmock_runner = true\n" > /tmp/native-config/worker.toml
-		chmod 600 /tmp/native-config/worker.toml
+		mkdir -m 700 /run/secs/worker /tmp/native-scratch /tmp/native-status
+		printf "device = \"cpu\"\nmock_runner = true\n" > /run/config/worker/worker.toml
+		chmod 600 /run/config/worker/worker.toml
 		touch /run/secs/worker/.owner-session.lock; chmod 600 /run/secs/worker/.owner-session.lock
 		python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -B -m provider_core.process_worker &
 		runner=$$!
@@ -326,8 +321,8 @@ test/provider/e2e:
 	provider_image=$$($(DOCKER_MAKE) --no-print-directory provider/image)
 	cpu_image=$$($(DOCKER_MAKE) --no-print-directory packages/cpu/image)
 	# Translate the host owner through the selected engine namespace, as Wheelhouse does.
-	controller_user=$$(python3 -B -m deployment.rootless_access "$$provider_image")
-	worker_user=$$(python3 -B -m deployment.rootless_access "$$cpu_image")
+	controller_user=$$(python3 -B -m tools.engine_identity "$$provider_image")
+	worker_user=$$(python3 -B -m tools.engine_identity "$$cpu_image")
 	stage=$$(mktemp -d /tmp/secs-provider-e2e.XXXXXXXX)
 	worker_started=0
 	controller_started=0
@@ -365,6 +360,8 @@ test/provider/e2e:
 		--pids-limit 64 --cpus 2 --memory 3g --memory-swap 3g \
 		--log-opt max-size=1m --log-opt max-file=1 --log-opt compress=false \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 \
+		--env SECS_WORKER_DEVICE=cpu \
+		--tmpfs /run/config/worker:rw,nosuid,nodev,noexec,size=64k,uid=$${worker_user%:*},gid=$${worker_user#*:},mode=0700 \
 		--tmpfs /modules:rw,nosuid,nodev,noexec,size=16m,mode=1777 \
 		--env HF_HUB_CACHE=/cache/hub --env HF_HUB_OFFLINE=1 --env TRANSFORMERS_OFFLINE=1 \
 		--env HF_MODULES_CACHE=/modules --env PYTHONDONTWRITEBYTECODE=1 --env PYTHONPATH=/tests \
@@ -376,7 +373,7 @@ test/provider/e2e:
 		--mount type=bind,src="$$checkpoint_dir",dst=/checkpoint,readonly \
 		--mount type=bind,src="$$stage/socket",dst=/run/secs/worker \
 		--entrypoint /bin/sh "$$cpu_image" \
-		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && mkdir -m 700 /tmp/native-config /tmp/native-scratch /tmp/native-status && printf "device = \"cpu\"\nmock_index = true\n" > /tmp/native-config/worker.toml && chmod 600 /tmp/native-config/worker.toml && exec python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --source-cache --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -B -m provider_core.process_worker' >/dev/null
+		-c 'python -P /opt/materialize.py --verify-only --lock /input/molformer.lock.toml --output /cache && mkdir -m 700 /tmp/native-scratch /tmp/native-status && printf "device = \"cpu\"\nmock_index = true\n" > /run/config/worker/worker.toml && chmod 600 /run/config/worker/worker.toml && exec python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --source-cache --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -B -m provider_core.process_worker' >/dev/null
 	controller_started=1
 	$(DOCKER) run --cidfile "$$stage/controller.cid" --init --pull never --network none --read-only \
 		--user "$$controller_user" --cap-drop ALL --security-opt no-new-privileges:true \
