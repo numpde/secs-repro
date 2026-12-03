@@ -2,6 +2,7 @@
 
 from provider_core.diagnostic_reporting import ReportingSettings
 
+import asyncio
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -10,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock
 
-from nmr_diagnostics import DiagnosticSnapshot, render
+from nmr_diagnostics import DiagnosticSnapshot, Sensitivity, render
 from nmr_input.refs import SourceRef
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, AnalysisSuccess, PreparedAnalysis
 from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
@@ -28,10 +29,11 @@ from provider_core.validation.upstream.nmr.v1.upload_response import UploadMembe
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from secs_inference.provider.input_rejection import PreparationRejection
 from secs_inference.provider.interpreter_config import interpreter_policy
+from secs_inference.provider.interpreter import InterpretationFailed
 from secs_inference.provider.outcomes import FailureCode, require_execution_report
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.worker_model import PreparationResult, SecsContribution
-from test_async_interpretation import ScriptedCarrier, choice
+from test_async_interpretation import ScriptedCarrier, call, choice
 
 
 def admission():
@@ -166,7 +168,7 @@ def report(*, empty=False):
 
 
 class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
-    def make_session(self, *responses, turns=None):
+    def make_session(self, *responses, turns=None, reporting=None, secrets=()):
         events = []
         calls = Calls(events, *responses)
         sources = Sources(events)
@@ -180,7 +182,7 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         settings = InterpreterSettings(
             (lambda **_: carrier,),
             policy=interpreter_policy(timeout_seconds=3, context_bytes=1000000),
-            secrets=()
+            secrets=secrets
         )
 
         session = SecsSession(
@@ -189,7 +191,7 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
             interpreter_settings=settings,
             work_seconds=10,
             interpretation_seconds=3,
-            load_reporting=ReportingSettings,
+            load_reporting=ReportingSettings if reporting is None else lambda: reporting,
         )
 
         return (session, calls, sources, carrier, events)
@@ -198,6 +200,121 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         (acknowledged, instructions) = admission()
 
         return await session.prepare(acknowledged, instructions, report_condition=condition)
+
+    async def test_declared_interpretation_failures_do_not_run_science(self):
+        secret = "CONFIGURED_CREDENTIAL_CANARY"
+
+        reporting = ReportingSettings.from_config(
+            {
+                "logging": {"level": "INFO"},
+                "diagnostics": {
+                    "operator": ["public", "external"],
+                    "job": ["public", "input"],
+                    "model": ["public", "input"],
+                },
+            }
+        )
+
+        cases = (
+            (
+                "exhaustion",
+                [
+                    [call("not_an_advertised_tool", {}, "rejected-1")],
+                    [call("not_an_advertised_tool", {}, "rejected-2")],
+                    [call("not_an_advertised_tool", {}, "rejected-3")],
+                ],
+            ),
+            (
+                "model_report",
+                [
+                    [
+                        call(
+                            "report_interpretation_problem",
+                            {"explanation": "MODEL_REPORT_CANARY"},
+                            "report",
+                        )
+                    ]
+                ],
+            ),
+            (
+                "credential_refusal",
+                [
+                    [
+                        call(
+                            "report_interpretation_problem",
+                            {"explanation": "MODEL_REPORT_CANARY " + secret},
+                            "report-secret",
+                        )
+                    ]
+                ],
+            ),
+        )
+
+        for (name, turns) in cases:
+            with self.subTest(case=name):
+                (session, calls, _, carrier, events) = self.make_session(
+                    turns=turns,
+                    reporting=reporting,
+                    secrets=(secret,),
+                )
+
+                try:
+                    outcome = await self.prepare(session)
+
+                    self.assertIsInstance(outcome, AnalysisFailure)
+                    self.assertEqual(outcome.code, FailureCode.INTERPRETATION_FAILED)
+                    self.assertIs(outcome.reporting, reporting)
+                    self.assertEqual(outcome.error.error_type, "InterpretationFailed")
+                    self.assertEqual(calls.invocations, [])
+                    self.assertEqual(len(carrier.requests), len(turns))
+                    external = render(outcome.error, allowed=frozenset({Sensitivity.EXTERNAL}))
+
+                    self.assertNotIn(secret, external)
+                    self.assertNotIn(secret.encode(), outcome.evidence.content)
+
+                    if name == "model_report":
+                        self.assertIn("InterpretationProblemReport", external)
+                        self.assertIn("MODEL_REPORT_CANARY", external)
+                        self.assertNotIn("MODEL_REPORT_CANARY", render(outcome.error))
+                finally:
+                    await session.retire()
+
+                self.assertIn("chat-retire", events)
+                self.assertIn("sources-retired", events)
+                self.assertIn("calls-close", events)
+
+    async def test_unknown_cancelled_and_grouped_preparation_failures_propagate(self):
+        declared = InterpretationFailed(
+            "selecting an input representation",
+            "the interpreter produced no usable selection",
+        )
+
+        failures = (
+            RuntimeError("Original operational failure"),
+            asyncio.CancelledError("Original cancellation"),
+            ExceptionGroup(
+                "Interpretation and independent cleanup failed",
+                [
+                    declared,
+                    OSError("Original cleanup failure"),
+                ],
+            ),
+        )
+
+        for original in failures:
+            with self.subTest(kind=type(original).__name__):
+                (session, calls, sources, carrier, _) = self.make_session()
+                sources.open = AsyncMock(side_effect=original)
+
+                try:
+                    with self.assertRaises(type(original)) as caught:
+                        await self.prepare(session)
+
+                    self.assertIs(caught.exception, original)
+                    self.assertEqual(calls.invocations, [])
+                    self.assertEqual(carrier.requests, [])
+                finally:
+                    await session.retire()
 
     async def test_correction_preserves_one_analysis_then_consumes_the_prepared_identity_once(self):
         rejected = PreparationResult(PreparationRejection((), DiagnosticSnapshot.from_message("Choose proton data.")))

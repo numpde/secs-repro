@@ -146,6 +146,12 @@ class SecsSession:
             )
 
             return await self._prepare_choice(report_condition.require_execution)
+        except InterpretationFailed as cause:
+            return self._failure(
+                FailureCode.INTERPRETATION_FAILED,
+                "SECS could not establish an executable spectrum and formula. Scientific search did not start.",
+                cause,
+            )
         except UploadWorkspaceExpired as cause:
             return self._failure(
                 FailureCode.WORK_DEADLINE_EXCEEDED,
