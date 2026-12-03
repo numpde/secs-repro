@@ -117,7 +117,7 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                     await respond(connection, writer, status, document)
                 spec = ChatEndpointSpec(configuration_id="e2e", model="scripted-choice", url=wire.origin + "/chat",
                                         api_key="model-key", reasoning_effort=None)
-                def factory(*, exchange_seconds, connect_seconds):
+                def factory(*, exchange_seconds, connect_seconds, reporting=None):
                     return ChatEndpoint(spec, transport=transport(), request_bytes=2097152, response_bytes=262144)
                 interpreter = InterpreterSettings((factory,),
                     policy=interpreter_policy(timeout_seconds=60, context_bytes=1000000), secrets=("model-key",))
