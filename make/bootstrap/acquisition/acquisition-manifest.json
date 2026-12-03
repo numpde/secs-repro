@@ -642,8 +642,8 @@
     },
     "tools/inference_native.sh": {
       "mode": 420,
-      "sha256": "662428e243eb0d61b0c8de9d08a1e027bba01fa0384c4637fa2a39b6d93d8862",
-      "size": 23751
+      "sha256": "5ae7778d6b979344272195c7796fb3440e1f633143059cf73a10f668f9e28430",
+      "size": 24099
     },
     "tools/operator.sh": {
       "mode": 420,
@@ -671,6 +671,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.12.6",
-  "source_revision": "afb29b190c0f1ad552d93b84dd53a6e357f6c326"
+  "release_version": "0.12.7",
+  "source_revision": "e21055bde6dafb583e775de6e2f116d36c79eb7c"
 }

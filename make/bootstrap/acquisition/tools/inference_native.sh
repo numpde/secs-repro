@@ -92,9 +92,17 @@ native_client() {
     [[ $- != *m* ]] || monitor_enabled=true
     # Flags do not leave either fork-to-$! handoff. HUP must also stay inside
     # this owner until children are retired; the caller's traps are restored.
-    trap 'cancelled=129; interrupt_count=$((interrupt_count + 1))' HUP
-    trap 'cancelled=130; interrupt_count=$((interrupt_count + 1))' INT
-    trap 'cancelled=143; interrupt_count=$((interrupt_count + 1))' TERM
+    # An enclosing cleanup scope may already suppress cancellation. Preserve
+    # that disposition while joining its native cleanup command.
+    if [[ $(trap -p HUP) != "trap -- '' SIGHUP" ]]; then
+        trap 'cancelled=129; interrupt_count=$((interrupt_count + 1))' HUP
+    fi
+    if [[ $(trap -p INT) != "trap -- '' SIGINT" ]]; then
+        trap 'cancelled=130; interrupt_count=$((interrupt_count + 1))' INT
+    fi
+    if [[ $(trap -p TERM) != "trap -- '' SIGTERM" ]]; then
+        trap 'cancelled=143; interrupt_count=$((interrupt_count + 1))' TERM
+    fi
     trap 'publication_failed=true' USR1
     inference_retirement_confirmed=false
     if [[ $result != stdio ]]; then
