@@ -9,4 +9,8 @@ up down config status logs:
 	source make/bootstrap/acquisition/tools/operator.sh "$(REPOSITORY_ROOT)"
 	deployment=$$(choose DEPLOYMENT '$(notdir $(patsubst %/,%,$(wildcard deployments/*/)))')
 	select_docker
-	PYTHONPATH="$(REPOSITORY_ROOT)" python3 -B -m make.runtime "$@" --host "$$docker_host" --deployment "$$deployment"
+	if [[ "$@" == up || "$@" == down ]]; then
+		exec bash "$(REPOSITORY_ROOT)/make/deploy.sh" "$@" "$$docker_host" "$$deployment"
+	else
+		PYTHONPATH="$(REPOSITORY_ROOT)" python3 -B -m make.runtime "$@" --host "$$docker_host" --deployment "$$deployment"
+	fi

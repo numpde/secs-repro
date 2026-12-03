@@ -1,0 +1,114 @@
+"""Capacity requests bind application policy to the selected native source runner."""
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from make.capacity import MAXIMUM_CONFIGURATION_BYTES, native_request, projection_request
+
+
+class CapacityPlanTests(TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.configuration = self.root / 'selected-provider.toml'
+
+        self.configuration.write_text('# This exact configuration goes only to the API image.\n')
+
+        self.rendered = {
+            'services': {
+                'provider': {
+                    'image': 'selected-provider:local',
+                    'command': ['--config', '/configuration/chosen.toml'],
+                    'configs': [{'source': 'chosen', 'target': '/configuration/chosen.toml'}],
+                },
+                'input-worker': {
+                    'image': 'selected-reader:local',
+                    'entrypoint': ['python', '-m', 'provider_core.runner', '--source-cache'],
+                    'command': [
+                        '--scratch',
+                        '/private/source-scratch',
+                        '--',
+                        'worker',
+                        '--scratch',
+                        '/unrelated-child-option',
+                    ],
+                    'tmpfs': ['/private/source-scratch:size=512m'],
+                    'mem_limit': '2147483648',
+                },
+            },
+            'configs': {'chosen': {'file': str(self.configuration)}},
+        }
+
+        self.projection = {'service': 'input-worker', 'retained_bytes': 1048576, 'working_bytes': 2097152}
+
+    def test_projection_captures_exact_config_for_the_selected_image(self):
+        image, payload = projection_request(self.rendered)
+        self.assertEqual(image, 'selected-provider:local')
+        self.assertEqual(json.loads(payload), {'configuration': self.configuration.read_text(), 'environment': {}})
+
+    def test_explicit_no_source_declaration_needs_no_native_image(self):
+        del self.rendered['services']['input-worker']
+        self.assertIsNone(native_request(self.rendered, None))
+
+    def test_native_request_uses_actual_image_scratch_and_application_allowance(self):
+        image, payload = native_request(self.rendered, self.projection)
+        request = json.loads(payload)
+        self.assertEqual(image, 'selected-reader:local')
+        self.assertEqual(request, {
+            'service': self.rendered['services']['input-worker'],
+            'scratch_path': '/private/source-scratch',
+            'retained_bytes': 1048576,
+            'working_bytes': 2097152,
+        })
+        self.assertNotIn('configuration', request)
+
+    def test_malformed_projection_cannot_skip_native_admission(self):
+        for projection in ({}, [], False, 'null', {'service': 'input-worker'}):
+            with self.subTest(projection=projection):
+                with self.assertRaisesRegex(ValueError, 'Application source capacity declaration'):
+                    native_request(self.rendered, projection)
+
+    def test_oversized_configuration_is_refused_before_dispatch(self):
+        self.configuration.write_bytes(b'x' * (MAXIMUM_CONFIGURATION_BYTES + 1))
+        with self.assertRaisesRegex(ValueError, 'preflight transport limit'):
+            projection_request(self.rendered)
+
+    def test_invalid_utf8_configuration_cannot_be_dispatched(self):
+        self.configuration.write_bytes(b'\xff')
+        with self.assertRaises(UnicodeDecodeError):
+            projection_request(self.rendered)
+
+    def test_duplicate_scratch_option_is_refused(self):
+        self.rendered['services']['input-worker']['command'] = ['--scratch', '/first', '--scratch', '/second', '--', 'worker']
+        with self.assertRaisesRegex(ValueError, 'Cannot resolve preflight argument.*--scratch'):
+            native_request(self.rendered, self.projection)
+
+    def test_missing_runner_child_boundary_cannot_admit_child_scratch(self):
+        self.rendered['services']['input-worker']['command'] = ['worker', '--scratch', '/child-path']
+        with self.assertRaisesRegex(ValueError, 'runner/child -- separator'):
+            native_request(self.rendered, self.projection)
+
+    def test_source_flag_in_child_arguments_does_not_enable_custody(self):
+        self.rendered['services']['input-worker']['entrypoint'] = ['python', '-m', 'provider_core.runner']
+        self.rendered['services']['input-worker']['command'].append('--source-cache')
+        with self.assertRaisesRegex(ValueError, '--source-cache on the selected runner'):
+            native_request(self.rendered, self.projection)
+
+    def test_entrypoint_child_separator_precedes_command_flags(self):
+        self.rendered['services']['input-worker']['entrypoint'] = ['python', '-m', 'provider_core.runner', '--']
+        self.rendered['services']['input-worker']['command'].insert(0, '--source-cache')
+        with self.assertRaisesRegex(ValueError, '--source-cache on the selected runner'):
+            native_request(self.rendered, self.projection)
+
+    def test_unmatched_configuration_binding_is_refused(self):
+        self.rendered['services']['provider']['command'] = ['--config', '/not-mounted.toml']
+        with self.assertRaisesRegex(ValueError, 'one rendered provider configuration binding'):
+            projection_request(self.rendered)
+
+    def test_projection_captures_only_supported_provider_mode_markers(self):
+        self.rendered['services']['provider']['environment'] = {
+            'SECS_MOCK_INDEX': '1', 'SECS_MOCK_RUNNER': '0', 'UNRELATED': 'private-value',
+        }
+        _, payload = projection_request(self.rendered)
+        self.assertEqual({'SECS_MOCK_INDEX': '1', 'SECS_MOCK_RUNNER': '0'}, json.loads(payload)['environment'])

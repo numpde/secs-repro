@@ -13,17 +13,19 @@ from pathlib import Path
 MAXIMUM_CONFIGURATION_BYTES = 1048576
 
 APPLICATION_PROJECTION = '''import json, sys
+from pathlib import Path
 from secs_inference.provider.config import source_capacity
-request = json.load(sys.stdin)
+request = json.loads(Path(sys.argv[1]).read_text())
 print(json.dumps(source_capacity(request['configuration'].encode('utf-8'), request['environment'])))
 '''
 
 NATIVE_CAPACITY_CHECK = '''import json, sys
+from pathlib import Path
 from secs_inference.provider.worker_model import source_staging_bytes
 from provider_core.deployment_capacity import require_source_capacity
 from provider_core.deployment_errors import SourceCapacityRejected
 from provider_core.diagnostics import failure_evidence, write_stderr
-request = json.load(sys.stdin)
+request = json.loads(Path(sys.argv[1]).read_text())
 try:
     require_source_capacity(
         request['service'],
@@ -44,35 +46,17 @@ print('true')
 
 def _argument(command, option):
     """Resolve one literal launcher option, excluding the scientific child argv."""
+
     if not (isinstance(command, list) and all(isinstance(word, str) for word in command)):
         raise ValueError('Capacity preflight requires a literal Compose command list')
 
-    launcher = command[:command.index('--')] if '--' in command else command
-    positions = [index for index, word in enumerate(launcher) if word == option]
+    launcher = command[: command.index('--')] if '--' in command else command
+    positions = [index for (index, word) in enumerate(launcher) if word == option]
 
-    if not (len(positions) == 1 and positions[0] + 1 < len(launcher)):
+    if not ((len(positions) == 1) and ((positions[0] + 1) < len(launcher))):
         raise ValueError(f'Cannot resolve preflight argument {option=}: {len(positions)=}, {len(launcher)=}.')
 
     return launcher[positions[0] + 1]
-
-
-def _probe(runtime, image, program, payload):
-    """Run a selected image without deployment mounts, credentials or networking."""
-    command = runtime.docker + [
-        'run', '--rm', '-i', '--pull', 'never', '--network', 'none', '--read-only',
-        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
-        '--pids-limit', '32', '--cpus', '1', '--memory', '256m',
-        '--tmpfs', '/tmp:rw,nosuid,nodev,noexec,size=16m',
-        '--env', 'PROVIDER_CORE_IN_CONTAINER=1',  # machine-string: Docker requires the exact NAME=VALUE environment assignment.
-        '--env', 'PYTHONDONTWRITEBYTECODE=1',  # machine-string: Docker requires the exact NAME=VALUE environment assignment.
-        '--env', 'OPENBLAS_NUM_THREADS=1',  # machine-string: Docker requires the exact NAME=VALUE environment assignment.
-        '--env', 'OMP_NUM_THREADS=1',  # machine-string: Docker requires the exact NAME=VALUE environment assignment.
-        '--env', 'MKL_NUM_THREADS=1',  # machine-string: Docker requires the exact NAME=VALUE environment assignment.
-        '--entrypoint', 'python', image, '-B', '-c', program,
-    ]
-    completed = runtime.run(command, input=payload, capture_output=True, text=True)
-
-    return json.loads(completed.stdout)
 
 
 def _scratch_path(service):
@@ -91,7 +75,7 @@ def _scratch_path(service):
     if not ('--' in arguments):
         raise ValueError('Source capacity preflight requires the explicit runner/child -- separator')
 
-    launcher = arguments[:arguments.index('--')]
+    launcher = arguments[: arguments.index('--')]
 
     if not ('--source-cache' in launcher):
         raise ValueError('Source capacity preflight requires --source-cache on the selected runner')
@@ -99,13 +83,8 @@ def _scratch_path(service):
     return _argument(arguments, '--scratch')
 
 
-def check(runtime, rendered):
-    """Require an explicit application declaration before any stop or startup.
-
-    None is the application's positive declaration that it stages no Uploads.
-    Missing hooks, malformed projections, unavailable images and failed probes
-    propagate; none of them authorizes skipping the storage check.
-    """
+def projection_request(rendered):
+    """Capture bounded configuration for the selected application's offline probe."""
     provider = rendered['services']['provider']
     container_path = _argument(provider['command'], '--config')
     bindings = [binding for binding in provider.get('configs', ()) if binding.get('target') == container_path]
@@ -123,23 +102,29 @@ def check(runtime, rendered):
 
     environment = provider.get('environment', {})
     markers = {name: environment[name] for name in ('SECS_MOCK_INDEX', 'SECS_MOCK_RUNNER') if name in environment}
-    projection = _probe(runtime, provider['image'], APPLICATION_PROJECTION,
-                        json.dumps({'configuration': contents.decode('utf-8'), 'environment': markers}))
+    request = {'configuration': contents.decode('utf-8'), 'environment': markers}
+    return provider['image'], json.dumps(request).encode('utf-8')
 
+
+def native_request(rendered, projection):
+    """Bind the application's source allowance to its actual selected runner.
+
+    Only an explicit null declaration skips the native capacity check. Failed
+    probes and malformed declarations never authorize service replacement.
+    """
     if projection is None:
         return
 
-    if not (isinstance(projection, dict) and set(projection) == {'service', 'retained_bytes', 'working_bytes'}):
+    if not (isinstance(projection, dict) and (set(projection) == {'service', 'retained_bytes', 'working_bytes'})):
         raise ValueError('Application source capacity declaration must select a service and retained/working byte counts')
 
     source = rendered['services'][projection['service']]
     scratch_path = _scratch_path(source)
-    admitted = _probe(runtime, source['image'], NATIVE_CAPACITY_CHECK, json.dumps({
+
+    request = {
         'service': source,
         'scratch_path': scratch_path,
         'retained_bytes': projection['retained_bytes'],
         'working_bytes': projection['working_bytes'],
-    }))
-
-    if not (admitted is True):
-        raise ValueError('Native source capacity probe did not confirm admission')
+    }
+    return source['image'], json.dumps(request).encode('utf-8')

@@ -635,6 +635,21 @@
       "sha256": "6d006b24c02e1d1d7da3dafd1aefa24480fe925214354bbaf5e09c3fddcf79f6",
       "size": 1389
     },
+    "tools/deployment.py": {
+      "mode": 420,
+      "sha256": "4523a676cba401417bed466fada7ad7e81fe48a538f0b368a29e29ef55bf954a",
+      "size": 9840
+    },
+    "tools/deployment.sh": {
+      "mode": 420,
+      "sha256": "1076358abca8d3cff6c6c8fde711c894fb7ff67e6e21636c6944f1f554790009",
+      "size": 6939
+    },
+    "tools/deployment_probe.sh": {
+      "mode": 420,
+      "sha256": "c346d5a378fa002cc7637b269f8009f228bc3485ddba4571552a59d2ae77a68d",
+      "size": 662
+    },
     "tools/docker_client.sh": {
       "mode": 420,
       "sha256": "2a20be2d68eec29c404262b87a3d39390406befb97ff8fa252b8965b219236ec",
@@ -671,6 +686,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.12.7",
-  "source_revision": "e21055bde6dafb583e775de6e2f116d36c79eb7c"
+  "release_version": "0.12.8",
+  "source_revision": "c3564ff432da44101cb2ce5f76b04d838eadb417"
 }
