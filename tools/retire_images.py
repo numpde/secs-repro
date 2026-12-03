@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Retire obsolete provider images from the selected engine and canonical checkout."""
 import argparse
-import fcntl
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from make.bootstrap.acquisition.tools.work import read_image_id, require_settled_engine_runs
+from make.bootstrap.acquisition.tools.work import checkout_image_lease, read_image_id, require_settled_engine_runs
 
 ROOT = Path(__file__).resolve().parent.parent
 STAGE_ROOT = Path("/tmp")
@@ -191,17 +191,14 @@ def main(arguments=None):
     parser.add_argument("--automatic", action="store_true", help="defer while another image operation holds the checkout lock")
     options = parser.parse_args(arguments)
     try:
-        fd = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY)
-        try:
+        with ExitStack() as ownership:
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                if options.automatic:
+                ownership.enter_context(checkout_image_lease(ROOT, exclusive=True))
+            except RuntimeError as error:
+                if options.automatic and isinstance(error.__cause__, BlockingIOError):
                     return 0
-                raise Refused("Image work is busy; retry after it finishes.") from None
+                raise
             retire()
-        finally:
-            os.close(fd)
     except (Refused, RuntimeError, OSError, ValueError, UnicodeError) as error:
         print(f"Cannot complete image retirement: {error}. Retry make packages/images/retire; earlier removals are not rolled back.", file=sys.stderr)
         return 1
