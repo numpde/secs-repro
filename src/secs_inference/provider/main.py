@@ -130,8 +130,6 @@ def capture_startup(config_path):
         delivery_exchange_seconds=config.delivery_exchange_seconds,
         delivery_retirement_seconds=settings.http.retirement_seconds,
     )
-    if (LIFETIME_DIRECTORY / "journal").exists():
-        raise ConfigurationError("Legacy Attempt journal remains: drain its obligations under the old runtime and retain its evidence before selecting a fresh SDK lifetime directory")
     interpreter_settings = None
     store_http = None
     if config.execution is not None and not mock_runner:
