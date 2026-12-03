@@ -1,14 +1,14 @@
 """Run SECS deployments with the shared Compose lifecycle."""
 
 import argparse
-from contextlib import contextmanager
-import fcntl
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+
+from make.bootstrap.acquisition.tools.work import checkout_image_lease
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,26 +58,12 @@ class Runtime:
                 raise ValueError(f'Cannot change {plan["name"]!r}: container {container["Id"]} belongs to another checkout or project')
         return containers
 
-    @contextmanager
-    def lifecycle(self):
-        # Share the existing image owner's directory lease. Builders take it
-        # shared; this exclusive lease keeps inspected tags stable through up.
-        descriptor = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as error:
-                raise RuntimeError('Cannot change SECS: image build, deployment or retirement is active; retry after it finishes') from error
-            yield
-        finally:
-            os.close(descriptor)
-
     def up(self):
-        with self.lifecycle():
+        with checkout_image_lease(ROOT, exclusive=True):
             self._up()
 
     def _up(self):
-        from capacity import check
+        from make.capacity import check
 
         plan = self.config()
         check(self, plan)
@@ -116,7 +102,7 @@ class Runtime:
             raise
 
     def down(self):
-        with self.lifecycle():
+        with checkout_image_lease(ROOT, exclusive=True):
             self._down()
 
     def _down(self):
