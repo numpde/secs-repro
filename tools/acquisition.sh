@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Call the shared acquisition owner with explicit image, grants and arguments.
+# Call the shared acquisition owner; optional fifth argument retains engine inputs.
 
 secs_acquire() {
     local _secs_mode=$1 _secs_image=$2 _secs_grants=$3 _secs_application=$4
+    local _secs_retained_inputs=${5:-}
     case $_secs_mode in
         offline|online) ;;
         *) printf '%s\n' 'Cannot launch acquisition worker: select offline or online before the image and grant arrays.' >&2; return 2 ;;
@@ -25,6 +26,9 @@ secs_acquire() {
         return "$_secs_worker_status"
     }
     local -a _secs_scope=(--endpoint "$_secs_endpoint" --bootstrap-image "${SECS_BOOTSTRAP_IMAGE:?Pinned bootstrap image is required}")
+    if [[ -n $_secs_retained_inputs ]]; then
+        begin_retained_engine "$_secs_retained_inputs" || return $?
+    fi
     if [[ -n ${SECS_RETIREMENT_RECEIPT:-} ]]; then
         _secs_scope+=(--retired-receipt "$SECS_RETIREMENT_RECEIPT")
     fi

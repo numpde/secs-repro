@@ -21,9 +21,8 @@ wheelhouse_run() {
         --mount "type=bind,src=$captured/output,dst=/output"
         --entrypoint python)
     local -a application=(-I -S /input/wheelhouse.pyz "$@")
-    begin_retained_engine "$run/inputs"
     source tools/acquisition.sh
-    secs_acquire "$network" "$image" grants application
+    secs_acquire "$network" "$image" grants application "$run/inputs"
     secs_engine_active=0
     unset SECS_RETIREMENT_RECEIPT
 }
