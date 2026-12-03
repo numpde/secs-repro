@@ -286,3 +286,7 @@ TOML files, including hidden files, with at most 32 directory entries and a
 64 KiB limit per definition. Key and CA references name sibling files; key names
 need no `.key` suffix. The SDK captures their bytes once at startup and owns
 credential admission and TLS trust. SECS retains its conversation policy.
+
+The provider has no IP network. API, same-origin Upload and interpreter HTTPS use the shared `/run/nmr-api-proxy/proxy.sock` socket; the shared service admits the selected destination authorities. Native workers and scientific input grants are unchanged.
+
+The shared service must admit `api.openai.com:443` before activating this source. ProArt activation with this topology remains unqualified; this change does not synchronize or restart that deployment.

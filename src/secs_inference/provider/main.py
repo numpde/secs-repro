@@ -79,7 +79,12 @@ def _api_recovery_policies(*, exchange_seconds, retirement_seconds, poll_seconds
     )
 
 
-def _read_chat_settings(interpretation_seconds, retirement_seconds):
+def _read_chat_settings(
+    interpretation_seconds: float,
+    retirement_seconds: float,
+    *,
+    proxy_socket: str | None
+) -> InterpreterSettings:
     try:
         endpoints = read_interpreter_endpoints(INTERPRETER_DIRECTORY, read_definition=read_startup_file)
     except (ValueError, OSError) as cause:
@@ -91,7 +96,12 @@ def _read_chat_settings(interpretation_seconds, retirement_seconds):
     return InterpreterSettings.from_config(
         {
             "endpoints": endpoints,
-            "transport": {"retirement_seconds": retirement_seconds, "request_bytes": 2097152, "response_bytes": 262144},
+            "transport": {
+                "proxy_socket": proxy_socket,
+                "retirement_seconds": retirement_seconds,
+                "request_bytes": 2097152,
+                "response_bytes": 262144,
+            },
             "policy": interpreter_policy(timeout_seconds=interpretation_seconds, context_bytes=2097152),
         },
         read_material=read_startup_file,
@@ -167,7 +177,12 @@ def capture_startup(config_path):
     store_http = None
 
     if (config.execution is not None) and (not mock_runner):
-        interpreter_settings = _read_chat_settings(config.interpretation_seconds, settings.http.retirement_seconds)
+        interpreter_settings = _read_chat_settings(
+            config.interpretation_seconds,
+            settings.http.retirement_seconds,
+            proxy_socket=settings.http.proxy_socket
+        )
+
         store_http = _upload_store_settings(config.execution, settings)
 
     return Startup(config, clients, mock_index, mock_runner, interpreter_settings, store_http)

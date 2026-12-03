@@ -282,7 +282,7 @@ class WorkerConfigAdmissionTests(unittest.TestCase):
 
             with patch.object(main, 'INTERPRETER_DIRECTORY', root):
                 with self.assertRaises(ConfigurationError) as caught:
-                    main._read_chat_settings(10, 1)
+                    main._read_chat_settings(10, 1, proxy_socket=None)
 
         original = admit_diagnostic(caught.exception)[0]
         (client, server) = socket.socketpair()

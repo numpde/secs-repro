@@ -18,7 +18,7 @@ services:
     stop_grace_period: 1900s
     command: [--config, /run/config/provider/provider.toml]
     group_add: ['1000']
-    networks: [provider-egress]
+    network_mode: none
     tmpfs:
     - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
     configs:
@@ -44,7 +44,3 @@ volumes:
     driver_opts: {type: tmpfs, device: tmpfs, o: 'size=64k,uid=1000,gid=1000,mode=0700,noexec,nosuid,nodev'}
   api-proxy: {external: true, name: nmr-api-delivery-proxy-socket}
   api-outbox: {external: true, name: nmr-api-delivery-outbox-socket}
-networks:
-  # Interpreter HTTPS uses the existing provider egress model. This bridge is
-  # not a destination allowlist; same-origin API/Upload traffic uses the proxy.
-  provider-egress: {driver: bridge}

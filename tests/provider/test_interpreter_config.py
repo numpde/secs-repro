@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from provider_core.startup_file import read_startup_file
 
-from provider_core.interpreter_settings import read_interpreter_endpoints
+from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 
 
 class InterpreterConfigTests(TestCase):
@@ -34,9 +34,11 @@ class InterpreterConfigTests(TestCase):
     def test_key_must_name_a_sibling_file(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'first.toml').write_text(
-                'url="https://model.example"\nmodel="m"\nkey_file="/tmp/key"\n'
-            )
+
+            (root / 'first.toml').write_text('url="https://model.example"\n'
+                'model="m"\n'
+                'key_file="/tmp/key"\n')
+
             with self.assertRaisesRegex(ValueError, 'sibling file'):
                 read_interpreter_endpoints(root)
 
@@ -72,15 +74,32 @@ class InterpreterConfigTests(TestCase):
             with (
                 patch('secs_inference.provider.main.INTERPRETER_DIRECTORY', root),
                 patch('secs_inference.provider.main.read_startup_file', wraps=read_startup_file) as read_material,
+                patch.object(InterpreterSettings, 'from_config', wraps=InterpreterSettings.from_config) as configure,
             ):
-                settings = _read_chat_settings(30, 2)
+                settings = _read_chat_settings(30, 2, proxy_socket="/run/nmr-api-proxy/proxy.sock")
+
                 self.assertEqual(
-                    [root / name for name in ('fast.toml', 'strong.toml', 'fast.key', 'strong.key')],
-                    [Path(call.args[0]) for call in read_material.call_args_list],
+                    configure.call_args.args[0]['transport']['proxy_socket'],
+                    '/run/nmr-api-proxy/proxy.sock',
                 )
+
+                self.assertEqual(
+                    [
+                        (root / name)
+                        for name in ('fast.toml', 'strong.toml', 'fast.key', 'strong.key')
+                    ],
+                    [
+                        Path(call.args[0])
+                        for call in read_material.call_args_list
+                    ],
+                )
+
                 self.assertEqual(
                     [False, False, True, True],
-                    [call.kwargs.get('secret', False) for call in read_material.call_args_list],
+                    [
+                        call.kwargs.get('secret', False)
+                        for call in read_material.call_args_list
+                    ],
                 )
 
         (services, secrets) = (settings.services, settings.diagnostic_secrets)

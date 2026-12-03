@@ -31,7 +31,7 @@ class LiveInterpreterTests(unittest.IsolatedAsyncioTestCase):
 
         self.timeout = config.interpretation_seconds
         self.reporting = config.reporting
-        self.interpreter_settings = _read_chat_settings(self.timeout, 10)
+        self.interpreter_settings = _read_chat_settings(self.timeout, 10, proxy_socket=None)
         self.representations = {}
 
         self.catalog = {
