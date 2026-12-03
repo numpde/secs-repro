@@ -1,5 +1,7 @@
 """SECS choice and outcome policy use the SDK call/source ports without local transport."""
 
+from provider_core.diagnostic_reporting import ReportingSettings
+
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -34,23 +36,44 @@ from test_async_interpretation import ScriptedCarrier, choice
 
 def admission():
     specification = b"Find C2H6O"
-    facts = FeedInputFacts("job:chosen", "nmr.job.specification.text.v1",
-                           "sha256:" + sha256(specification).hexdigest(), len(specification))
+
+    facts = FeedInputFacts(
+        "job:chosen",
+        "nmr.job.specification.text.v1",
+        "sha256:" + sha256(specification).hexdigest(),
+        len(specification)
+    )
+
     provider = "provider:secs-test"
-    start = StartPending(RecoveryScope("https://api.test", provider, "secs", "generation-one"),
-                         ANALYSIS_KIND_REF, facts, start_body(facts.job_ref, "request-one"))
-    acknowledged = acknowledge_start(start, AttemptAdmission(
-        "execution_attempt:sha256:" + "b" * 64, facts.job_ref, ANALYSIS_KIND_REF,
-        provider, "in_progress", datetime.now(timezone.utc), False,
-    ))
-    return acknowledged, VerifiedJobInput(facts, specification)
+
+    start = StartPending(
+        RecoveryScope("https://api.test", provider, "secs", "generation-one"),
+        ANALYSIS_KIND_REF,
+        facts,
+        start_body(facts.job_ref, "request-one"),
+    )
+
+    acknowledged = acknowledge_start(
+        start,
+        AttemptAdmission(
+            "execution_attempt:sha256:" + "b" * 64,
+            facts.job_ref,
+            ANALYSIS_KIND_REF,
+            provider,
+            "in_progress",
+            datetime.now(timezone.utc),
+            False,
+        ),
+    )
+
+    return (acknowledged, VerifiedJobInput(facts, specification))
 
 
 class Calls:
     """Supply typed values/refusals; native tests exercise the real SDK lifecycle."""
 
     def __init__(self, events, *responses):
-        self.events, self.responses = events, iter(responses)
+        (self.events, self.responses) = (events, iter(responses))
         self.invocations = []
         self.last_failure = self.unreported_failure = None
         self.last_call_start_deadline_expired = False
@@ -64,11 +87,14 @@ class Calls:
             require_execution()
             self.invocations.append((method, scientific_input))
             response = next(self.responses)
+
             if isinstance(response, BaseException):
                 raise response
+
             return response
         except BaseException as failure:
             self.last_failure = failure
+
             raise
 
     async def close(self, *, deadline):
@@ -88,6 +114,7 @@ class Sources:
 
     async def open(self, *, source, retire_readers):
         self.callback = retire_readers
+
         self.events.append("sources-open")
 
     async def acquire(self, ref, *, deadline):
@@ -95,6 +122,7 @@ class Sources:
 
     def selection(self, refs=None):
         self.require_available()
+
         return self.files
 
     def require_available(self, *, selection=None):
@@ -110,24 +138,31 @@ class Sources:
     async def retire(self):
         if self.callback is not None:
             await self.callback(deadline=monotonic() + 1)
+
         if self.retirement_failure is not None:
             raise self.retirement_failure
+
         self.events.append("sources-retired")
 
 
 async def condition(_code):
     raise AssertionError("This scientific fixture does not report a public condition")
 
+
 condition.require_execution = lambda: None
 
 
 def report(*, empty=False):
-    return {"outcome": "no_starting_candidates" if empty else "analysed", "analysis": {
-        "candidates": [] if empty else [{"smiles": "CCO", "score": "1"}],
-        "retrieval": {"starting_candidates": 0 if empty else 1},
-        "search": {"outcome": "no_starting_candidates" if empty else "optimized"},
-        "preparation": {}, "inference": {},
-    }}
+    return {
+        "outcome": "no_starting_candidates" if empty else "analysed",
+        "analysis": {
+            "candidates": [] if empty else [{"smiles": "CCO", "score": "1"}],
+            "retrieval": {"starting_candidates": 0 if empty else 1},
+            "search": {"outcome": "no_starting_candidates" if empty else "optimized"},
+            "preparation": {},
+            "inference": {},
+        },
+    }
 
 
 class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
@@ -136,35 +171,68 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         calls = Calls(events, *responses)
         sources = Sources(events)
         carrier = ScriptedCarrier(*(turns or [[choice()]]))
+
         async def retire_chat():
             events.append("chat-retire")
+
         carrier.retire = retire_chat
-        settings = InterpreterSettings((lambda **_: carrier,),
-            policy=interpreter_policy(timeout_seconds=3, context_bytes=1000000), secrets=())
-        session = SecsSession(new_calls=lambda: calls, new_sources=lambda _job: sources,
-                              interpreter_settings=settings, work_seconds=10, interpretation_seconds=3)
-        return session, calls, sources, carrier, events
+
+        settings = InterpreterSettings(
+            (lambda **_: carrier,),
+            policy=interpreter_policy(timeout_seconds=3, context_bytes=1000000),
+            secrets=()
+        )
+
+        session = SecsSession(
+            new_calls=lambda *, reporting: calls,
+            new_sources=lambda _job: sources,
+            interpreter_settings=settings,
+            work_seconds=10,
+            interpretation_seconds=3,
+            load_reporting=ReportingSettings,
+        )
+
+        return (session, calls, sources, carrier, events)
 
     async def prepare(self, session):
-        acknowledged, instructions = admission()
+        (acknowledged, instructions) = admission()
+
         return await session.prepare(acknowledged, instructions, report_condition=condition)
 
     async def test_correction_preserves_one_analysis_then_consumes_the_prepared_identity_once(self):
         rejected = PreparationResult(PreparationRejection((), DiagnosticSnapshot.from_message("Choose proton data.")))
-        session, calls, _, _, events = self.make_session(rejected, PreparationResult(None), report(),
-                                                        turns=[[choice("first")], [choice("corrected")]])
+
+        (session, calls, _, _, events) = self.make_session(
+            rejected,
+            PreparationResult(None),
+            report(),
+            turns=[[choice("first")], [choice("corrected")]]
+        )
+
         self.assertIsNone(session.calls, "Analysis opened before acknowledged preparation")
         prepared = await self.prepare(session)
+
         self.assertIs(session.calls, calls)
+
         with self.assertRaises(RuntimeError):
             await session.execute(PreparedAnalysis(prepared.identity), report_condition=condition)
+
         result = await session.execute(prepared, report_condition=condition)
+
         self.assertIsInstance(result, AnalysisSuccess)
         self.assertTrue(json.loads(result.result.content)["input_choices"][-1]["used"])
-        self.assertEqual([method for method, _ in calls.invocations],
-                         [SecsContribution.prepare_input, SecsContribution.prepare_input, SecsContribution.execute_prepared])
+
+        self.assertEqual(
+            [
+                method
+                for (method, _) in calls.invocations
+            ],
+            [SecsContribution.prepare_input, SecsContribution.prepare_input, SecsContribution.execute_prepared],
+        )
+
         with self.assertRaises(RuntimeError):
             await session.execute(prepared, report_condition=condition)
+
         await session.retire()
         self.assertLess(events.index("calls-close"), events.index("sources-retired"))
 
@@ -172,16 +240,19 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         for confirmed in (False, True):
             with self.subTest(confirmed=confirmed):
                 failure = StartDeadlineExpired("Fixture call did not start")
-                session, calls, _, _, _ = self.make_session(failure)
+                (session, calls, _, _, _) = self.make_session(failure)
                 calls.last_call_start_deadline_expired = confirmed
+
                 try:
                     if confirmed:
                         result = await self.prepare(session)
+
                         self.assertIsInstance(result, AnalysisFailure)
                         self.assertEqual(result.code, FailureCode.WORK_DEADLINE_EXCEEDED)
                     else:
                         with self.assertRaises(StartDeadlineExpired) as caught:
                             await self.prepare(session)
+
                         self.assertIs(caught.exception, failure)
                 finally:
                     await session.retire()
@@ -190,76 +261,99 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         for cleanup in ((), (OSError("Unsettled source close"),)):
             with self.subTest(cleanup=bool(cleanup)):
                 failure = UploadInputRejected("Unclassified SDK reason", cleanup_failures=cleanup)
-                session, calls, sources, _, _ = self.make_session()
-                session._acknowledged, _ = admission()
-                session.calls, session.sources = calls, sources
+                (session, calls, sources, _, _) = self.make_session()
+                (session._acknowledged, _) = admission()
+                (session.calls, session.sources) = (calls, sources)
                 sources.acquire = AsyncMock(side_effect=failure)
+
                 if cleanup:
                     with self.assertRaises(UploadInputRejected) as caught:
                         await session._inspect(SourceRef("upload:chosen"), monotonic() + 1, lambda: None)
+
                     self.assertIs(caught.exception, failure)
                 else:
                     with self.assertRaises(ToolRejected) as caught:
                         await session._inspect(SourceRef("upload:chosen"), monotonic() + 1, lambda: None)
+
                     self.assertIs(caught.exception.__cause__, failure)
                     self.assertIn("another listed Upload", render(caught.exception.error))
+
                 self.assertEqual(calls.invocations, [])
 
     async def test_stale_final_selection_requests_reinspection_without_claiming_membership_changed(self):
         failure = UploadInputRejected("Stale verified selection")
-        session, _, sources, carrier, _ = self.make_session(failure, PreparationResult(None),
-                                                          turns=[[choice("stale")], [choice("current")]])
+
+        (session, _, sources, carrier, _) = self.make_session(
+            failure,
+            PreparationResult(None),
+            turns=[[choice("stale")], [choice("current")]]
+        )
+
         prepared = await self.prepare(session)
+
         self.assertIsInstance(prepared, PreparedAnalysis)
         correction = next(item['content'] for item in carrier.requests[1] if item.get('role') == 'tool')
+
         self.assertIn("Inspect the Upload again", correction)
         self.assertNotIn("available Uploads changed", correction)
         await session.retire()
 
     async def test_closed_admission_rechecks_actual_source_cutoff_without_treating_active_error_as_expiry(self):
-        session, calls, sources, _, _ = self.make_session(PreparationResult(None))
+        (session, calls, sources, _, _) = self.make_session(PreparationResult(None))
         prepared = await self.prepare(session)
         expired = UploadWorkspaceExpired("Fixture fixed source window ended")
         refusal = AdmissionRejected(NotAdmitted(AdmissionCode.CLOSED, "Owned call session is sealed"))
+
         async def closed(**_options):
             sources.unavailable = expired
+
             raise refusal
+
         calls.invoke = closed
         result = await session.execute(prepared, report_condition=condition)
+
         self.assertIsInstance(result, AnalysisFailure)
         self.assertEqual(result.code, FailureCode.WORK_DEADLINE_EXCEEDED)
         await session.retire()
 
     async def test_late_call_error_is_retained_alongside_independent_source_cleanup_failure(self):
-        session, calls, sources, _, _ = self.make_session(PreparationResult(None))
+        (session, calls, sources, _, _) = self.make_session(PreparationResult(None))
+
         await self.prepare(session)
         late = OSError("Late scientific work failed")
         cleanup = PermissionError("Source cleanup failed independently")
         calls.unreported_failure = late
         sources.retirement_failure = cleanup
+
         with self.assertRaises(ExceptionGroup) as caught:
             await session.retire()
+
         self.assertEqual(caught.exception.exceptions, (cleanup, late))
         sources.retirement_failure = None
+
         with self.assertRaises(OSError) as caught:
             await session.retire()
+
         self.assertIs(caught.exception, late)
         await session.retire()
 
     async def test_unexpected_scientific_error_remains_original_without_a_public_fail(self):
         original = RuntimeError("Unresolved scientific outcome")
-        session, calls, _, _, _ = self.make_session(PreparationResult(None), original)
+        (session, calls, _, _, _) = self.make_session(PreparationResult(None), original)
         prepared = await self.prepare(session)
+
         with self.assertRaises(RuntimeError) as caught:
             await session.execute(prepared, report_condition=condition)
+
         self.assertIs(caught.exception, original)
         self.assertIs(calls.last_failure, original)
         await session.retire()
 
     async def test_valid_empty_retrieval_is_a_scientific_failure_not_invalid_chemistry(self):
-        session, _, _, _, _ = self.make_session(PreparationResult(None), report(empty=True))
+        (session, _, _, _, _) = self.make_session(PreparationResult(None), report(empty=True))
         prepared = await self.prepare(session)
         result = await session.execute(prepared, report_condition=condition)
+
         self.assertIsInstance(result, AnalysisFailure)
         self.assertEqual(result.code, FailureCode.NO_STARTING_CANDIDATES)
         self.assertIn("does not establish", result.message)
@@ -268,12 +362,19 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
     def test_malformed_or_contradictory_reports_never_select_a_public_outcome(self):
         valid = report()
         analysis = valid['analysis']
-        cases = (None, [], {'outcome': True}, {'outcome': 'unknown'},
-                 {'outcome': 'analysed', 'analysis': {}},
-                 {'outcome': 'no_starting_candidates', 'analysis': analysis},
-                 valid | {'analysis': analysis | {'candidates': []}},
-                 valid | {'analysis': analysis | {'retrieval': {'starting_candidates': True}}},
-                 valid | {'analysis': analysis | {'candidates': [{'smiles': 'C', 'score': 1}]}})
+
+        cases = (
+            None,
+            [],
+            {'outcome': True},
+            {'outcome': 'unknown'},
+            {'outcome': 'analysed', 'analysis': {}},
+            {'outcome': 'no_starting_candidates', 'analysis': analysis},
+            valid | {'analysis': analysis | {'candidates': []}},
+            valid | {'analysis': analysis | {'retrieval': {'starting_candidates': True}}},
+            valid | {'analysis': analysis | {'candidates': [{'smiles': 'C', 'score': 1}]}},
+        )
+
         for value in cases:
             with self.subTest(value=value), self.assertRaises(AnalysisOutcomeUnresolved):
                 require_execution_report(value)

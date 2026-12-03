@@ -1,4 +1,12 @@
 schema_id = "secs.provider.config.v5"
+[logging]
+level = "INFO"
+
+[diagnostics]
+operator = ["public", "input", "operator"]
+job = ["public", "input"]
+model = ["public", "input"]
+
 [shared]
 project = "nmr-api-delivery"
 gid = 1000

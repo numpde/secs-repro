@@ -6,7 +6,7 @@ parser allowance, and the SDK checks those facts against Compose capacity.
 """
 
 import json
-from pathlib import Path
+from make.bootstrap.acquisition.tools.deployment import read_service_file
 
 
 # Bound preflight transport independently of the application's startup reader.
@@ -87,23 +87,19 @@ def projection_request(rendered):
     """Capture bounded configuration for the selected application's offline probe."""
     provider = rendered['services']['provider']
     container_path = _argument(provider['command'], '--config')
-    bindings = [binding for binding in provider.get('configs', ()) if binding.get('target') == container_path]
 
-    if not (len(bindings) == 1):
-        raise ValueError('Capacity preflight requires one rendered provider configuration binding')
-
-    configuration = Path(rendered['configs'][bindings[0]['source']]['file'])
-
-    with configuration.open('rb') as stream:
-        contents = stream.read(MAXIMUM_CONFIGURATION_BYTES + 1)
-
-    if not (len(contents) <= MAXIMUM_CONFIGURATION_BYTES):
-        raise ValueError(f'Provider configuration exceeds the preflight transport limit: {len(contents)=}, {MAXIMUM_CONFIGURATION_BYTES=}.')
+    contents = read_service_file(
+        rendered,
+        'provider',
+        container_path,
+        maximum_bytes=MAXIMUM_CONFIGURATION_BYTES,
+    )
 
     environment = provider.get('environment', {})
     markers = {name: environment[name] for name in ('SECS_MOCK_INDEX', 'SECS_MOCK_RUNNER') if name in environment}
     request = {'configuration': contents.decode('utf-8'), 'environment': markers}
-    return provider['image'], json.dumps(request).encode('utf-8')
+
+    return (provider['image'], json.dumps(request).encode('utf-8'))
 
 
 def native_request(rendered, projection):
@@ -112,6 +108,7 @@ def native_request(rendered, projection):
     Only an explicit null declaration skips the native capacity check. Failed
     probes and malformed declarations never authorize service replacement.
     """
+
     if projection is None:
         return
 
@@ -127,4 +124,5 @@ def native_request(rendered, projection):
         'retained_bytes': projection['retained_bytes'],
         'working_bytes': projection['working_bytes'],
     }
-    return source['image'], json.dumps(request).encode('utf-8')
+
+    return (source['image'], json.dumps(request).encode('utf-8'))

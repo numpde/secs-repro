@@ -262,8 +262,8 @@
     },
     "provider_core/bound_http_proxy.py": {
       "mode": 420,
-      "sha256": "f8ce90a102db514c870a5b8773187409f903c8ab8ed11851584f9df8b036b6ec",
-      "size": 30365
+      "sha256": "7ba852f4436ab774fdd30ee8e5dd6716b0300492dc13f83e36fd7e0db1b9bc23",
+      "size": 30357
     },
     "provider_core/container_guard.py": {
       "mode": 420,
@@ -272,8 +272,8 @@
     },
     "provider_core/diagnostic_text.py": {
       "mode": 420,
-      "sha256": "c44f52ce5f2be2717d7413547b14fcf0169106eeeefc477cc3b0a1691d3d14f0",
-      "size": 6528
+      "sha256": "29538110e48a4a8e79de7736437b544a789c525ab27ea6babaeb921abcc948a8",
+      "size": 12837
     },
     "provider_core/type_requirements.py": {
       "mode": 420,
@@ -637,8 +637,8 @@
     },
     "tools/deployment.py": {
       "mode": 420,
-      "sha256": "4523a676cba401417bed466fada7ad7e81fe48a538f0b368a29e29ef55bf954a",
-      "size": 9840
+      "sha256": "64d8d770a0b0a68c5e5a3bf81305c394ce2535a295dc4a859a08b5fcb5b2b72b",
+      "size": 15749
     },
     "tools/deployment.sh": {
       "mode": 420,
@@ -686,6 +686,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.12.8",
-  "source_revision": "c3564ff432da44101cb2ce5f76b04d838eadb417"
+  "release_version": "0.14.0",
+  "source_revision": "8ba2dcc269acafe62d6f4d16ca9424f2306630d7"
 }

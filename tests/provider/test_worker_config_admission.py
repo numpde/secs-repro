@@ -1,11 +1,18 @@
 """The SDK child captures SECS configuration before initializing any model."""
 
 from pathlib import Path
+from dataclasses import dataclass
+from types import SimpleNamespace
+import asyncio
+import json
+import logging
+import os
 import socket
 import ssl
 import tempfile
+import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from provider_core.adapters.nmr.v1.signing import SigningIdentity
@@ -15,11 +22,224 @@ from nmr_diagnostics import Sensitivity, render
 from provider_core.diagnostic_reporting import admit_diagnostic
 from provider_core.process_wire import frame, receive
 from provider_core.startup_file import StartupFileRejected
+from provider_core.scientific import Contribution, operation
 from secs_inference.provider import main, worker_model, mock_runner
 from secs_inference.provider.configuration_error import ConfigurationError
+from secs_inference.provider.config import decode_provider_config
+
+
+@dataclass(frozen=True, slots=True)
+class StartupProbeResult:
+    ready: bool
+
+
+class StartupPolicyWitness(Contribution):
+    def __init__(self, *, startup):
+        super().__init__()
+
+        Path(os.environ['SECS_REPORTING_STARTUP_WITNESS']).write_text(
+            json.dumps(
+                {
+                    'root': logging.getLogger().getEffectiveLevel(),
+                    'namespace': logging.getLogger('secs_startup_policy').getEffectiveLevel(),
+                }
+            )
+        )
+
+    @operation()
+    def ready(self) -> StartupProbeResult:
+        return StartupProbeResult(True)
+
+
+def construct_startup_policy_witness(*, startup):
+    return StartupPolicyWitness(startup=startup)
+
+
+class StartupReportingHandoffTests(unittest.IsolatedAsyncioTestCase):
+    async def test_installed_native_constructor_observes_configured_startup_policy(self):
+        raw = (Path(__file__).resolve().parents[2] / 'config/provider.toml.example').read_bytes()
+
+        raw = (
+            raw
+            .replace(b'level = "INFO"', b'level = "ERROR"')
+            .replace(
+                b'[diagnostics]',
+                b'[logging.namespaces]\n'
+                b'secs_startup_policy = "DEBUG"\n'
+                b'\n'
+                b'[diagnostics]',
+            )
+        )
+
+        config = decode_provider_config(raw)
+
+        startup = main.Startup(
+            config=config,
+            clients=SimpleNamespace(
+                settings=SimpleNamespace(http=SimpleNamespace(retirement_seconds=10, exchange_seconds=30)),
+                provider_ref='provider:fixture',
+            ),
+            mock_index=False,
+            mock_runner=True,
+            interpreter_settings=None,
+            store_http=None,
+        )
+
+        directory = self.enterContext(tempfile.TemporaryDirectory(prefix='secs-startup-policy-'))
+        root = Path(directory)
+        (endpoint, scratch, status) = ((root / name) for name in ('endpoint', 'scratch', 'status'))
+
+        for path in (endpoint, scratch, status):
+            path.mkdir(mode=0o700)
+
+        (endpoint / '.owner-session.lock').touch(mode=0o600)
+        witness = root / 'witness.json'
+        socket_path = endpoint / 'worker.sock'
+
+        environment = dict(
+            os.environ,
+            PYTHONPATH=str(Path(__file__).parent) + os.pathsep + os.environ.get('PYTHONPATH', ''),
+            SECS_REPORTING_STARTUP_WITNESS=str(witness),
+        )
+
+        runner = await asyncio.create_subprocess_exec(
+            sys.executable,
+            '-B',
+            '-m',
+            'provider_core.runner',
+            '--role',
+            'secs',
+            '--socket',
+            str(socket_path),
+            '--scratch',
+            str(scratch),
+            '--status-directory',
+            str(status),
+            '--owner-session-lifetime',
+            '--startup-seconds',
+            '10',
+            '--terminate-seconds',
+            '2',
+            '--kill-seconds',
+            '1',
+            '--cleanup-seconds',
+            '2',
+            '--',
+            sys.executable,
+            '-B',
+            '-m',
+            'provider_core.process_worker',
+            env=environment,
+        )
+
+        async def retire_runner():
+            if runner.returncode is None:
+                runner.terminate()
+
+            await asyncio.wait_for(runner.wait(), 15)
+
+        self.addAsyncCleanup(retire_runner)
+
+        async with asyncio.timeout(10):
+            while not socket_path.exists():
+                self.assertIsNone(runner.returncode)
+                await asyncio.sleep(0.01)
+
+        async def serve(*, lifetime, resources, new_service, diagnostic_secrets, load_reporting):
+            async with resources:
+                self.assertEqual(json.loads(witness.read_text()), {'root': logging.ERROR, 'namespace': logging.DEBUG})
+
+        with (
+            patch.object(main, 'WORKER_SOCKET', socket_path),
+            patch.object(main, 'ProviderLifetime'),
+            patch.object(main, 'serve_provider', side_effect=serve),
+            patch.object(
+                main,
+                'selected_contribution',
+                return_value=(StartupPolicyWitness, construct_startup_policy_witness)
+            ),
+        ):
+            await main.run_provider(startup)
+
+    async def test_original_startup_policy_reaches_native_host_before_contribution_start(self):
+        raw = (Path(__file__).resolve().parents[2] / 'config/provider.toml.example').read_bytes()
+        config = decode_provider_config(raw.replace(b'level = "INFO"', b'level = "ERROR"'))
+
+        startup = main.Startup(
+            config=config,
+            clients=SimpleNamespace(
+                settings=SimpleNamespace(http=SimpleNamespace(retirement_seconds=10, exchange_seconds=30)),
+                provider_ref='provider:fixture',
+            ),
+            mock_index=False,
+            mock_runner=True,
+            interpreter_settings=None,
+            store_http=None,
+        )
+
+        native = SimpleNamespace(close=Mock())
+        host = AsyncMock()
+        captured = []
+
+        def create_host(*, process_session, load_reporting):
+            self.assertIs(process_session, native)
+            captured.append(load_reporting())
+
+            return host
+
+        execution = SimpleNamespace(
+            create_host=create_host,
+            start_contribution=AsyncMock(return_value=object()),
+            operation_policy=object()
+        )
+
+        async def serve(*, lifetime, resources, new_service, diagnostic_secrets, load_reporting):
+            self.assertIs(load_reporting(), config.reporting)
+            self.assertEqual(diagnostic_secrets, ())
+
+            async with resources as started:
+                self.assertIs(started[0], host)
+                self.assertEqual(captured, [config.reporting])
+
+        with (
+            patch.object(main, 'ExecutionSettings', return_value=execution),
+            patch.object(main.RunnerSession, 'from_config', return_value=native),
+            patch.object(main, 'ProviderLifetime'),
+            patch.object(main, 'serve_provider', side_effect=serve),
+        ):
+            await main.run_provider(startup)
+
+        self.assertEqual(len(captured), 1)
+        self.assertIs(captured[0], config.reporting)
+        execution.start_contribution.assert_awaited_once()
+        self.assertEqual(captured[0].logging_level_name, 'ERROR')
 
 
 class WorkerConfigAdmissionTests(unittest.TestCase):
+    def test_startup_captures_configured_reporting_once_without_live_file_refresh(self):
+        example = (Path(__file__).resolve().parents[2] / 'config/provider.toml.example').read_text()
+        configuration = self.configuration(example.split('[execution]', 1)[0])
+
+        settings = ApiSettings(
+            SigningIdentity('https://api.test', 'credential:fixture', Ed25519PrivateKey.generate()),
+            HttpsSettings(ssl.create_default_context(), 30, 10),
+            'dev-local',
+        )
+
+        with (
+            patch.object(main, 'api_settings_with_material', return_value=(settings, 'provider:fixture', object())),
+            patch.dict(main.os.environ, {'SECS_MOCK_INDEX': '0', 'SECS_MOCK_RUNNER': '0'}),
+            patch.object(main, 'read_startup_file', wraps=main.read_startup_file) as read,
+        ):
+            startup = main.capture_startup(configuration)
+
+        read.assert_called_once_with(configuration, maximum_bytes=65536)
+        admitted = startup.config.reporting
+
+        configuration.write_text(configuration.read_text().replace('level = "INFO"', 'level = "DEBUG"'))
+        self.assertIs(startup.config.reporting, admitted)
+        self.assertEqual(admitted.logging_level_name, 'INFO')
+
     def test_configuration_check_does_not_refuse_or_modify_retired_journal_state(self):
         example = (Path(__file__).resolve().parents[2] / 'config/provider.toml.example').read_text()
         configuration = self.configuration(example.split('[execution]', 1)[0])

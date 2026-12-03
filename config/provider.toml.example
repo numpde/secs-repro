@@ -1,6 +1,14 @@
 schema_id = "secs.provider.config.v5"
 
 # Set these nonsecret values to the shared project and its socket group.
+[logging]
+level = "INFO"
+
+[diagnostics]
+operator = ["public", "input", "operator"]
+job = ["public", "input"]
+model = ["public", "input"]
+
 [shared]
 project = "replace-me"
 gid = 1

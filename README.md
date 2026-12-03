@@ -15,6 +15,14 @@ The deployment workflow now follows Chef/Mol: checked-in Compose and explicit
 shared API sockets, egress and native grants. There is no deployment.env selector,
 service generator, secret copier, automatic ACL grant or saved-pin update.
 
+The same provider TOML requires canonical `[logging]` and `[diagnostics]` tables.
+The SDK admits that policy once at provider startup; each Session retains the
+same immutable policy for interpretation, scientific calls and diagnostic evidence.
+Each operator, Job and model destination applies its own category list, and
+credentials are removed before evidence is retained. These settings are mounted
+as individual read-only files: apply policy changes through maintained provider
+recreation. Editing a file does not refresh policy in the running provider.
+
 Runtime credentials come directly from
 `~/.local/share/nmr/credentials/<api-hostname>/<profile>/<provider>/` on the
 selected Docker host. The provider receives only its own `credential.json` and,

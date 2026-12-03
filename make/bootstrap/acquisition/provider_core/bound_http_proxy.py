@@ -34,7 +34,7 @@ from http import HTTPStatus
 from typing import LiteralString
 
 from provider_core.adapters import dns as dns_adapter, http_proxy
-from provider_core.diagnostic_text import CredentialRedactingFormatter, OperatorNote
+from provider_core.diagnostic_text import DEFAULT_LOG_LEVEL, OperatorNote, configure_logging
 from provider_core.type_requirements import require_type
 from provider_core.validation.upstream import dns
 from provider_core.validation.upstream.host_resolver import nameserver_tokens
@@ -655,11 +655,8 @@ def main() -> None:
     Unix gateway publishes its socket path; a loopback relay publishes its port.
     The launcher grants the worker only the relay's networkless namespace.
     """
-    handler = logging.StreamHandler(sys.stderr)
-
-    handler.setFormatter(CredentialRedactingFormatter("%(levelname)s %(message)s"))
-    logging.basicConfig(level=logging.WARNING, handlers=[handler], force=True)
     parser = argparse.ArgumentParser()
+    parser.add_argument("--log-level", choices=tuple(logging.getLevelNamesMapping()), default=DEFAULT_LOG_LEVEL, help="Severity for this proxy's own logs.")
     upstream = parser.add_mutually_exclusive_group(required=True)
 
     upstream.add_argument("--interface")
@@ -677,6 +674,8 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+
+    configure_logging(args.log_level)
 
     if args.relay_socket is not None:
         if args.unix_socket is not None:

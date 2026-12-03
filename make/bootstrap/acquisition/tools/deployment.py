@@ -1,10 +1,12 @@
 """Project checked container membership and retirement into deployment decisions."""
 
 import argparse
+from contextlib import ExitStack
 import json
 import os
 import re
-from pathlib import Path
+import stat
+from pathlib import Path, PurePosixPath
 
 
 def write_argv(path, arguments):
@@ -52,6 +54,156 @@ def require_stopped(path):
 
     if (state["Running"] is not False) or (state["ExitCode"] != 0):
         raise RuntimeError(f"Provider retirement is unconfirmed: {state['Running']=}, {state['ExitCode']=}")
+
+
+def _service_file_binding(rendered, role, container_path):
+    """Map one container file to its unique, declared read-only host source.
+
+    This only projects rendered Compose grants. It does not inspect host files,
+    follow links, or grant access outside an existing configuration or bind.
+    """
+    context = f'Cannot resolve configuration for {role=}, {container_path=}'
+
+    def absolute_path(value, description):
+        if not isinstance(value, str):
+            raise ValueError(f'{context}: {description} must be an absolute canonical path')
+
+        parsed = PurePosixPath(value)
+
+        if (
+            not value.startswith('/') or
+            value.startswith('//') or
+            (str(parsed) != value) or
+            ('..' in parsed.parts) or
+            ('\\' in value) or
+            any(
+                ((ord(character) < 32) or (ord(character) == 127))
+                for character in value
+            )
+        ):
+            raise ValueError(f'{context}: {description} must be an absolute canonical path')
+
+        return parsed
+
+    requested = absolute_path(container_path, 'container path')
+
+    try:
+        service = rendered['services'][role]
+    except (KeyError, TypeError) as cause:
+        raise ValueError(f'{context}: the selected service is absent or malformed') from cause
+
+    candidates = []
+
+    for binding in service.get('configs', []):
+        target = PurePosixPath(binding['target'])
+
+        if target != requested:
+            if target in requested.parents:
+                raise ValueError(f'{context}: a configuration file covers a parent of the requested path')
+
+            continue
+
+        try:
+            definition = rendered['configs'][binding['source']]
+        except (KeyError, TypeError) as cause:
+            raise ValueError(f'{context}: the configuration must name a file-backed definition') from cause
+
+        if 'file' not in definition:
+            raise ValueError(f'{context}: the configuration must be an ordinary file-backed grant')
+
+        candidates.append((Path(absolute_path(definition['file'], 'configuration source')), None))
+
+    for binding in service.get('volumes', []):
+        target = PurePosixPath(binding['target'])
+
+        if (target != requested) and (target not in requested.parents):
+            continue
+
+        if (binding.get('type') != 'bind') or (binding.get('read_only') is not True):
+            raise ValueError(f'{context}: the covering mount must be an ordinary read-only host bind')
+
+        source = absolute_path(binding.get('source'), 'bind source')
+
+        suffix = requested.relative_to(target) if requested != target else None
+
+        candidates.append((Path(source), suffix))
+
+    for binding in service.get('secrets', []):
+        target = PurePosixPath(binding['target'])
+
+        if (target == requested) or (target in requested.parents):
+            raise ValueError(f'{context}: secret grants are not configuration sources')
+
+    temporary_mounts = service.get('tmpfs', [])
+
+    for binding in temporary_mounts:
+        target = PurePosixPath(binding.split(':', 1)[0])
+
+        if (target == requested) or (target in requested.parents):
+            raise ValueError(f'{context}: a temporary mount covers the requested file')
+
+    if len(candidates) != 1:
+        raise ValueError(f'{context}: expected one host source, found {len(candidates)}')
+
+    return candidates[0]
+
+
+def resolve_service_file(rendered, role, container_path):
+    """Project the unique host path without inspecting or following host files."""
+    (source, suffix) = _service_file_binding(rendered, role, container_path)
+
+    return source / suffix if suffix is not None else source
+
+
+def read_service_file(rendered, role, container_path, *, maximum_bytes):
+    """Capture one bounded regular file inside its declared directory grant.
+
+    A directory bind grants its own relative namespace. Keep its descriptor
+    while opening suffix directories without links; a host symlink must not
+    redirect capture outside the container's granted view.
+    """
+    context = f'Cannot capture configuration for {role=}, {container_path=}'
+
+    if (type(maximum_bytes) is not int) or (maximum_bytes < 1):
+        raise ValueError(f'{context}: maximum_bytes must be a positive integer')
+
+    (source, suffix) = _service_file_binding(rendered, role, container_path)
+
+    try:
+        with ExitStack() as directories:
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+            if suffix is None:
+                descriptor = os.open(source, flags)
+            else:
+                directory = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+                directories.callback(os.close, directory)
+
+                for part in suffix.parts[:-1]:
+                    directory = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+
+                    directories.callback(os.close, directory)
+
+                descriptor = os.open(suffix.name, flags, dir_fd=directory)
+
+            with os.fdopen(descriptor, 'rb') as stream:
+                metadata = os.fstat(stream.fileno())
+
+                if not stat.S_ISREG(metadata.st_mode):
+                    raise ValueError(f'{context}: the selected source is not a regular file')
+
+                if metadata.st_size > maximum_bytes:
+                    raise ValueError(f'{context}: source size {metadata.st_size} exceeds {maximum_bytes}')
+
+                contents = stream.read(maximum_bytes + 1)
+
+                if (len(contents) != metadata.st_size) or (len(contents) > maximum_bytes):
+                    raise ValueError(f'{context}: source size changed or exceeds {maximum_bytes}')
+
+                return contents
+    except OSError as cause:
+        raise ValueError(f'{context}: the selected source could not be read and closed') from cause
 
 
 def service_probe(rendered, role, image, prefix, application, mounts, *, entrypoint=None, environment_overrides=None):
