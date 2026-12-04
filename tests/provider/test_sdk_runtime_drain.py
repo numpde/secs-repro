@@ -27,10 +27,14 @@ from provider_core.shared_delivery_client import SharedDeliveryClient
 from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliverySocket
 from provider_core.transport import HttpResponse
 from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, VerifiedJobInput
+from nmr_diagnostics import sensitivity, Sensitivity, snapshot
+from nmr_input.errors import InputReadError
+from nmr_input.refs import SourceRef
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from secs_inference.provider.outcomes import FailureCode
+from secs_inference.provider.input_rejection import PreparationRejection
 from secs_inference.provider.worker_model import PreparationResult
-from test_async_interpretation import call
+from test_async_interpretation import call, choice
 import test_sdk_session as fixtures
 
 (ORIGIN, PROVIDER) = ("https://api.test", "provider:secs-test")
@@ -288,7 +292,7 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
         )
 
         second_attempt = 'execution_attempt:sha256:' + 'c' * 64
-        (second, *_) = fixtures.SdkSessionTests.make_session(self, PreparationResult(None), fixtures.report())
+        (second, *_) = fixtures.SdkSessionTests.make_session(self, PreparationResult(None), fixtures.report(), job_ref=second_facts.job_ref)
         completed = self.controller(second, facts=second_facts, attempt=second_attempt)
 
         await completed.run(self.pending(second_facts))
@@ -326,12 +330,71 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+        await self._failure_then_next_job_succeeds(first)
+        self.assertEqual(calls.invocations, [])
+
+    async def test_current_source_facts_are_durable_before_next_job_succeeds(self):
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            selected_points = 128
+            diagnostic = snapshot(InputReadError(t"Cannot prepare the selected spectrum: {selected_points=}."))
+        rejected = PreparationResult(PreparationRejection((SourceRef("upload:chosen"),), diagnostic))
+        (first, calls, *_) = fixtures.SdkSessionTests.make_session(
+            self, rejected,
+            turns=[[choice("invalid")], [call("report_interpretation_problem", {"explanation": "No executable selection remains."}, "report")]],
+        )
+        document = await self._failure_then_next_job_succeeds(first)
+        self.assertIn("selected_points=128", document["failure_message"])
+        self.assertIn(diagnostic.occurrence, json.dumps(document["failure_diagnostic"]))
+        self.assertEqual(len(calls.invocations), 1)
+
+    async def _failure_then_next_job_succeeds(self, first):
         failed = self.controller(first)
 
         await failed.run(self.pending(FACTS))
         self.assertTrue(failed.shutdown_ready)
         self.assertEqual(self.claims.live_owners(), ())
-        self.assertEqual(calls.invocations, [])
+
+        return await self._next_job_succeeds_after_interpretation_failure()
+
+    async def test_source_retirement_retry_preserves_durable_failure_without_replaying_interpretation(self) -> None:
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            selected_points = 128
+            diagnostic = snapshot(InputReadError(t"Cannot prepare the selected spectrum: {selected_points=}."))
+
+        rejected = PreparationResult(PreparationRejection((SourceRef("upload:chosen"),), diagnostic))
+        (first, calls, sources, carrier, events) = fixtures.SdkSessionTests.make_session(
+            self, rejected,
+            turns=[[choice("invalid")], [call("report_interpretation_problem", {"explanation": "No executable selection remains."}, "report")]],
+        )
+        sources.retirement_failure = OSError("The original source owner has not retired")
+        controller = self.controller(first)
+
+        try:
+            with self.assertRaises(ControllerFailed):
+                await controller.run(self.pending(FACTS))
+
+            self.assertFalse(controller.shutdown_ready)
+            self.assertIn(controller, self.claims.live_owners())
+            self.assertNotIn("sources-retired", events)
+            self.assertEqual(1, len(calls.invocations))
+            self.assertEqual(2, len(carrier.requests))
+            retained_body = self.queue.next_pending(ORIGIN, PROVIDER).body
+
+            self.assertIn("selected_points=128", json.loads(retained_body)["failure_message"])
+            self.assertEqual(1, len(self.queue.inventory(ORIGIN, PROVIDER)))
+        finally:
+            sources.retirement_failure = None
+            await controller.settle_for_shutdown()
+
+        self.assertTrue(controller.shutdown_ready)
+        self.assertEqual((), self.claims.live_owners())
+        self.assertEqual(retained_body, self.queue.next_pending(ORIGIN, PROVIDER).body)
+        self.assertEqual(1, len(calls.invocations))
+        self.assertEqual(2, len(carrier.requests))
+        self.assertEqual(1, events.count("sources-retired"))
+        await self._next_job_succeeds_after_interpretation_failure()
+
+    async def _next_job_succeeds_after_interpretation_failure(self):
         self.assertEqual(self.queue.status(ORIGIN, PROVIDER, ATTEMPT)["operation"], TerminalOperation.FAIL.value)
         row = self.queue.next_pending(ORIGIN, PROVIDER)
         document = json.loads(row.body)
@@ -351,7 +414,7 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
         )
 
         second_attempt = "execution_attempt:sha256:" + "c" * 64
-        (second, *_) = fixtures.SdkSessionTests.make_session(self, PreparationResult(None), fixtures.report())
+        (second, *_) = fixtures.SdkSessionTests.make_session(self, PreparationResult(None), fixtures.report(), job_ref=second_facts.job_ref)
         completed = self.controller(second, facts=second_facts, attempt=second_attempt)
 
         await completed.run(self.pending(second_facts))
@@ -374,6 +437,8 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
             )
         finally:
             reopened.close()
+
+        return document
 
     async def test_interpreter_cleanup_failure_holds_claim_until_original_owner_settles(self):
         (science, calls, _, carrier, _) = fixtures.SdkSessionTests.make_session(

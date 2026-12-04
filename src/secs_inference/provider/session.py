@@ -12,7 +12,7 @@ from provider_core.analysis import AnalysisFailure, AnalysisSuccess, ObservedWor
 from provider_core.attempt_record import ProtectedEvidence
 from provider_core.conversation import ToolRejected
 from provider_core.contribution import NoInput
-from provider_core.diagnostic_reporting import admit_diagnostic
+from provider_core.diagnostic_reporting import AttemptDiagnostic, admit_diagnostic
 from provider_core.failure_collection import FailureCollector
 from provider_core.hosting import AdmissionCode, StartDeadlineExpired
 from provider_core.scientific_call import AdmissionRejected
@@ -80,6 +80,7 @@ class SecsSession:
         self.calls = self.sources = None
         self._acknowledged = self._conversation = self._prepared = self._deadline = None
         self._choices = []
+        self._input_diagnostics: tuple[AttemptDiagnostic, ...] = ()
         self._retired = False
 
     def _evidence(self):
@@ -101,7 +102,7 @@ class SecsSession:
 
         return ProtectedEvidence(_EVIDENCE_CODEC.format, _EVIDENCE_CODEC.encode(value))
 
-    def _failure(self, code, message: LiteralString, cause=None):
+    def _failure(self, code, message: LiteralString, cause=None, *, input_diagnostics: tuple[AttemptDiagnostic, ...] = ()):
         if self._mock_index:
             prefix = (
                 "MOCK INDEX: the starting index contains eight demonstration molecules, not the full candidate set. "
@@ -116,7 +117,8 @@ class SecsSession:
             message=message,
             error=error,
             reporting=self.reporting,
-            diagnostic_secrets=self._secrets
+            diagnostic_secrets=self._secrets,
+            input_diagnostics=input_diagnostics,
         )
 
     async def prepare(self, acknowledged, instructions, *, report_condition):
@@ -130,6 +132,10 @@ class SecsSession:
         try:
             self.calls = self.new_calls(reporting=self.reporting)
             self.sources = self.new_sources(instructions.job_ref)
+
+            if not (self.sources.job_ref == acknowledged.start.input.job_ref):
+                raise ValueError("Cannot bind input diagnostics: the source owner belongs to another Job")
+
             self._deadline = monotonic() + self.work_seconds
 
             source = self.calls.source_workspace(expires_at=self._deadline)
@@ -147,10 +153,13 @@ class SecsSession:
 
             return await self._prepare_choice(report_condition.require_execution)
         except InterpretationFailed as cause:
+            # The SDK binds this known failure before retiring this Session.
+            # Its original owner keeps cleanup failures and retries settlement.
             return self._failure(
                 FailureCode.INTERPRETATION_FAILED,
                 "SECS could not establish an executable spectrum and formula. Scientific search did not start.",
                 cause,
+                input_diagnostics=self._input_diagnostics,
             )
         except UploadWorkspaceExpired as cause:
             return self._failure(
@@ -212,7 +221,7 @@ class SecsSession:
             ) from cause
 
         if isinstance(inspected.value, InspectionIssue):
-            raise inspection_rejection(
+            rejection = inspection_rejection(
                 inspected.value,
                 source=source,
                 job_ref=self.sources.job_ref,
@@ -220,6 +229,8 @@ class SecsSession:
                 secrets=self._secrets,
                 reporting=self.reporting,
             )
+            self._retain_input_rejection(rejection)
+            raise rejection
 
         try:
             return inspection_feedback(
@@ -288,6 +299,8 @@ class SecsSession:
                     secrets=self._secrets,
                     reporting=self.reporting,
                 )
+                if rejected.sources:
+                    self._retain_input_rejection(rejection)
 
                 choice["reading_error"] = {
                     "diagnostic_ref": rejected.diagnostic.occurrence,
@@ -316,6 +329,15 @@ class SecsSession:
             return self._prepared
 
         return await self._conversation.run(prepare)
+
+    def _retain_input_rejection(self, rejection: ToolRejected) -> None:
+        """Keep a rejection only after the existing source helper admits it."""
+
+        diagnostic = AttemptDiagnostic(
+            self._acknowledged, rejection.error, reporting=self.reporting,
+            diagnostic_secrets=self._secrets,
+        )
+        self._input_diagnostics += (diagnostic,)
 
     def _require_interpretation_window(self):
         if monotonic() >= self._conversation.deadline:

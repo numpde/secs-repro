@@ -1,6 +1,6 @@
 """SECS choice and outcome policy use the SDK call/source ports without local transport."""
 
-from provider_core.diagnostic_reporting import ReportingSettings
+from provider_core.diagnostic_reporting import AttemptDiagnostic, ReportingSettings
 
 import asyncio
 from datetime import datetime, timezone
@@ -11,7 +11,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock
 
-from nmr_diagnostics import DiagnosticSnapshot, Sensitivity, render
+from nmr_diagnostics import DiagnosticError, DiagnosticSnapshot, Sensitivity, render, sensitivity, snapshot
+from nmr_input.errors import InputReadError
+from nmr_input.inspection import InspectionIssue
 from nmr_input.refs import SourceRef
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, AnalysisSuccess, PreparedAnalysis
 from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
@@ -32,7 +34,7 @@ from secs_inference.provider.interpreter_config import interpreter_policy
 from secs_inference.provider.interpreter import InterpretationFailed
 from secs_inference.provider.outcomes import FailureCode, require_execution_report
 from secs_inference.provider.session import SecsSession
-from secs_inference.provider.worker_model import PreparationResult, SecsContribution
+from secs_inference.provider.worker_model import InspectionResult, PreparationResult, SecsContribution
 from test_async_interpretation import ScriptedCarrier, call, choice
 
 
@@ -104,11 +106,10 @@ class Calls:
 
 
 class Sources:
-    job_ref = "job:chosen"
-    membership = UploadSet(job_ref, (UploadMember("upload:chosen", "chosen", 1, None),))
-    members = membership.members
-
-    def __init__(self, events):
+    def __init__(self, events, *, job_ref="job:chosen"):
+        self.job_ref = job_ref
+        self.membership = UploadSet(job_ref, (UploadMember("upload:chosen", "chosen", 1, None),))
+        self.members = self.membership.members
         self.events = events
         self.files = UploadFileSet(self.job_ref, "/unused-unit-source", (), 1024, 1024)
         self.unavailable = self.retirement_failure = None
@@ -168,10 +169,10 @@ def report(*, empty=False):
 
 
 class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
-    def make_session(self, *responses, turns=None, reporting=None, secrets=()):
+    def make_session(self, *responses, turns=None, reporting=None, secrets=(), job_ref="job:chosen"):
         events = []
         calls = Calls(events, *responses)
-        sources = Sources(events)
+        sources = Sources(events, job_ref=job_ref)
         carrier = ScriptedCarrier(*(turns or [[choice()]]))
 
         async def retire_chat():
@@ -200,6 +201,136 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
         (acknowledged, instructions) = admission()
 
         return await session.prepare(acknowledged, instructions, report_condition=condition)
+
+    async def test_sourced_refusal_retains_current_job_facts_after_source_retirement(self):
+        from dataclasses import replace
+
+        secret = "SOURCE_CREDENTIAL_CANARY"
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            expected_points, actual_points, credential_value = 128, 127, secret
+            diagnostic = snapshot(InputReadError(t"Cannot pair spectrum coordinates: {expected_points=}, {actual_points=}; {credential_value=}."))
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            foreign_value = "FOREIGN_JOB_SOURCE_CANARY"
+            foreign = snapshot(DiagnosticError(t"{foreign_value=}"))
+        diagnostic = replace(diagnostic, cause=foreign)
+        rejected = PreparationResult(PreparationRejection((SourceRef("upload:chosen"),), diagnostic))
+        (session, calls, sources, carrier, events) = self.make_session(
+            rejected,
+            turns=[[choice("invalid")], [call("report_interpretation_problem", {"explanation": "No executable selection remains."}, "report")]],
+            secrets=(secret,),
+        )
+        try:
+            outcome = await self.prepare(session)
+            self.assertIsInstance(outcome, AnalysisFailure)
+            await session.retire()
+            self.assertTrue(session._retired)
+            self.assertLess(events.index("calls-close"), events.index("sources-retired"))
+            branch, = outcome.input_diagnostics
+            self.assertEqual(diagnostic.occurrence, branch.failure_snapshot.occurrence)
+            correction = json.dumps(carrier.requests[1])
+            terminal = AttemptDiagnostic(session._acknowledged, outcome.error, reporting=session.reporting, input_diagnostics=outcome.input_diagnostics)
+            for surface in (correction, terminal.job_text(session._acknowledged, outcome_summary=outcome.message), json.dumps(terminal.job_diagnostic(session._acknowledged))):
+                self.assertIn("expected_points", surface)
+                self.assertIn("128", surface)
+                self.assertIn("actual_points", surface)
+                self.assertIn("127", surface)
+                self.assertNotIn(foreign_value, surface)
+                self.assertNotIn(secret, surface)
+            self.assertNotIn(secret.encode(), outcome.evidence.content)
+            self.assertEqual([method for method, _ in calls.invocations], [SecsContribution.prepare_input])
+        finally:
+            await session.retire()
+
+    async def test_another_jobs_source_owner_is_rejected_before_source_or_worker_work(self):
+        (session, calls, sources, _, events) = self.make_session(job_ref="job:foreign")
+        try:
+            with self.assertRaisesRegex(ValueError, "another Job"):
+                await self.prepare(session)
+            self.assertEqual(calls.invocations, [])
+            self.assertNotIn("sources-open", events)
+            self.assertEqual((), session._input_diagnostics)
+        finally:
+            await session.retire()
+
+    async def test_admitted_inspection_issue_reaches_terminal_with_its_original_occurrence(self):
+        source = SourceRef("upload:chosen")
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            coordinate_count = 128
+            diagnostic = snapshot(InputReadError(t"Cannot inspect these source coordinates: {coordinate_count=}."))
+        (session, _, _, carrier, _) = self.make_session(
+            InspectionResult(InspectionIssue(source, diagnostic)),
+            turns=[
+                [call("inspect_source", {"source": {"upload_ref": source.upload_ref, "member": None}}, "inspect")],
+                [call("report_interpretation_problem", {"explanation": "No inspectable selection remains."}, "report")],
+            ],
+        )
+        try:
+            outcome = await self.prepare(session)
+            branch, = outcome.input_diagnostics
+            self.assertEqual(diagnostic.occurrence, branch.failure_snapshot.occurrence)
+            self.assertIn("coordinate_count=128", json.dumps(carrier.requests[1]))
+            terminal = AttemptDiagnostic(session._acknowledged, outcome.error, reporting=session.reporting, input_diagnostics=outcome.input_diagnostics)
+            self.assertIn("coordinate_count=128", terminal.job_text(session._acknowledged, outcome_summary=outcome.message))
+        finally:
+            await session.retire()
+
+    async def test_source_retirement_failure_keeps_the_selected_interpretation_outcome(self):
+        rejected = PreparationResult(PreparationRejection(
+            (SourceRef("upload:chosen"),), DiagnosticSnapshot.from_message("This source cannot be prepared."),
+        ))
+        (session, _, sources, _, _) = self.make_session(
+            rejected,
+            turns=[[choice("invalid")], [call("report_interpretation_problem", {"explanation": "No executable selection remains."}, "report")]],
+        )
+        cleanup = OSError("Source retirement is not confirmed")
+        sources.retirement_failure = cleanup
+        try:
+            outcome = await self.prepare(session)
+            self.assertIsInstance(outcome, AnalysisFailure)
+            self.assertEqual("InterpretationFailed", outcome.error.error_type)
+            with self.assertRaises(OSError) as caught:
+                await session.retire()
+            self.assertIs(caught.exception, cleanup)
+            self.assertFalse(session._retired)
+            self.assertTrue(session._input_diagnostics)
+        finally:
+            sources.retirement_failure = None
+            await session.retire()
+
+    async def test_cancellation_during_source_retirement_keeps_interruption_and_known_outcome(self):
+        rejected = PreparationResult(PreparationRejection(
+            (SourceRef("upload:chosen"),), DiagnosticSnapshot.from_message("This source cannot be prepared."),
+        ))
+        (session, _, sources, _, _) = self.make_session(
+            rejected,
+            turns=[[choice("invalid")], [call("report_interpretation_problem", {"explanation": "No executable selection remains."}, "report")]],
+        )
+        outcome = await self.prepare(session)
+        entered = asyncio.Event()
+        original_retire = sources.retire
+
+        async def blocked_retirement():
+            entered.set()
+            await asyncio.Future()
+
+        sources.retire = blocked_retirement
+        running = asyncio.create_task(session.retire())
+        try:
+            await asyncio.wait_for(entered.wait(), 1)
+            running.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await running
+            self.assertTrue(running.cancelled())
+            self.assertEqual("InterpretationFailed", outcome.error.error_type)
+            self.assertIs(outcome.input_diagnostics[0], session._input_diagnostics[0])
+            self.assertFalse(session._retired)
+            self.assertTrue(session._input_diagnostics)
+        finally:
+            sources.retire = original_retire
+            if not running.done():
+                running.cancel()
+                await asyncio.gather(running, return_exceptions=True)
+            await session.retire()
 
     async def test_declared_interpretation_failures_do_not_run_science(self):
         secret = "CONFIGURED_CREDENTIAL_CANARY"
@@ -264,6 +395,7 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsInstance(outcome, AnalysisFailure)
                     self.assertEqual(outcome.code, FailureCode.INTERPRETATION_FAILED)
                     self.assertIs(outcome.reporting, reporting)
+                    self.assertEqual((), outcome.input_diagnostics)
                     self.assertEqual(outcome.error.error_type, "InterpretationFailed")
                     self.assertEqual(calls.invocations, [])
                     self.assertEqual(len(carrier.requests), len(turns))
