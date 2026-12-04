@@ -1,6 +1,6 @@
 {
   "dependency_inputs": {
-    "linux_idmap-0.3.4-py3-none-any.whl": "a1f8aedcf56dd55b52f9224613ac2e92eead12227a599ec931a95da865ee4d75",
+    "linux_idmap-0.3.5-py3-none-any.whl": "460ebada04f33cfdcfda065b3113553948219cfddfb66002b4b8f57833584674",
     "pip-26.2.2-py3-none-any.whl": "fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70",
     "python_socks-3.2.2-py3-none-any.whl": "e0d464617bc24fb9511cf668ce67ea87efdcfec19d60ac149ad301065058f443"
   },
@@ -135,27 +135,27 @@
       "sha256": "f0993400e5e94ab6c22abd4ec7901cd75051c05709d3d104ac7da4f4031e100a",
       "size": 3041
     },
-    "linux_idmap-0.3.4.dist-info/METADATA": {
+    "linux_idmap-0.3.5.dist-info/METADATA": {
       "mode": 420,
-      "sha256": "7034abfe094c7bd37e1f6daf49100e9ff960fea944c17e3a7deadfcfe3023f93",
+      "sha256": "49138cefd127c147e2f57554795dab9d246ee34e0a4bf61f1105e6ca713d6e22",
       "size": 4982
     },
-    "linux_idmap-0.3.4.dist-info/RECORD": {
+    "linux_idmap-0.3.5.dist-info/RECORD": {
       "mode": 420,
-      "sha256": "f72cbb13b755dd43943eaf48c45fb88e560007d7458c9c1a5d1ef4f62093f747",
+      "sha256": "8e29122851867a7557a83d72ad401b5565b8e52ae51c8b8e8637d8e8d59d62ce",
       "size": 1616
     },
-    "linux_idmap-0.3.4.dist-info/WHEEL": {
+    "linux_idmap-0.3.5.dist-info/WHEEL": {
       "mode": 420,
       "sha256": "d7a7dcffd469f39e122dc761683123af4bbae69d1edc5859c6284d81c9c213df",
       "size": 91
     },
-    "linux_idmap-0.3.4.dist-info/entry_points.txt": {
+    "linux_idmap-0.3.5.dist-info/entry_points.txt": {
       "mode": 420,
       "sha256": "2e8e446dd453eb528c7c95d34f92628e353c0a80c821096e97cbaf1673c4303d",
       "size": 60
     },
-    "linux_idmap-0.3.4.dist-info/top_level.txt": {
+    "linux_idmap-0.3.5.dist-info/top_level.txt": {
       "mode": 420,
       "sha256": "8b8b78a28949cf75bdbef6321369638eaed53ca04cc48c26463bb58fcfc801c4",
       "size": 12
@@ -207,8 +207,8 @@
     },
     "linux_idmap/_probe_scope.py": {
       "mode": 420,
-      "sha256": "433a4d4a20d25ae8c11b856a44de7fe9bd28d0edf5ce26a7a4a1a498c6f5b95f",
-      "size": 12824
+      "sha256": "43c9c95620275b57280efeb8627631e4317bfb21fda553ae39a743c0fc1ce809",
+      "size": 13399
     },
     "linux_idmap/_probe_spec.py": {
       "mode": 420,
@@ -686,6 +686,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.15.6",
-  "source_revision": "2e34090ba4511cb729cc0506e3bf0978800e6ec9"
+  "release_version": "0.15.7",
+  "source_revision": "c7355d8dd2d82c90c7d590c945e3e464043f43ab"
 }
