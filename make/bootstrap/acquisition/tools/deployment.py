@@ -383,6 +383,71 @@ def service_probe(rendered, role, image, prefix, application, mounts, *, entrypo
     write_argv(prefix.with_suffix('.volumes'), list(dict.fromkeys(volumes)))
 
 
+def capacity_probe(
+    probe_prefix: str | Path,
+    capacity_request: tuple[str, bytes] | None,
+    application_program: str
+) -> None:
+    """Capture one private request for the existing offline deployment probe.
+
+    Application adapters own the request bytes and Python program; this owner
+    fixes their transport grants. The shell owns execution and retirement.
+    """
+    probe_prefix = Path(probe_prefix)
+
+    if capacity_request is None:
+        write_argv(probe_prefix.with_suffix('.image'), [])
+        write_argv(probe_prefix.with_suffix('.volumes'), [])
+
+        return
+
+    (image_reference, request_bytes) = capacity_request
+    request_path = probe_prefix.with_suffix('.json')
+    request_mount = _probe_mount('bind', str(request_path), '/request.json')
+    request_descriptor = os.open(request_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+
+    with os.fdopen(request_descriptor, 'wb') as request_stream:
+        request_stream.write(request_bytes)
+
+    write_argv(probe_prefix.with_suffix('.image'), [image_reference])
+    write_argv(probe_prefix.with_suffix('.options'), [])
+    write_argv(probe_prefix.with_suffix('.volumes'), [])
+
+    write_argv(
+        probe_prefix.with_suffix('.grants'),
+        [
+            '--read-only',
+            '--cap-drop',
+            'ALL',
+            '--security-opt',
+            'no-new-privileges:true',
+            '--pids-limit',
+            '32',
+            '--cpus',
+            '1',
+            '--memory',
+            '256m',
+            '--tmpfs',
+            '/tmp:rw,nosuid,nodev,noexec,size=16m',
+            '--env',
+            'PROVIDER_CORE_IN_CONTAINER=1',
+            '--env',
+            'PYTHONDONTWRITEBYTECODE=1',
+            '--env',
+            'OPENBLAS_NUM_THREADS=1',
+            '--env',
+            'OMP_NUM_THREADS=1',
+            '--env',
+            'MKL_NUM_THREADS=1',
+            *request_mount,
+            '--entrypoint',
+            'python',
+        ],
+    )
+
+    write_argv(probe_prefix.with_suffix('.application'), ['-B', '-c', application_program, '/request.json'])
+
+
 def _probe_mount(kind, source, target):
     if not all(
         (isinstance(value, str) and value and (',' not in value) and ('\0' not in value))

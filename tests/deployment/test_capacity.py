@@ -1,6 +1,9 @@
 """Capacity requests bind application policy to the selected native source runner."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -9,6 +12,51 @@ from make.capacity import MAXIMUM_CONFIGURATION_BYTES, native_request, projectio
 
 
 class CapacityPlanTests(TestCase):
+    def test_deployment_projection_uses_private_shared_request_transport(self) -> None:
+        """The real planner captures one private request despite a permissive umask."""
+        repository_root = Path(__file__).resolve().parents[2]
+        rendered_path = self.root / 'rendered.json'
+        probe_prefix = self.root / 'projection'
+
+        rendered_path.write_text(json.dumps(self.rendered))
+        (image_reference, expected_request) = projection_request(self.rendered)
+
+        projection_capture = subprocess.run(
+            [
+                sys.executable,
+                '-B',
+                '-c',
+                "import os,runpy;os.umask(0);runpy.run_module('make.deployment',run_name='__main__')",
+                'projection',
+                str(rendered_path),
+                str(probe_prefix),
+            ],
+            cwd=repository_root,
+            env={**os.environ, 'PYTHONPATH': str(repository_root)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(0, projection_capture.returncode, msg=projection_capture.stderr)
+        self.assertEqual(expected_request, probe_prefix.with_suffix('.json').read_bytes())
+        self.assertEqual(0o600, probe_prefix.with_suffix('.json').stat().st_mode & 0o777)
+        self.assertEqual([image_reference.encode()], probe_prefix.with_suffix('.image').read_bytes().split(b'\0')[:-1])
+        worker_grants = probe_prefix.with_suffix('.grants').read_bytes().decode().split('\0')[:-1]
+
+        request_mounts = [
+            worker_grants[argument_index + 1]
+            for (argument_index, worker_grant) in enumerate(worker_grants[:-1])
+            if worker_grant == '--mount'
+        ]
+
+        self.assertEqual(
+            [f'type=bind,src={probe_prefix.with_suffix(".json")},dst=/request.json,readonly'],
+            request_mounts
+        )
+
+        self.assertEqual(b'', probe_prefix.with_suffix('.volumes').read_bytes())
+
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.configuration = self.root / 'selected-provider.toml'

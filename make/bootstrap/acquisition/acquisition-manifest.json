@@ -637,8 +637,8 @@
     },
     "tools/deployment.py": {
       "mode": 420,
-      "sha256": "64d8d770a0b0a68c5e5a3bf81305c394ce2535a295dc4a859a08b5fcb5b2b72b",
-      "size": 15749
+      "sha256": "bccceeadf8591079d53792faaa591aa661bc18638f9b78c2aafab772ca349922",
+      "size": 17841
     },
     "tools/deployment.sh": {
       "mode": 420,
@@ -686,6 +686,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.15.7",
-  "source_revision": "c7355d8dd2d82c90c7d590c945e3e464043f43ab"
+  "release_version": "0.15.8",
+  "source_revision": "4bb73bbe9edb15dfb076bbf7570c07123e57f494"
 }
