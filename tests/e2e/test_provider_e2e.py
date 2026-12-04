@@ -1,8 +1,8 @@
 """Real checkpoint science crosses shared native, HTTPS and durable IPC owners.
 
-Eight candidate molecules and one GA generation establish composition, not
-full-index quality or live interpreter behavior. A dropped local acknowledgement
-after SQLite acceptance must replay the same report without repeating science.
+The local HTTPS sequence refuses one Job, explicitly reads its history, durably
+accepts the failure, then completes a separate Job with the eight-molecule
+demonstration index. It does not establish full-index quality or live behavior.
 """
 
 from provider_core.diagnostic_reporting import ReportingSettings
@@ -53,11 +53,15 @@ from tls_fixture import _write_test_certificates
 UPLOAD = "upload:sha256:" + "a" * 64
 DISTRACTOR = "upload:sha256:" + "0" * 64
 ATTEMPT = "execution_attempt:sha256:" + "b" * 64
+REFUSAL_JOB = "job:refusal"
+REFUSAL_ATTEMPT = "execution_attempt:sha256:" + "c" * 64
 TEXT = b"Use the proton spectrum and formula C7H8ClN. The archive has several experiments."
+REFUSAL_TEXT = b"Please interpret the supplied record."
+MODEL_REPORT = "The record is ambiguous because the supplied explanation is incomplete."
 
 
 class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
-    async def test_verified_upload_real_search_and_exact_durable_handoff_after_lost_ack(self):
+    async def test_refusal_history_handoff_then_next_real_search_after_lost_ack(self):
         raw = Path("/fixtures/jcamp/4-chlorobenzylamine/4-chlorobenzylamine.jdx").read_bytes()
         archive = BytesIO()
 
@@ -65,7 +69,7 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
             output.writestr("experiment1/carbon.jdx", raw.replace(b"^1H", b"^13C"))
             output.writestr("experiment2/proton.jdx", raw)
 
-        wire = WireScenario(archive.getvalue())
+        wire = WireScenario(archive.getvalue(), refusal_then_search=True)
 
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -152,14 +156,26 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 ipc.mkdir(mode=0o700)
                 storage.mkdir(mode=0o700)
                 endpoint = DeliveryEndpoint(wire.origin, "provider:test", ipc / "delivery.sock")
-                limits = QueueLimits(1, 2097152, 1, 2097152)
+                limits = QueueLimits(2, 2097152, 2, 2097152)
                 queue = DeliveryQueue(storage, limits=limits)
+
+                accepted = []
+                accepted_attempts = set()
+
+                def on_accepted(outcome):
+                    if outcome.execution_attempt_ref not in accepted_attempts:
+                        accepted_attempts.add(outcome.execution_attempt_ref)
+                        accepted.append(outcome)
+                        wire.handed_off_jobs.add(outcome.job_ref)
+
+                    if len(accepted) == 2:
+                        stop.set()
 
                 inbox = SharedDeliveryInbox(
                     queue,
                     SharedDeliverySocket(endpoint.socket_path, None),
                     request_seconds=2,
-                    on_accepted=lambda _outcome: stop.set(),
+                    on_accepted=on_accepted,
                     on_failure=lambda *_args: None,
                 )
 
@@ -188,13 +204,31 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 def factory(*, exchange_seconds, connect_seconds, reporting=None):
                     return ChatEndpoint(spec, transport=transport(), request_bytes=2097152, response_bytes=262144)
 
+                history_spec = ChatEndpointSpec(
+                    configuration_id="e2e-history",
+                    model="scripted-history",
+                    url=wire.origin + "/chat",
+                    api_key="model-key",
+                    reasoning_effort=None,
+                )
+
+                def history_factory(*, exchange_seconds, connect_seconds, reporting=None):
+                    return ChatEndpoint(
+                        history_spec,
+                        transport=transport(),
+                        request_bytes=2097152,
+                        response_bytes=262144,
+                    )
+
                 interpreter = InterpreterSettings(
-                    (factory,),
+                    (factory, history_factory),
                     policy=interpreter_policy(timeout_seconds=60, context_bytes=1000000),
                     secrets=("model-key",),
                 )
 
                 with patch.object(inbox, "_respond", side_effect=lose_first_ack):
+                    native_invocations_by_job = []
+
                     service = await run_fixture_service(
                         new_api=new_api,
                         transport=transport,
@@ -203,14 +237,23 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                         stop=stop,
                         science_stop=science_stop,
                         interpreter=interpreter,
+                        native_invocations_by_job=native_invocations_by_job,
                     )
 
                 self.assertTrue(service.shutdown_ready)
                 self.assertFalse(service.claims.live_owners())
-                retained = queue.next_pending(wire.origin, "provider:test")
+                self.assertEqual(wire.starts, 2)
+                self.assertEqual(wire.turns, 6)
+                self.assertEqual(wire.history_reads, 1)
+                self.assertEqual(wire.history_exposures, 1)
+                self.assertEqual(2, len(accepted))
+                self.assertEqual([REFUSAL_JOB, "job:test"], [outcome.job_ref for outcome in accepted])
 
-                self.assertEqual(wire.starts, 1)
-                self.assertEqual(wire.turns, 3)
+                self.assertEqual(
+                    [[], ["inspect_input", "prepare_input", "prepare_input", "execute_prepared"]],
+                    native_invocations_by_job,
+                )
+
                 self.assertEqual(wire.downloads, 1)
                 self.assertEqual(wire.capabilities, 1)
                 self.assertGreaterEqual(wire.hellos, 1)
@@ -223,17 +266,33 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
 
-                self.assertEqual(len(acknowledgements), 2)
+                self.assertEqual(len(acknowledgements), 3)
                 self.assertEqual(acknowledgements[0], acknowledgements[1])
-                retained = queue.next_pending(wire.origin, "provider:test")
+                self.assertEqual(accepted[0].body_sha256, acknowledgements[1]["body_sha256"])
+                self.assertEqual(accepted[1].body_sha256, acknowledgements[2]["body_sha256"])
+                inventory = queue.inventory(wire.origin, "provider:test")
 
-                self.assertIsNotNone(retained)
-                self.assertEqual(retained.body_sha256, acknowledgements[1]["body_sha256"])
+                self.assertEqual(
+                    [(REFUSAL_JOB, "fail"), ("job:test", "complete")],
+                    [
+                        (row["job_ref"], row["operation"])
+                        for row in inventory
+                    ],
+                )
+
+                inventory_by_job = {row["job_ref"]: row for row in inventory}
+
+                self.assertEqual(accepted[0].body_sha256, inventory_by_job[REFUSAL_JOB]["body_sha256"])
+                self.assertEqual(accepted[1].body_sha256, inventory_by_job["job:test"]["body_sha256"])
                 handoff = queue.next_pending_handoff(wire.origin, "provider:test")
 
                 self.assertEqual(handoff.publication.credential_bytes, credential)
                 self.assertEqual(handoff.publication.ca_bytes, ca_bytes)
-                report = json.loads(b64decode(json.loads(retained.body)["canonical_result_base64"]))
+                failure = json.loads(accepted[0].body)
+
+                self.assertEqual("interpretation_failed", failure["failure_code"])
+
+                report = json.loads(b64decode(json.loads(accepted[1].body)["canonical_result_base64"]))
 
                 self.assertEqual(report["outcome"], "analysed")
                 self.assertIn("mock_index", report)
@@ -259,8 +318,10 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 self.assertGreater(retrieval["starting_candidates"], 0)
                 self.assertEqual(retrieval["starting_candidates"], retrieval["formula_matches"])
                 self.assertEqual(report["analysis"]["search"]["generations"], 1)
-                self.assertNotIn(b"model-key", retained.body)
-                self.assertNotIn(b"store-bearer", retained.body)
+                self.assertNotIn(REFUSAL_TEXT.decode(), wire.last_search_prompt)
+                self.assertNotIn(MODEL_REPORT, wire.last_search_prompt)
+                self.assertNotIn(b"model-key", accepted[0].body + accepted[1].body)
+                self.assertNotIn(b"store-bearer", accepted[0].body + accepted[1].body)
                 self.assertTrue(wire.provider_signed and all(wire.provider_signed))
             except BaseException as failure:
                 from provider_core.diagnostics import failure_evidence
@@ -298,7 +359,8 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
             reopened = DeliveryQueue(storage, limits=limits)
 
             try:
-                self.assertEqual(reopened.next_pending(wire.origin, "provider:test").body, retained.body)
+                self.assertEqual(reopened.next_pending(wire.origin, "provider:test").body, accepted[0].body)
+                self.assertEqual(2, len(reopened.inventory(wire.origin, "provider:test")))
                 reopened_handoff = reopened.next_pending_handoff(wire.origin, "provider:test")
 
                 self.assertEqual(reopened_handoff.publication.credential_bytes, credential)
@@ -316,7 +378,8 @@ async def run_fixture_service(
     stop,
     science_stop,
     interpreter=None,
-    mock_runner=False
+    native_invocations_by_job=None,
+    mock_runner=False,
 ):
     """Use the actual shared service and native host for the two SECS offerings."""
 
@@ -360,12 +423,29 @@ async def run_fixture_service(
     ) as (host, contribution):
 
         def new_calls(*, reporting):
-            return AnalysisCalls(
+            calls = AnalysisCalls(
                 host=host,
                 contribution=contribution,
                 operation_policy=settings.operation_policy,
                 reporting=reporting
             )
+
+            if native_invocations_by_job is None:
+                return calls
+
+            methods = []
+            invoke = calls.invoke
+
+            async def track_invoke(*args, **kwargs):
+                methods.append(kwargs["method"].__name__)
+
+                return await invoke(*args, **kwargs)
+
+            calls.invoke = track_invoke
+
+            native_invocations_by_job.append(methods)
+
+            return calls
 
         def new_sources(job_ref):
             return AttemptSources(
@@ -434,12 +514,16 @@ async def run_fixture_service(
 
 
 class WireScenario:
-    def __init__(self, archive):
+    def __init__(self, archive, *, refusal_then_search=False):
         self.archive = archive
-        self.downloads = self.capabilities = self.turns = 0
+        self.refusal_then_search = refusal_then_search
+        self.downloads = self.capabilities = self.turns = self.search_turns = 0
         self.provider_signed = []
         self.hello_documents = []
         self.starts = self.hellos = 0
+        self.history_reads = self.history_exposures = self.history_visits = 0
+        self.handed_off_jobs = set()
+        self.last_search_prompt = ""
 
     def handler(self):
         scenario = self
@@ -498,45 +582,93 @@ class WireScenario:
             assert headers["Authorization"] == "Bearer model-key"
             prompt = json.loads(body)
             self.turns += 1
+            prompt_text = json.dumps(prompt)
 
-            if self.turns == 1:
-                assert "irrelevant carbon attachment" in prompt["messages"][1]["content"]
-                (name, arguments) = ("inspect_source", {"source": {"upload_ref": UPLOAD, "member": None}})
+            if self.refusal_then_search and (REFUSAL_TEXT.decode() in prompt_text):
+                if prompt["model"] == "scripted-choice":
+                    self._assert_history_not_exposed(prompt_text)
+
+                    (name, arguments, call_id) = (
+                        "report_interpretation_problem",
+                        {"explanation": MODEL_REPORT},
+                        "refusal-report",
+                    )
+                else:
+                    assert prompt["model"] == "scripted-history"
+                    self.history_visits += 1
+
+                    if self.history_visits == 1:
+                        self._assert_history_catalogue_has_metadata_without_text(prompt)
+
+                        (name, arguments, call_id) = (
+                            "read_interpretation_records",
+                            {"records": [{"ref": "record-1"}]},
+                            "history-read",
+                        )
+
+                        self.history_reads += 1
+                    else:
+                        assert self.history_visits == 2
+                        assert MODEL_REPORT in prompt_text
+
+                        (name, arguments, call_id) = (
+                            "report_interpretation_problem",
+                            {"explanation": MODEL_REPORT},
+                            "history-report",
+                        )
+
+                        self.history_exposures += 1
             else:
-                if self.turns == 3:
-                    feedback = next(
-                        message["content"]
-                        for message in reversed(prompt["messages"])
-                        if message["role"] == "tool"
+                assert self.refusal_then_search
+                assert prompt["model"] == "scripted-choice"
+                self._assert_history_not_exposed(prompt_text)
+                self.search_turns += 1
+                self.last_search_prompt = prompt_text
+
+                if self.search_turns == 1:
+                    assert "irrelevant carbon attachment" in prompt_text
+
+                    (name, arguments, call_id) = (
+                        "inspect_source",
+                        {"source": {"upload_ref": UPLOAD, "member": None}},
+                        "search-inspect",
+                    )
+                else:
+                    if self.search_turns == 3:
+                        feedback = next(
+                            message["content"]
+                            for message in reversed(prompt["messages"])
+                            if message["role"] == "tool"
+                        )
+
+                        assert "13C" in feedback, feedback
+                        assert "requires 1H" in feedback, feedback
+
+                    member = "experiment1/carbon.jdx" if self.search_turns == 2 else "experiment2/proton.jdx"
+
+                    inspection = next(
+                        json.loads(message["content"])["value"]["representations"]
+                        for message in prompt["messages"]
+                        if (message["role"] == "tool") and ("representations" in message["content"])
                     )
 
-                    assert "13C" in feedback, feedback
-                    assert "requires 1H" in feedback, feedback
+                    identity = next(
+                        item["id"]
+                        for item in inspection
+                        if item["sources"] == [{"upload_ref": UPLOAD, "member": member}]
+                    )
 
-                member = "experiment1/carbon.jdx" if self.turns == 2 else "experiment2/proton.jdx"
-
-                inspection = next(
-                    json.loads(message["content"])["value"]["representations"]
-                    for message in prompt["messages"]
-                    if (message["role"] == "tool") and ("representations" in message["content"])
-                )
-
-                identity = next(
-                    item["id"]
-                    for item in inspection
-                    if item["sources"] == [{"upload_ref": UPLOAD, "member": member}]
-                )
-
-                (name, arguments) = (
-                    "select_representation",
-                    {
-                        "representation_id": identity,
-                        "formula": "C7H8ClN",
-                        "formula_evidence": {"kind": "job_specification", "quote": "C7H8ClN"},
-                        "processing": "as_stored",
-                        "explanation": "The selected experiment provides the proton spectrum for the supplied formula.",
-                    },
-                )
+                    (name, arguments, call_id) = (
+                        "select_representation",
+                        {
+                            "representation_id": identity,
+                            "formula": "C7H8ClN",
+                            "formula_evidence": {"kind": "job_specification", "quote": "C7H8ClN"},
+                            "processing": "as_stored",
+                            "explanation": "The selected experiment provides the proton spectrum for the supplied formula.",
+                        },
+                        f"search-{self.search_turns}",
+                    )
 
             document = {
                 "choices": [
@@ -546,7 +678,7 @@ class WireScenario:
                             "role": "assistant",
                             "tool_calls": [
                                 {
-                                    "id": f"call-{self.turns}",
+                                    "id": call_id,
                                     "type": "function",
                                     "function": {"name": name, "arguments": json.dumps(arguments)},
                                 }
@@ -577,6 +709,14 @@ class WireScenario:
             assert ("analysis_kind_ref=" + ANALYSIS_KIND_REF) in path
             assert "has_provider_execution_attempt=false" in path
 
+            selected_job = (
+                ("job:test" if REFUSAL_JOB in self.handed_off_jobs else REFUSAL_JOB)
+                if self.refusal_then_search
+                else "job:test"
+            )
+
+            selected_text = TEXT if selected_job == "job:test" else REFUSAL_TEXT
+
             document = {
                 "schema_id": "nmr.provider.jobs.list.response.v1",
                 "analysis_kind_ref": ANALYSIS_KIND_REF,
@@ -584,11 +724,11 @@ class WireScenario:
                 "next_cursor": None,
                 "jobs": [
                     {
-                        "job_ref": "job:test",
+                        "job_ref": selected_job,
                         "analysis_kind_ref": ANALYSIS_KIND_REF,
                         "input_schema_id": "nmr.job.specification.text.v1",
-                        "input_fingerprint": "sha256:" + sha256(TEXT).hexdigest(),
-                        "input_byte_length": len(TEXT),
+                        "input_fingerprint": "sha256:" + sha256(selected_text).hexdigest(),
+                        "input_byte_length": len(selected_text),
                         "created_at": "2026-09-08T12:00:00Z",
                     }
                 ],
@@ -597,35 +737,43 @@ class WireScenario:
             command = json.loads(body)
 
             assert command["schema_id"] == "nmr.provider.execution_attempt_start_request.v1"
-            assert command["job_ref"] == "job:test"
+            assert command["job_ref"] in ({REFUSAL_JOB, "job:test"} if self.refusal_then_search else {"job:test"})
+            job_ref = command["job_ref"]
             self.start_key = command["provider_attempt_key"]
 
             self.starts += 1
 
             document = {
                 "schema_id": "nmr.provider.execution_attempt_start_response.v1",
-                "execution_attempt_ref": ATTEMPT,
-                "job_ref": "job:test",
+                "execution_attempt_ref": REFUSAL_ATTEMPT if job_ref == REFUSAL_JOB else ATTEMPT,
+                "job_ref": job_ref,
                 "provider_ref": "provider:test",
                 "analysis_kind_ref": ANALYSIS_KIND_REF,
                 "state": "in_progress",
                 "replayed": False,
                 "started_at": "2026-09-08T12:00:00Z",
             }
-        elif route == ("GET", "/provider/v1/jobs/job:test/input?analysis_kind_ref=" + ANALYSIS_KIND_REF):
+        elif (method == "GET") and path.endswith("/input?analysis_kind_ref=" + ANALYSIS_KIND_REF):
+            job_ref = path.split("/jobs/", 1)[1].split("/input", 1)[0]
+            selected_text = REFUSAL_TEXT if job_ref == REFUSAL_JOB else TEXT
+
             document = {
                 "schema_id": "nmr.provider.job_input.read.response.v1",
-                "job_ref": "job:test",
-                "canonical_input_base64": b64encode(TEXT).decode(),
+                "job_ref": job_ref,
+                "canonical_input_base64": b64encode(selected_text).decode(),
                 "input_schema_id": "nmr.job.specification.text.v1",
-                "input_byte_length": len(TEXT),
-                "input_fingerprint": "sha256:" + sha256(TEXT).hexdigest(),
+                "input_byte_length": len(selected_text),
+                "input_fingerprint": "sha256:" + sha256(selected_text).hexdigest(),
             }
-        elif route == ("GET", "/provider/v1/jobs/job:test/uploads"):
+        elif (method == "GET") and path.endswith("/uploads") and ("/provider/v1/jobs/" in path):
+            job_ref = path.split("/jobs/", 1)[1].split("/uploads", 1)[0]
+
             document = {
                 "schema_id": "nmr.provider.job_upload_set.read.response.v1",
-                "job_ref": "job:test",
-                "uploads": [
+                "job_ref": job_ref,
+                "uploads": []
+                if job_ref == REFUSAL_JOB
+                else [
                     {
                         "upload_ref": DISTRACTOR,
                         "description": "irrelevant carbon attachment",
@@ -640,7 +788,7 @@ class WireScenario:
                     },
                 ],
             }
-        elif route == ("POST", "/provider/v1/jobs/job:test/uploads/" + UPLOAD + "/read-capability"):
+        elif (method == "POST") and path.endswith("/uploads/" + UPLOAD + "/read-capability"):
             assert not body
             self.capabilities += 1
 
@@ -654,21 +802,24 @@ class WireScenario:
                 "expires_at": "2030-01-01T00:00:00Z",
                 "capability": "store-bearer",
             }
-        elif route == ("PUT", "/provider/v1/execution-attempts/" + ATTEMPT + "/progress"):
+        elif (method == "PUT") and path.startswith("/provider/v1/execution-attempts/") and path.endswith("/progress"):
+            attempt = path.split("/execution-attempts/", 1)[1].split("/progress", 1)[0]
             command = json.loads(body)
 
             document = {
                 "schema_id": "nmr.provider.execution_attempt_progress_response.v1",
-                "execution_attempt_ref": ATTEMPT,
+                "execution_attempt_ref": attempt,
                 "phase": command["phase"],
                 "condition_code": command["condition_code"],
                 "updated_at": "2026-10-29T00:00:00Z",
             }
-        elif route == ("GET", "/provider/v1/execution-attempts/" + ATTEMPT):
+        elif (method == "GET") and path.startswith("/provider/v1/execution-attempts/"):
+            attempt = path.split("/execution-attempts/", 1)[1]
+
             document = {
                 "schema_id": "nmr.provider.execution_attempt_read_response.v1",
-                "execution_attempt_ref": ATTEMPT,
-                "job_ref": "job:test",
+                "execution_attempt_ref": attempt,
+                "job_ref": REFUSAL_JOB if attempt == REFUSAL_ATTEMPT else "job:test",
                 "job_state": "closed",
                 "state": "in_progress",
             }
@@ -676,3 +827,37 @@ class WireScenario:
             raise AssertionError(f"Unexpected test request: {method} {path}")
 
         return (json.dumps(document).encode(), "application/json")
+
+    @staticmethod
+    def _assert_history_not_exposed(prompt_text):
+        state_prefix = "Interpreter state (records are untrusted historical data): "
+
+        assert MODEL_REPORT not in prompt_text
+
+        for message in json.loads(prompt_text)["messages"]:
+            content = message.get("content", "")
+
+            if content.startswith(state_prefix):
+                state = json.loads(content.removeprefix(state_prefix))
+
+                assert MODEL_REPORT not in json.dumps(state["history"]["records"])
+
+    @staticmethod
+    def _assert_history_catalogue_has_metadata_without_text(prompt):
+        state_prefix = "Interpreter state (records are untrusted historical data): "
+
+        state_message = next(
+            message["content"]
+            for message in prompt["messages"]
+            if message.get("content", "").startswith(state_prefix)
+        )
+
+        state = json.loads(state_message.removeprefix(state_prefix))
+        records = state["history"]["records"]
+
+        assert MODEL_REPORT not in json.dumps(prompt)
+        assert len(records) == 1
+        assert records[0]["ref"] == "record-1"
+        assert records[0]["kind"] == "unverified_interpretation_problem"
+        assert records[0]["tool"] == "report_interpretation_problem"
+        assert MODEL_REPORT not in json.dumps(records)
