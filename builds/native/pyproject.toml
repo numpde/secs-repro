@@ -5,7 +5,7 @@ requires-python = "==3.14.10"
 dependencies = [
     # Preserve this installation environment while migrating its build tool.
     "annotated-types==0.8.0",
-    "provider-core==0.15.4",
+    "provider-core==0.15.6",
     "pydantic==2.14.3",
     "pydantic-core==2.50.4",
     "typing-extensions==4.16.0",
@@ -16,5 +16,5 @@ dependencies = [
 index = "https://pypi.org/simple"
 
 [tool.wheelhouse.sources]
-provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/454facc1175b60fe53fe8be9e1096956fb20cc0f/simple/provider-core.html"}
+provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/3fff46da04252f7bfe9d8a6fd1ffacb803af949f/simple/provider-core.html"}
 nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/874d4448df97ed47ae5a86864eb088948709628f/simple/nmr-diagnostics.html"}
