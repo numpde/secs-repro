@@ -95,15 +95,17 @@ def _remaining(deadline: float, operation: str) -> float:
     return remaining
 
 
-def receive_headers(client: socket.socket) -> tuple[bytes, bytes]:
+def receive_headers(client: socket.socket, *, deadline: float | None = None) -> tuple[bytes, bytes]:
     """Return the complete header including its terminator and any received body.
 
-    One absolute 30-second budget covers every fragment. The byte limit covers
+    One absolute 30-second budget covers every fragment; a caller deadline can
+    shorten that budget but cannot extend it. The byte limit covers
     only the header. Body bytes received with its final fragment remain
     available to the forwarding caller. EOF before the header
     completes raises ConnectionError; an oversized header raises ValueError.
     """
-    deadline = time.monotonic() + HEADER_SECONDS
+    header_deadline = time.monotonic() + HEADER_SECONDS
+    deadline = header_deadline if deadline is None else min(deadline, header_deadline)
     request_buffer = bytearray()
 
     while True:
@@ -140,6 +142,7 @@ def _dns_servers(resolver_file: pathlib.Path | None = None, *, interface: str) -
         resolver_paths = (resolver_file,)
     else:
         resolver_paths = (pathlib.Path("/run/systemd/resolve/resolv.conf"), pathlib.Path("/etc/resolv.conf"))
+
         if interface == "system":
             # Honor the configured system stub instead of bypassing its routing.
             resolver_paths = tuple(reversed(resolver_paths))
@@ -158,7 +161,7 @@ def _dns_servers(resolver_file: pathlib.Path | None = None, *, interface: str) -
             except ValueError:
                 continue
 
-            if (address.version == 4) and (interface == "system" or not address.is_loopback):
+            if (address.version == 4) and ((interface == "system") or (not address.is_loopback)):
                 servers.append(str(address))
 
         if servers:
@@ -226,6 +229,7 @@ def resolve_ipv4_bound(
             server = str(ipaddress.IPv4Address(server))
         except (TypeError, ValueError) as cause:
             raise ProxyResolutionFailed("Configured DNS server must be a literal IPv4 address.") from cause
+
         try:
             _remaining(deadline, "DNS resolution")
         except TimeoutError as expired:
@@ -241,6 +245,7 @@ def resolve_ipv4_bound(
             for _ in range(16):
                 if current_dns_name in visited:
                     alias_hop_count = len(visited)
+
                     raise dns.DNSResponseRejected(f"DNS alias chain repeats a name after {alias_hop_count=}.")
 
                 visited.add(current_dns_name)
@@ -257,13 +262,19 @@ def resolve_ipv4_bound(
             errors.append(f"{server = }: response contains no requested IPv4 address")
         except (OSError, UnicodeError, ValueError) as error:
             query_error_type = type(error).__name__
+
             errors.append(f"{server=}: {query_error_type=}")
             failures.append(error)
 
     # silent-defaults: allow-contract -- Distinguish failed DNS queries from completed replies containing no IPv4 address; neither outcome selects another route.
-    reason = "the configured DNS queries failed" if failures else "the configured resolvers did not return an IPv4 address"
+    reason = (
+        "the configured DNS queries failed" if failures else "the configured resolvers did not return an IPv4 address"
+    )
 
-    failure = ProxyResolutionFailed(f"Cannot resolve proxy destination on the selected interface: {reason = }.", failures)
+    failure = ProxyResolutionFailed(
+        f"Cannot resolve proxy destination on the selected interface: {reason = }.",
+        failures
+    )
 
     # Notes are part of ordinary tracebacks. Preserve original query failures
     # separately; only resolver identities and code-owned summaries belong here.
@@ -354,7 +365,9 @@ def relay(left: socket.socket, right: socket.socket) -> None:
                 # Keep the native exception and its traceback. The relay knows
                 # direction and operation, but cannot infer HTTP acceptance
                 # from encrypted bytes or claim a failed write delivered none.
-                error.add_note(OperatorNote(f"Proxy relay {direction = }: could not {operation = }; delivery may be partial."))
+                error.add_note(
+                    OperatorNote(f"Proxy relay {direction = }: could not {operation = }; delivery may be partial.")
+                )
 
                 raise
 
@@ -449,13 +462,13 @@ class ProxyHandler(socketserver.BaseRequestHandler):
 class ConnectionAdmission:
     """Bound active connections while allowing the owner to change the limit."""
 
-    def __init__(self, max_connections):
+    def __init__(self, max_connections: int) -> None:
         self._lock = threading.Lock()
         self._active_connection_count = 0
 
         self.set_limit(max_connections)
 
-    def set_limit(self, max_connections):
+    def set_limit(self, max_connections: int) -> None:
         require_type(max_connections, int)
 
         if not (max_connections > 0):
@@ -464,7 +477,7 @@ class ConnectionAdmission:
         with self._lock:
             self._connection_limit = max_connections
 
-    def acquire(self):
+    def acquire(self) -> bool:
         with self._lock:
             if self._active_connection_count >= self._connection_limit:
                 return False
@@ -473,11 +486,11 @@ class ConnectionAdmission:
 
             return True
 
-    def load(self):
+    def load(self) -> tuple[int, int]:
         with self._lock:
             return (self._active_connection_count, self._connection_limit)
 
-    def release(self):
+    def release(self) -> None:
         with self._lock:
             if self._active_connection_count == 0:
                 raise RuntimeError(f"{self._active_connection_count=} should be positive")
@@ -513,7 +526,7 @@ class ProxyServer(socketserver.ThreadingTCPServer):
 
         self.start_reserved_request(request, client_address)
 
-    def start_reserved_request(self, request, client_address):
+    def start_reserved_request(self, request: socket.socket, client_address: tuple[str, int] | str | bytes) -> None:
         """Transfer an already reserved slot to a worker, or release it on failure."""
 
         try:
@@ -642,7 +655,9 @@ def publish_readiness(ready_file, content):
             # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L406-L410
             # silent-defaults: allow-contract -- Report the observed publication outcome independently of failed temporary-alias cleanup; proof=repository_checks/test_proxy_posture.py::ImageBuildProxyWorkerTests.test_readiness_publication_failure_survives_temporary_cleanup_failure
             outcome = (
-                "Readiness was published; serving will continue." if published else "Readiness publication did not complete."
+                "Readiness was published; serving will continue."
+                if published
+                else "Readiness publication did not complete."
             )
 
             sys.stderr.write(f"{outcome = } Cannot confirm temporary readiness cleanup at {temporary = }.\n")
@@ -656,7 +671,14 @@ def main() -> None:
     The launcher grants the worker only the relay's networkless namespace.
     """
     parser = argparse.ArgumentParser()
-    parser.add_argument("--log-level", choices=tuple(logging.getLevelNamesMapping()), default=DEFAULT_LOG_LEVEL, help="Severity for this proxy's own logs.")
+
+    parser.add_argument(
+        "--log-level",
+        choices=tuple(logging.getLevelNamesMapping()),
+        default=DEFAULT_LOG_LEVEL,
+        help="Severity for this proxy's own logs.",
+    )
+
     upstream = parser.add_mutually_exclusive_group(required=True)
 
     upstream.add_argument("--interface")
@@ -664,13 +686,19 @@ def main() -> None:
     listener = parser.add_mutually_exclusive_group(required=True)
 
     listener.add_argument("--port", type=int, help="Listener port; 0 asks the kernel to choose a free port.")
-    listener.add_argument("--unix-socket", type=pathlib.Path, help="Private Unix listener; an existing path is never replaced.")
+
+    listener.add_argument(
+        "--unix-socket",
+        type=pathlib.Path,
+        help="Private Unix listener; an existing path is never replaced."
+    )
+
     parser.add_argument("--ready-file", type=pathlib.Path, required=True)
 
     parser.add_argument(
         "--resolver-file",
         type=pathlib.Path,
-        help="Captured DNS configuration; no fallback to host or container resolvers."
+        help="Captured DNS configuration; no fallback to host or container resolvers.",
     )
 
     args = parser.parse_args()

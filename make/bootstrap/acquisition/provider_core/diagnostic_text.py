@@ -259,6 +259,23 @@ def require_logging_namespaces(namespaces):
     return tuple(configured_namespaces.items())
 
 
+def namespace_logging_threshold(
+    name: str,
+    default_threshold: int,
+    namespace_thresholds: tuple[tuple[str, int], ...],
+) -> int:
+    """Select the longest dotted namespace without depending on input order."""
+    threshold = default_threshold
+    matched_length = -1
+
+    for (namespace, namespace_threshold) in namespace_thresholds:
+        if (len(namespace) > matched_length) and ((name == namespace) or name.startswith(namespace + ".")):
+            threshold = namespace_threshold
+            matched_length = len(namespace)
+
+    return threshold
+
+
 class _NamespaceLoggingHandler(logging.StreamHandler):
     """Own the process thresholds and restore only the logger levels we set."""
 
@@ -290,13 +307,7 @@ class _NamespaceLoggingHandler(logging.StreamHandler):
         self.previous_levels = tuple(previous_levels)
 
     def filter(self, record):
-        threshold = self.default_threshold
-
-        for (namespace, namespace_threshold) in self.namespace_thresholds:
-            if (record.name == namespace) or record.name.startswith(namespace + "."):
-                threshold = namespace_threshold
-
-                break
+        threshold = namespace_logging_threshold(record.name, self.default_threshold, self.namespace_thresholds)
 
         return (record.levelno >= threshold) and super().filter(record)
 

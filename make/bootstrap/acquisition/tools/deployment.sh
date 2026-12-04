@@ -50,6 +50,23 @@ _deployment_work() { python3 -B "$deployment_tools/work.py" --root "$root" "$@";
 _deployment_client() { controller_native 'deployment client' untimed stdio "${engine[@]}" "$@"; }
 _deployment_facts() { deployment_plan python3 -B "$deployment_tools/deployment.py" "$@"; }
 
+_deployment_snapshot() {
+    local phase=$1
+    local prefix="$run/logs/containers.$phase"
+    local -a selected
+    _deployment_client "${compose[@]}" ps --all --quiet > "$prefix.ids" 2> "$prefix.ps.log"
+    mapfile -t selected < "$prefix.ids"
+    if [[ ${#selected[@]} != 0 ]]; then
+        _deployment_client container inspect --format \
+            '{"id":{{json .Id}},"working_dir":{{json (index .Config.Labels "com.docker.compose.project.working_dir")}},"project":{{json (index .Config.Labels "com.docker.compose.project")}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"name":{{json .Name}},"image":{{json .Image}},"status":{{json .State.Status}},"running":{{json .State.Running}},"exit_code":{{json .State.ExitCode}},"restarts":{{json .RestartCount}},"started_at":{{json .State.StartedAt}},"health":{{with (index .State "Health")}}{{json .Status}}{{else}}null{{end}}}' \
+            "${selected[@]}" > "$prefix.jsonl.partial" 2> "$prefix.inspect.log"
+    else
+        : > "$prefix.jsonl.partial"
+    fi
+    # An interrupted observation stays partial, even if Compose already succeeded.
+    mv -- "$prefix.jsonl.partial" "$prefix.jsonl"
+}
+
 _deployment_finish() {
     local status=$? cleanup_status
     trap - EXIT
@@ -59,6 +76,9 @@ _deployment_finish() {
             cleanup_status=$?
             if [[ $status == 0 ]]; then status=$cleanup_status; fi
         fi
+    fi
+    if "$completed" && [[ $status != 0 ]]; then
+        printf 'Compose %s completed. Later deployment logging or client cleanup failed (status %s); inspect the retained deployment logs.\n' "$operation" "$status" >&2
     fi
     if [[ -n $run ]]; then
         if "$inference_retirement_confirmed" && ! "$probe_pending" && ! "$mutation_pending"; then
@@ -117,16 +137,8 @@ deployment_run() {
         deployment_admit "$root" "$run/inputs/rendered.json" "$run" "$endpoint" "$revision"
     fi
 
-    _deployment_client "${compose[@]}" ps --all --quiet > "$run/inputs/containers.txt" 2> "$run/logs/ps.log"
-    mapfile -t containers < "$run/inputs/containers.txt"
-    if [[ ${#containers[@]} != 0 ]]; then
-        _deployment_client container inspect --format \
-            '{"id":{{json .Id}},"working_dir":{{json (index .Config.Labels "com.docker.compose.project.working_dir")}},"project":{{json (index .Config.Labels "com.docker.compose.project")}},"service":{{json (index .Config.Labels "com.docker.compose.service")}}}' \
-            "${containers[@]}" > "$run/inputs/containers.jsonl" 2> "$run/logs/inspect.log"
-    else
-        : > "$run/inputs/containers.jsonl"
-    fi
-    _deployment_facts inventory "$root" "$run/inputs/rendered.json" "$run/inputs/containers.jsonl" "$run/inputs/provider.argv"
+    _deployment_snapshot before
+    _deployment_facts inventory "$root" "$run/inputs/rendered.json" "$run/logs/containers.before.jsonl" "$run/inputs/provider.argv"
     mapfile -d '' -t providers < "$run/inputs/provider.argv"
     for provider in "${providers[@]}"; do
         mutation_pending=true
@@ -146,5 +158,6 @@ deployment_run() {
     printf '0\n' > "$run/logs/$operation.exit-status"
     printf '{"operation":"%s","compose_completed":true}\n' "$operation" > "$run/deployment.json"
     completed=true
+    _deployment_snapshot after
     exit 0
 }
