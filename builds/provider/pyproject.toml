@@ -21,14 +21,14 @@ dependencies = [
     "typing-extensions==4.16.0",
     "tomli-w==1.2.0",
     "typing-inspection==0.4.5",
-    "provider-core[api]==0.15.3",
+    "provider-core[api]==0.15.4",
 ]
 
 [tool.wheelhouse]
 index = "https://pypi.org/simple"
 
 [tool.wheelhouse.sources]
-provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/0e4626222b1d882959bd3e5a4cddd42106dc38aa/simple/provider-core.html"}
+provider-core = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/454facc1175b60fe53fe8be9e1096956fb20cc0f/simple/provider-core.html"}
 
 nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/bc2c0e127c2999923c4a82d7b3e9d53d0cea31e8/simple/nmr-input.html"}
 nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/874d4448df97ed47ae5a86864eb088948709628f/simple/nmr-diagnostics.html"}
