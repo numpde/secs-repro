@@ -120,9 +120,7 @@ class InterpretationSession:
             if isinstance(action, InterpretationProblem):
                 report = InterpretationProblemReport(action.explanation)
 
-                raise ModelReportedInterpretationProblem(
-                    model_summary="The model could not establish an executable spectrum and formula."
-                ) from report
+                raise ModelReportedInterpretationProblem(model_summary=action.explanation) from report
 
             return ToolFinished(await prepare(action))
 

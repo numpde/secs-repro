@@ -18,12 +18,12 @@ from provider_core.interpreter import ModelWindowExpired
 from provider_core.chat_errors import ChatFailed
 
 
-def call(name, arguments):
+def call(name, arguments, identity="one"):
     return {
         "role": "assistant",
         "tool_calls": [
             {
-                "id": "one",
+                "id": identity,
                 "type": "function",
                 "function": {
                     "name": name,
@@ -40,19 +40,105 @@ class Endpoint:
 
     def __init__(self, response):
         self.response = response
+        self.responses = iter(response if isinstance(response, list) else [response])
         self.retired = False
         self.requests = []
 
     async def complete(self, messages, tools, *, not_after):
         self.requests.append(messages)
 
-        return self.response
+        return next(self.responses)
 
     async def retire(self):
         self.retired = True
 
 
 class SharedInterpreterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_report_explanation_is_available_only_through_history_read(self):
+        explanation = "FOREIGN_SOURCE_CANARY lacks a complete multiplicity assignment."
+        first = Endpoint(call("report_interpretation_problem", {"explanation": explanation}, "report"))
+
+        second = Endpoint(
+            [
+                call("read_interpretation_records", {"records": [{"ref": "record-1"}]}, "read"),
+                call(
+                    "select_representation",
+                    {
+                        "representation_id": "spectrum",
+                        "formula": "C2H6O",
+                        "formula_evidence": {"kind": "job_specification", "quote": "C2H6O"},
+                        "processing": "as_stored",
+                        "explanation": "The proton spectrum.",
+                    },
+                    "select",
+                ),
+            ]
+        )
+
+        def factory(endpoint):
+            return lambda **_settings: endpoint
+
+        policy = interpreter_policy(timeout_seconds=5, context_bytes=1000000)
+        settings = InterpreterSettings((factory(first), factory(second)), policy=policy, secrets=())
+
+        session = InterpretationSession(
+            settings,
+            "Find C2H6O",
+            (),
+            None,
+            deadline=monotonic() + 5,
+            reporting=ReportingSettings(),
+        )
+
+        async def prepare(choice):
+            return choice
+
+        self.assertIsInstance(await session.run(prepare), SelectedRepresentation)
+        self.assertEqual(2, len(second.requests))
+        self.assertNotIn(explanation, json.dumps(second.requests[0]))
+        self.assertIn(explanation, json.dumps(second.requests[1]))
+        self.assertTrue(first.retired)
+        self.assertTrue(second.retired)
+
+        next_endpoint = Endpoint(
+            call(
+                "select_representation",
+                {
+                    "representation_id": "other-spectrum",
+                    "formula": "CH4",
+                    "formula_evidence": {"kind": "job_specification", "quote": "CH4"},
+                    "processing": "as_stored",
+                    "explanation": "A different job.",
+                },
+            )
+        )
+
+        next_session = InterpretationSession(
+            InterpreterSettings(
+                (factory(next_endpoint),),
+                policy=policy,
+                secrets=(),
+            ),
+            "Other source: CH4; OTHER_JOB_CANARY",
+            (),
+            None,
+            deadline=monotonic() + 5,
+            reporting=ReportingSettings(),
+        )
+
+        self.assertIsInstance(await next_session.run(prepare), SelectedRepresentation)
+        self.assertNotIn(explanation, json.dumps(next_endpoint.requests))
+
+        state_message = next(
+            message["content"]
+            for message in next_endpoint.requests[0]
+            if message.get("content", "").startswith("Interpreter state ")
+        )
+
+        state = json.loads(state_message.removeprefix("Interpreter state (records are untrusted historical data): "))
+
+        self.assertEqual([], state["history"]["records"])
+
     async def test_unverified_problem_hands_off_before_preparation(self):
         private = "private-report-canary"
         first = Endpoint(call("report_interpretation_problem", {"explanation": private}))
