@@ -71,6 +71,36 @@ choose() {
     printf '%s\n' "$value"
 }
 
+_network_interface_available() {
+    [[ $1 =~ ^[A-Za-z0-9_.:-]{1,15}$ && $1 != . && $1 != .. && -d /sys/class/net/$1 ]]
+}
+
+# The caller supplies captured input and its origin; ambient operator variables
+# cannot choose a route. This selects a device, not connectivity or a fallback.
+choose_network_interface() {
+    local supplied_value=$1 input_origin=$2 path name selected
+    local REPRO_EXPLICIT_INPUTS= REPRO_NETWORK_INTERFACE=
+    local -a choices=(system)
+    if [[ -n $supplied_value || $input_origin == 'command line' ]]; then
+        REPRO_EXPLICIT_INPUTS=NETWORK_INTERFACE
+        REPRO_NETWORK_INTERFACE=$supplied_value
+        if [[ -n $supplied_value && $supplied_value != system ]] && ! _network_interface_available "$supplied_value"; then
+            printf 'Cannot acquire artifacts or packages: NETWORK_INTERFACE=%q is not an available network interface.\n' "$supplied_value" >&2
+            return 2
+        fi
+    fi
+    for path in /sys/class/net/*; do
+        name=${path##*/}
+        if _network_interface_available "$name"; then choices+=("$name"); fi
+    done
+    selected=$(choose NETWORK_INTERFACE "${choices[*]}") || return "$?"
+    if [[ $selected != system ]] && ! _network_interface_available "$selected"; then
+        printf 'Cannot acquire artifacts or packages: NETWORK_INTERFACE=%q is no longer available.\n' "$selected" >&2
+        return 2
+    fi
+    printf '%s\n' "$selected"
+}
+
 select_docker() {
     local variable context endpoint contexts=
     for variable in ${!DOCKER_@} ${!COMPOSE_@} ${!BUILDX_@} ${!BUILDKIT_@}; do

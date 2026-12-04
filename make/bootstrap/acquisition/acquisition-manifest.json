@@ -662,8 +662,8 @@
     },
     "tools/operator.sh": {
       "mode": 420,
-      "sha256": "9b812653f70e53a2a7a8fb1f09f5bbedceab22d1f50138f4daeb236819f96408",
-      "size": 4956
+      "sha256": "d4514ee9eae7bc9a3afb6f18862d61d4e95f60008f92e6e34324d6f715a42d37",
+      "size": 6373
     },
     "tools/weights.py": {
       "mode": 420,
@@ -686,6 +686,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.15.8",
-  "source_revision": "4bb73bbe9edb15dfb076bbf7570c07123e57f494"
+  "release_version": "0.15.9",
+  "source_revision": "8c132049fb3a832e3412db0487d2d9df483819f3"
 }
