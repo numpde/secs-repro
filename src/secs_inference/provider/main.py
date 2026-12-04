@@ -2,8 +2,10 @@
 
 import asyncio
 import argparse
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 import json
 import logging
 import os
@@ -188,7 +190,7 @@ def capture_startup(config_path):
     return Startup(config, clients, mock_index, mock_runner, interpreter_settings, store_http)
 
 
-async def run_provider(startup: Startup):
+async def run_provider(startup: Startup, *, load_reporting: Callable[[], ReportingSettings]) -> None:
     (config, clients) = (startup.config, startup.clients)
     (settings, provider_ref) = (clients.settings, clients.provider_ref)
     (mock_index, mock_runner) = (startup.mock_index, startup.mock_runner)
@@ -197,7 +199,7 @@ async def run_provider(startup: Startup):
     prose_services = () if interpreter_settings is None else interpreter_settings.services
     hello_retry_seconds = min(config.hello.retry_initial_seconds, 300)
 
-    def load_reporting():
+    def load_startup_reporting():
         return config.reporting
 
     def new_hello_retry_policy(api):
@@ -279,7 +281,7 @@ async def run_provider(startup: Startup):
         )
 
         try:
-            host = execution_settings.create_host(process_session=session, load_reporting=load_reporting)
+            host = execution_settings.create_host(process_session=session, load_reporting=load_startup_reporting)
         except BaseException as original:
             try:
                 session.close()
@@ -416,7 +418,7 @@ async def run_provider(startup: Startup):
             execution_stopping=science_stopping,
             diagnostic_secrets=diagnostic_secrets,
             allowed_job_states=frozenset({"open", "closed"}),
-            load_reporting=load_reporting,
+            load_reporting=load_startup_reporting,
             delivery_retry_initial_seconds=config.delivery_retry_initial_seconds,
             delivery_retry_max_seconds=config.delivery_retry_max_seconds,
             observation_recovery=observation_recovery,
@@ -436,7 +438,7 @@ async def run_provider(startup: Startup):
         resources=resources(),
         new_service=new_service,
         diagnostic_secrets=diagnostic_secrets,
-        load_reporting=load_reporting,
+        load_reporting=load_startup_reporting,
     )
 
 
@@ -458,7 +460,7 @@ def main(arguments=None):
         )
 
         if not arguments.check_config:
-            asyncio.run(run_provider(startup))
+            asyncio.run(run_provider(startup, load_reporting=partial(ReportingSettings.load, arguments.config)))
     except BaseException as cause:
         try:
             reporting = ReportingSettings.emergency() if startup is None else startup.config.reporting

@@ -5,7 +5,10 @@ import json
 import ssl
 import subprocess
 import sys
+import tempfile
+import tomllib
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -112,7 +115,7 @@ class MainBoundaryTests(unittest.TestCase):
                     f"from types import SimpleNamespace\n"
                     f"from provider_core.diagnostic_reporting import ReportingSettings\n"
                     f"main.capture_startup = lambda _: SimpleNamespace(config=SimpleNamespace(reporting=ReportingSettings()), interpreter_settings=None)\n"
-                    f"async def fail(config_path):\n"
+                    f"async def fail(startup, *, load_reporting):\n"
                     f"    raise BaseExceptionGroup('contained exit', [SystemExit({code!r})])\n"
                     f"main.run_provider = fail\n"
                     f"raise SystemExit(main.main())\n"
@@ -181,12 +184,20 @@ class MainBoundaryTests(unittest.TestCase):
                     patch.object(main, "configure_logging") as configure,
                     patch.object(main, "write_stderr") as write,
                     patch.object(main, "failure_evidence", wraps=main.failure_evidence) as evidence,
-                    patch.object(ReportingSettings, "load", side_effect=AssertionError("policy reloaded")),
+                    patch.object(
+                        ReportingSettings,
+                        "load",
+                        side_effect=AssertionError("attempt policy reloaded")
+                    ) as reporting_loader_mock,
                 ):
                     self.assertEqual(main.main([]), 1)
 
                 capture.assert_called_once_with(main.CONFIG_PATH)
-                run.assert_awaited_once_with(startup)
+                run.assert_awaited_once()
+                self.assertIs(run.await_args.args[0], startup)
+                self.assertIs(run.await_args.kwargs["load_reporting"].func, reporting_loader_mock)
+                self.assertEqual(run.await_args.kwargs["load_reporting"].args, (main.CONFIG_PATH,))
+                reporting_loader_mock.assert_not_called()
                 configure.assert_called_once_with("ERROR", namespaces=reporting.logging_namespaces)
                 self.assertIs(evidence.call_args.kwargs["reporting"], reporting)
                 self.assertEqual(evidence.call_args.kwargs["secrets"], (key,))
@@ -219,6 +230,63 @@ class MainBoundaryTests(unittest.TestCase):
 
         self.assertNotIn(b"unadmitted-startup-detail-canary", content)
         self.assertEqual(json.loads(content)["reporting_policy"], "emergency_public")
+
+    def test_selected_config_reporting_loader_rereads_for_each_attempt(self) -> None:
+        """A Job loads changed reporting policy without changing the startup snapshot."""
+        example_config_path = Path(__file__).resolve().parents[2] / "config/provider.toml.example"
+        example_config = example_config_path.read_text()
+
+        with tempfile.TemporaryDirectory(prefix="secs-attempt-reporting-") as reporting_directory:
+            config_path = Path(reporting_directory) / "provider.toml"
+
+            config_path.write_text(example_config)
+            config_path.chmod(0o600)
+            admitted_startup = self.startup(reporting=ReportingSettings.from_config(tomllib.loads(example_config)))
+
+            with (
+                patch.object(main, "capture_startup", return_value=admitted_startup) as capture_startup_call,
+                patch.object(main, "run_provider", new=AsyncMock()) as run_provider_call,
+                patch.object(main, "configure_logging"),
+            ):
+                self.assertEqual(0, main.main(["--config", str(config_path)]))
+
+            capture_startup_call.assert_called_once_with(config_path)
+            run_provider_call.assert_awaited_once()
+            load_reporting = run_provider_call.await_args.kwargs["load_reporting"]
+            first_attempt = load_reporting()
+
+            self.assertNotIn(Sensitivity.EXTERNAL, first_attempt.diagnostic_categories.job_categories)
+
+            config_path.write_text(
+                config_path
+                .read_text()
+                .replace(
+                    'job = ["public", "input"]',
+                    'job = ["public", "input", "external"]',
+                )
+            )
+
+            second_attempt = load_reporting()
+
+            self.assertIsNot(first_attempt, second_attempt)
+            self.assertIn(Sensitivity.EXTERNAL, second_attempt.diagnostic_categories.job_categories)
+
+            self.assertNotIn(
+                Sensitivity.EXTERNAL,
+                admitted_startup.config.reporting.diagnostic_categories.job_categories
+            )
+
+            config_path.write_text(
+                config_path
+                .read_text()
+                .replace(
+                    'job = ["public", "input", "external"]',
+                    'job = ["public", "secret"]',
+                )
+            )
+
+            with self.assertRaises(ValueError):
+                load_reporting()
 
     def test_recovery_windows_follow_transport_bounds_and_poll_pacing(self):
         from secs_inference.provider.main import _api_recovery_policies

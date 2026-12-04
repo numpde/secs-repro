@@ -159,7 +159,7 @@ class StartupReportingHandoffTests(unittest.IsolatedAsyncioTestCase):
                 return_value=(StartupPolicyWitness, construct_startup_policy_witness)
             ),
         ):
-            await main.run_provider(startup)
+            await main.run_provider(startup, load_reporting=lambda: startup.config.reporting)
 
     async def test_original_startup_policy_reaches_native_host_before_contribution_start(self):
         raw = (Path(__file__).resolve().parents[2] / 'config/provider.toml.example').read_bytes()
@@ -207,7 +207,7 @@ class StartupReportingHandoffTests(unittest.IsolatedAsyncioTestCase):
             patch.object(main, 'ProviderLifetime'),
             patch.object(main, 'serve_provider', side_effect=serve),
         ):
-            await main.run_provider(startup)
+            await main.run_provider(startup, load_reporting=lambda: config.reporting)
 
         self.assertEqual(len(captured), 1)
         self.assertIs(captured[0], config.reporting)

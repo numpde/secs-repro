@@ -1,5 +1,8 @@
 """One admitted SECS policy governs retention before each destination projects."""
 
+from functools import partial
+from pathlib import Path
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -28,7 +31,8 @@ def policy(*, external_destination=None):
 
 
 class ReportingPolicyTests(unittest.IsolatedAsyncioTestCase):
-    async def completed_session(self, reporting):
+    async def completed_session(self, reporting=None, *, load_reporting=None):
+        requested_reporting = reporting
         credential = "configured-credential-canary"
         explanation = "untrusted-model-explanation"
         failed = Endpoint(call("report_interpretation_problem", {"explanation": explanation}))
@@ -55,7 +59,9 @@ class ReportingPolicyTests(unittest.IsolatedAsyncioTestCase):
         calls = Calls([], PreparationResult(None), report())
         sources = Sources([])
         new_calls = Mock(return_value=calls)
-        load_reporting = Mock(return_value=reporting)
+
+        if load_reporting is None:
+            load_reporting = Mock(return_value=reporting)
 
         session = SecsSession(
             new_calls=new_calls,
@@ -71,7 +77,11 @@ class ReportingPolicyTests(unittest.IsolatedAsyncioTestCase):
         prepared = await session.prepare(acknowledged, instructions, report_condition=condition)
         outcome = await session.execute(prepared, report_condition=condition)
 
-        self.assertIs(session.reporting, reporting)
+        reporting = session.reporting
+
+        if requested_reporting is not None:
+            self.assertIs(reporting, requested_reporting)
+
         self.assertIs(session._conversation.conversation.reporting, reporting)
         load_reporting.assert_called_once_with()
         new_calls.assert_called_once_with(reporting=reporting)
@@ -83,6 +93,38 @@ class ReportingPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(credential.encode(), outcome.evidence.content)
 
         return (session, outcome, evidence)
+
+    async def test_each_session_uses_its_current_selected_config_reporting_snapshot(self) -> None:
+        """A new Session sees the selected file's current policy, not a stale startup copy."""
+        example_config_path = Path(__file__).resolve().parents[2] / "config/provider.toml.example"
+
+        with tempfile.TemporaryDirectory(prefix="secs-session-reporting-") as reporting_directory:
+            config_path = Path(reporting_directory) / "provider.toml"
+
+            config_path.write_bytes(example_config_path.read_bytes())
+            config_path.chmod(0o600)
+
+            first_loader = Mock(wraps=partial(ReportingSettings.load, config_path))
+            (first_session, _, _) = await self.completed_session(load_reporting=first_loader)
+            first_reporting = first_session.reporting
+
+            self.assertNotIn(Sensitivity.EXTERNAL, first_reporting.diagnostic_categories.job_categories)
+
+            config_path.write_text(
+                config_path
+                .read_text()
+                .replace(
+                    'job = ["public", "input"]',
+                    'job = ["public", "input", "external"]',
+                )
+            )
+
+            second_loader = Mock(wraps=partial(ReportingSettings.load, config_path))
+            (second_session, _, _) = await self.completed_session(load_reporting=second_loader)
+
+            self.assertIsNot(first_session.reporting, second_session.reporting)
+            self.assertNotIn(Sensitivity.EXTERNAL, first_session.reporting.diagnostic_categories.job_categories)
+            self.assertIn(Sensitivity.EXTERNAL, second_session.reporting.diagnostic_categories.job_categories)
 
     async def test_external_retention_uses_destination_union_without_granting_other_destinations(self):
         for destination in ("operator", "job", "model", None):
