@@ -12,6 +12,7 @@ from secs_inference.provider.interpreter_config import interpreter_policy
 
 import asyncio
 from base64 import b64encode, b64decode
+from collections.abc import Callable
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
@@ -35,6 +36,7 @@ from provider_core.execution_setup import ExecutionSettings
 from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, JobServicePolicy
 from provider_core.runner_session import RunnerSession
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
+from provider_core.validation.upstream.nmr.v1.attempt_request import read_fail_body
 from provider_core.delivery_client import DeliveryEndpoint
 from provider_core.shared_delivery_client import SharedDeliveryClient
 from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliverySocket
@@ -61,7 +63,7 @@ MODEL_REPORT = "The record is ambiguous because the supplied explanation is inco
 
 
 class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
-    async def test_refusal_history_handoff_then_next_real_search_after_lost_ack(self):
+    async def test_refusal_history_handoff_then_next_real_search_after_lost_ack(self) -> None:
         raw = Path("/fixtures/jcamp/4-chlorobenzylamine/4-chlorobenzylamine.jdx").read_bytes()
         archive = BytesIO()
 
@@ -226,6 +228,11 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                     secrets=("model-key",),
                 )
 
+                reporting_configuration = ReportingSettings().as_config()
+
+                reporting_configuration["diagnostics"]["job"].append("external")
+                reporting = ReportingSettings.from_config(reporting_configuration)
+
                 with patch.object(inbox, "_respond", side_effect=lose_first_ack):
                     native_invocations_by_job = []
 
@@ -238,6 +245,7 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
                         science_stop=science_stop,
                         interpreter=interpreter,
                         native_invocations_by_job=native_invocations_by_job,
+                        load_reporting=lambda: reporting,
                     )
 
                 self.assertTrue(service.shutdown_ready)
@@ -288,9 +296,24 @@ class ProviderEndToEndTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(handoff.publication.credential_bytes, credential)
                 self.assertEqual(handoff.publication.ca_bytes, ca_bytes)
-                failure = json.loads(accepted[0].body)
 
-                self.assertEqual("interpretation_failed", failure["failure_code"])
+                (failure_code, failure_message, failure_diagnostic) = read_fail_body(
+                    accepted[0].body,
+                    execution_attempt_ref=accepted[0].execution_attempt_ref,
+                )
+
+                self.assertEqual("interpretation_failed", failure_code)
+                self.assertIn(MODEL_REPORT, failure_message)
+                self.assertIsNotNone(failure_diagnostic)
+
+                self.assertTrue(
+                    any(
+                        (node["error_type"] == "ModelReportedInterpretationProblem")
+                        for node in failure_diagnostic["nodes"]
+                    )
+                )
+
+                self.assertNotIn(MODEL_REPORT, json.dumps(failure_diagnostic))
 
                 report = json.loads(b64decode(json.loads(accepted[1].body)["canonical_result_base64"]))
 
@@ -380,7 +403,8 @@ async def run_fixture_service(
     interpreter=None,
     native_invocations_by_job=None,
     mock_runner=False,
-):
+    load_reporting: Callable[[], ReportingSettings] = ReportingSettings,
+) -> JobService:
     """Use the actual shared service and native host for the two SECS offerings."""
 
     settings = ExecutionSettings(
@@ -461,7 +485,7 @@ async def run_fixture_service(
 
         def new_session():
             if mock_runner:
-                return MockRunnerSession(new_calls=new_calls, work_seconds=120, load_reporting=ReportingSettings)
+                return MockRunnerSession(new_calls=new_calls, work_seconds=120, load_reporting=load_reporting)
 
             return SecsSession(
                 new_calls=new_calls,
@@ -470,7 +494,7 @@ async def run_fixture_service(
                 work_seconds=120,
                 interpretation_seconds=60,
                 mock_index=True,
-                load_reporting=ReportingSettings,
+                load_reporting=load_reporting,
             )
 
         def no_hello_retry(_api):
