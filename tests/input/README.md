@@ -6,35 +6,26 @@ The scientific worker uses this adapter for discovery and execution. Missing
 behavior must fail; do not add skips or reintroduce format-specific request
 contracts in test helpers.
 
-`make test/input` runs SECS worker acceptance tests against the installed
+`make test PROFILE=input-test TEST_SUITE=input` runs SECS worker acceptance tests against the installed
 `nmr-input` wheel. Decoder-only tests and specimen generators live in the
 standalone `nmr-input` repository. The support catalog binds public claims to
 these consumer tests; the package qualifies its own decoding behavior.
 
-The test image installs the provider API profile for interpreter scenarios;
-the production scientific image retains the native SDK profile. Use
-`make test/input/normative`, `test/input/adversarial` and `test/input/scenarios`
-for the corresponding consumer lanes. `tests/integration/*_reference.py`
+The test target resolves the API extra and scientific dependencies together in
+its own complete lock. The production worker environment retains its native
+SDK selection. Narrow discovery with `TEST_PATTERN`; `tests/integration/*_reference.py`
 compares the final SECS-normalized grid with the pinned frontend.
 
 Selection tests observe the prepared Float32 spectrum at the inference port.
 The input suite loads no model weights or retrieval index, but the current
 scientific imports require the verified MolFormer configuration/tokenizer
 cache. Prepare missing prerequisites with
-`make packages/base-images/pull packages/cpu/wheelhouse molformer/cache`;
+`make packages/acquire build PROFILE=packages-cpu` followed by `make molformer/cache`;
 that preparation may use network access. No checkpoint is required.
 
-The dependency declarations select the published `nmr-input` v0.1.0 wheel
-through its commit-pinned release listing. Wheelhouse verifies the listing's
-wheel hash before use. Update the declaration and lock together when adopting
-a new release.
-
-The typed diagnostic source and terminal outcome integration have installed-wheel
-proof through the maintained Python 3.14 provider and CPU input workflows, using
-private SDK 0.8 and nmr-input 0.2 candidates. Portable dependency declarations
-await published origins; the default declarations above cannot reproduce those
-candidate runs. Local inputs, commands, hashes, output and limits are retained under
-`qualification/diagnostic-integration/runtime/` (ignored qualification evidence).
+Dependency projects and complete locks select the public nmr-input wheel.
+Wheelhouse verifies its release listing and wheel hash; update project intent
+and lock through the shared package transaction when adopting another release.
 
 ## Consumer contract
 

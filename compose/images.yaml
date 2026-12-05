@@ -1,0 +1,73 @@
+# Image targets and their complete Python installation environments.
+# Locks are resolved by the shared package transaction, never combined at install.
+x-python: &python docker.io/library/python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d
+x-resolver: &resolver ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
+x-package: &package
+  base: *python
+  resolver: *resolver
+x-build: &build
+  context: ..
+  platforms: [linux/amd64]
+  network: none
+services:
+  provider:
+    image: secs-repro/provider:local
+    x-package:
+      <<: *package
+      project: ../builds/provider/pyproject.toml
+      lock: ../builds/provider/wheelhouse.lock
+    build:
+      <<: *build
+      dockerfile: containers/provider/Dockerfile
+  packages-cpu:
+    image: secs-repro/packages-cpu:local
+    x-package:
+      <<: *package
+      project: ../builds/packages-cpu/pyproject.toml
+      lock: ../builds/packages-cpu/wheelhouse.lock
+    build:
+      <<: *build
+      dockerfile: containers/packages/Dockerfile
+      args: {PACKAGES_VARIANT: cpu}
+      additional_contexts: {upstream: ../secs}
+  packages-gpu:
+    image: secs-repro/packages-gpu:local
+    x-package:
+      <<: *package
+      project: ../builds/packages-gpu/pyproject.toml
+      lock: ../builds/packages-gpu/wheelhouse.lock
+    build:
+      <<: *build
+      dockerfile: containers/packages/Dockerfile
+      args: {PACKAGES_VARIANT: gpu}
+      additional_contexts: {upstream: ../secs}
+  input-test:
+    image: secs-repro/input-test:local
+    x-package:
+      <<: *package
+      project: ../builds/packages-cpu/pyproject.toml
+      lock: ../builds/packages-cpu/input-test.wheelhouse.lock
+      groups: [input-test]
+    build:
+      <<: *build
+      dockerfile: containers/packages/Dockerfile
+      args: {PACKAGES_VARIANT: cpu}
+      additional_contexts: {upstream: ../secs}
+  checkpoint:
+    image: secs-repro/checkpoint-extractor:local
+    x-package:
+      <<: *package
+      project: ../builds/checkpoint/pyproject.toml
+      lock: ../builds/checkpoint/wheelhouse.lock
+    build:
+      <<: *build
+      dockerfile: containers/checkpoint/Dockerfile
+  frontend-reference:
+    image: secs-repro/frontend-reference:local
+    build:
+      <<: *build
+      dockerfile: containers/frontend-reference/Dockerfile
+      args:
+        NODE_IMAGE: docker.io/library/node:24-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf
+      additional_contexts:
+        frontend: https://github.com/numpde/fork-of-elucidation.cheminfo.org.git#5ab78f61e9fb679f3f0b9823be5217ae250e213f

@@ -11,8 +11,7 @@ ENV SECS_INPUT_REFERENCE_BUILD_ID=${INPUT_REFERENCE_BUILD_ID}
 WORKDIR /opt/frontend
 
 COPY --from=frontend package.json package-lock.json ./
-RUN npm ci --ignore-scripts --omit=dev \
-    && npm cache clean --force
+COPY --from=npm node_modules/ ./node_modules/
 
 COPY --from=frontend src/ ./src/
 COPY tools/generate_frontend_reference.ts /opt/reference/generate.ts

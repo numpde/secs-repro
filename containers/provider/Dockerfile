@@ -1,29 +1,7 @@
-ARG PYTHON_BASE
-FROM ${PYTHON_BASE} AS installer
-ENV NMR_PROVIDER_TOOLS_IN_CONTAINER=1
-COPY make/bootstrap/acquisition/type_requirements.py /opt/provider-tools/installer/type_requirements.py
-COPY make/bootstrap/acquisition/acquisition_tool/installer/tools/ /opt/provider-tools/installer/tools/
-COPY make/bootstrap/acquisition/acquisition_tool/installer/requirements/installer-release.json /opt/provider-tools/installer/release.json
-COPY make/bootstrap/acquisition/acquisition_tool/installer/wheels/ /opt/provider-tools/installer/wheels/
-RUN cd /opt/provider-tools/installer \
-    && python -B -m tools.installer --record release.json --pool wheels
+FROM environment
 
-FROM scratch AS provider_wheels
-COPY provider_wheels/ /
-
-FROM installer
-
-ARG PROVIDER_INPUT_ID
-LABEL io.secs-repro.provider.input-id="${PROVIDER_INPUT_ID}" \
-      io.secs-repro.provider.mock-index="1" \
+LABEL io.secs-repro.provider.mock-index="1" \
       io.secs-repro.provider.mock-runner="1"
-
-COPY requirements/provider.lock /opt/provider/requirements.lock
-RUN --mount=type=bind,from=provider_wheels,target=/provider_wheels \
-    python -m pip install --no-index --require-hashes \
-        --no-cache-dir -r /opt/provider/requirements.lock \
-    && python -m pip check \
-    && rm /opt/provider/requirements.lock
 
 COPY src/secs_inference/__init__.py /opt/secs_inference/__init__.py
 COPY src/secs_inference/model_failure.py /opt/secs_inference/model_failure.py

@@ -1,0 +1,168 @@
+x-worker: &worker
+  image: "${TEST_IMAGE:?Select a built PROFILE}"
+  user: "${TEST_UID:?}:${TEST_GID:?}"
+  network_mode: none
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  cpus: 2
+  mem_limit: 2g
+  memswap_limit: 2g
+  working_dir: /workspace
+  entrypoint: [python]
+  tmpfs: [/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777]
+  volumes:
+  - type: bind
+    source: "${TEST_CHECKOUT:?}"
+    target: /workspace
+    read_only: true
+    bind: {create_host_path: false}
+  environment: &environment
+    PYTHONDONTWRITEBYTECODE: '1'
+    PYTHONPATH: /workspace:/workspace/tools:/workspace/tests/e2e
+services:
+  provider:
+    <<: *worker
+    mem_limit: 512m
+    memswap_limit: 512m
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777
+    - "/run/config/worker:rw,nosuid,nodev,noexec,size=64k,uid=${TEST_UID},gid=${TEST_GID},mode=0700"
+    volumes:
+    - {type: bind, source: "${TEST_CHECKOUT}", target: /workspace, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/builds/provider/wheelhouse.lock", target: /workspace/wheelhouse.lock, read_only: true}
+    command: [/shared-test-suite.py, /workspace/tests/provider, --top-level, /workspace/tests/provider, --pattern, "${TEST_PATTERN:-test*.py}", --workers, "${TEST_WORKERS:-4}"]
+  deployment:
+    <<: *worker
+    command: [/shared-test-suite.py, /workspace/tests/deployment, --top-level, /workspace/tests/deployment, --pattern, "${TEST_PATTERN:-test*.py}", --workers, "${TEST_WORKERS:-4}"]
+  qualification:
+    <<: *worker
+    command: [/shared-test-suite.py, /workspace/tests/qualification, --top-level, /workspace/tests/qualification, --pattern, "${TEST_PATTERN:-test*.py}", --workers, "${TEST_WORKERS:-4}"]
+  support:
+    <<: *worker
+    command: [-P, /workspace/tools/support_coverage.py, --tests, /workspace/tests, --start, /workspace/tests/input]
+  input: &input
+    <<: *worker
+    entrypoint: [/bin/sh, -eu, -c]
+    command:
+    - >-
+      python -P /workspace/tools/materialize_molformer_cache.py --verify-only --lock /input/molformer.lock.toml --output /cache;
+      export INPUT_REFERENCE_BUILD_ID=$$(python /workspace/tools/frontend_reference_lock.py producer-id input /workspace);
+      exec python /shared-test-suite.py "$${SECS_INPUT_START}" --top-level /workspace/tests --pattern "$${TEST_PATTERN}" --workers "$${TEST_WORKERS}"
+    environment: &input-environment
+      <<: *environment
+      TEST_PATTERN: "${TEST_PATTERN:-test*.py}"
+      TEST_WORKERS: "${TEST_WORKERS:-4}"
+      SECS_INPUT_START: /workspace/tests/input
+      HF_HUB_CACHE: /cache/hub
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_MODULES_CACHE: /modules
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777
+    - /modules:rw,nosuid,nodev,noexec,size=16m,mode=1777
+    volumes:
+    - {type: bind, source: "${TEST_CHECKOUT}", target: /workspace, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/tests/fixtures", target: /fixtures, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/contracts", target: /contracts, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/molformer.lock.toml", target: /input/molformer.lock.toml, read_only: true}
+    - type: bind
+      source: "${SECS_ASSET_ROOT:?}/cache/molformer"
+      target: /cache
+      read_only: true
+      bind: {create_host_path: false}
+  input-normative:
+    <<: *input
+    environment:
+      <<: *input-environment
+      SECS_INPUT_START: /workspace/tests/input/normative
+  input-adversarial:
+    <<: *input
+    environment:
+      <<: *input-environment
+      SECS_INPUT_START: /workspace/tests/input/adversarial
+  input-scenarios:
+    <<: *input
+    environment:
+      <<: *input-environment
+      SECS_INPUT_START: /workspace/tests/input/scenarios
+  integration: &scientific
+    <<: *worker
+    mem_limit: 3g
+    memswap_limit: 3g
+    entrypoint: [/bin/sh, -eu, -c]
+    environment:
+      <<: *environment
+      TEST_PATTERN: "${TEST_PATTERN:-test*.py}"
+      TEST_WORKERS: "${TEST_WORKERS:-4}"
+      HF_HUB_CACHE: /cache/hub
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_MODULES_CACHE: /modules
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
+    - /modules:rw,nosuid,nodev,noexec,size=16m,mode=1777
+    volumes:
+    - {type: bind, source: "${TEST_CHECKOUT}", target: /workspace, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/tests/fixtures", target: /fixtures, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/contracts", target: /contracts, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/molformer.lock.toml", target: /input/molformer.lock.toml, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/builds/packages-cpu/wheelhouse.lock", target: /input/wheelhouse.lock, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/builds/packages-cpu/wheelhouse.lock", target: /input/scientific-wheelhouse.lock, read_only: true}
+    - {type: bind, source: "${SECS_ASSET_ROOT}/cache/molformer", target: /cache, read_only: true, bind: {create_host_path: false}}
+    - {type: bind, source: "${SECS_ASSET_ROOT}/checkpoints/residual_augment_resolution_physics_finetune_20250708_1747", target: /checkpoint, read_only: true, bind: {create_host_path: false}}
+    command:
+    - >-
+      python -P /workspace/tools/materialize_molformer_cache.py --verify-only --lock /input/molformer.lock.toml --output /cache;
+      export FRONTEND_REFERENCE_BUILD_ID=$$(python /workspace/tools/frontend_reference_lock.py producer-id frontend /workspace);
+      exec python /shared-test-suite.py /workspace/tests/integration --top-level /workspace/tests/integration --pattern "$${TEST_PATTERN}" --workers "$${TEST_WORKERS}"
+  challenges: &challenges
+    <<: *scientific
+    cpus: 8
+    pids_limit: 256
+    mem_limit: 64g
+    memswap_limit: 64g
+    deploy:
+      resources:
+        reservations:
+          devices:
+          - driver: nvidia
+            device_ids: ["${CANDIDATE_GPU:-}"]
+            capabilities: [gpu]
+    command:
+    - >-
+      exec python /shared-test-suite.py /workspace/tests/challenges --top-level /workspace/tests/challenges --pattern "$${TEST_PATTERN}" --workers 1
+  challenges-bruker:
+    <<: *challenges
+    command:
+    - exec python /workspace/tests/challenges/test_published_challenges.py -v PublishedChallengeTest.test_bruker_full_index_runs_one_graph_ga_generation
+  reference-decoder:
+    <<: *worker
+    working_dir: /opt/frontend
+    x-identity:
+      image: docker.io/library/python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d
+      interpreter: /usr/local/bin/python
+    entrypoint: [node]
+    volumes:
+    - {type: bind, source: "${TEST_CHECKOUT}/tests/reference_decoder", target: /tests, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/tests/fixtures/input", target: /fixtures, read_only: true}
+    command: [--test, /tests/test_reference_probe.mjs]
+  mock-runner:
+    <<: *worker
+    entrypoint: [/bin/sh, -eu, -c]
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
+    - "/run/config/worker:rw,nosuid,nodev,noexec,size=64k,uid=${TEST_UID},gid=${TEST_GID},mode=0700"
+    - "/run/secs:rw,nosuid,nodev,noexec,size=8m,uid=${TEST_UID},gid=${TEST_GID},mode=0700"
+    command:
+    - >-
+      mkdir -m 700 /run/secs/worker /tmp/native-scratch /tmp/native-status;
+      printf 'device = "cpu"\nmock_runner = true\n' > /run/config/worker/worker.toml;
+      chmod 600 /run/config/worker/worker.toml;
+      touch /run/secs/worker/.owner-session.lock; chmod 600 /run/secs/worker/.owner-session.lock;
+      python -I -m provider_core.runner --role secs --socket /run/secs/worker/worker.sock --scratch /tmp/native-scratch --status-directory /tmp/native-status --owner-session-lifetime --startup-seconds 2 --terminate-seconds 2 --kill-seconds 2 --cleanup-seconds 2 -- python -I -B -m provider_core.process_worker &
+      runner=$$!;
+      trap 'kill $$runner 2>/dev/null || true; wait $$runner 2>/dev/null || true' EXIT;
+      python /shared-test-suite.py /workspace/tests/e2e --top-level /workspace/tests/e2e --pattern test_mock_runner_e2e.py --workers 1

@@ -1,2 +1,0 @@
-# Interpreter and upload-store egress only; the shared proxy owns the control API route.
-mode = "standard"

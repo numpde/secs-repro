@@ -137,19 +137,19 @@ in `provider/interpreter_policy.toml`, relative to `src/secs_inference`.
 Select a shared package cache with `WHEELHOUSE=/path/to/wheelhouse` for dependency
 acquisition and image builds. Unattended commands require an explicit path;
 interactive commands can prompt. Builds stage the locked inputs and install offline.
-Dependency declarations live in `builds/<profile>/pyproject.toml`, with complete
-remote-origin selections in `wheelhouse.lock`. Profiles are `provider`, `native`,
-`packages-cpu` and `packages-gpu`. The independent Wheelhouse release is pinned
-in `builds/wheelhouse-release.json`, following ChefNMR2's build workflow.
-Online and offline Wheelhouse workers use the shared acquisition owner for
-namespace identity, container retirement and the input-release receipt.
+`compose/images.yaml` owns the image targets and references each dependency
+project and complete `wheelhouse.lock`. CPU and GPU workers include the native
+SDK in that same environment. The `input-test` group selects a separate complete
+API/science test environment; no second lock is installed over a worker image.
+The independent Wheelhouse release is pinned in `builds/wheelhouse-release.json`.
 
-After changing a dependency declaration, run `make wheelhouse/prepare` for its
-exact-wheel prerequisites, then `make wheelhouse/lock`, both with `PROFILE`,
-`WHEELHOUSE`, `DOCKER_CONTEXT` and `NETWORK_INTERFACE`. Review and commit the
-new lock. `make wheelhouse/acquire` fills only missing locked wheels;
-`make wheelhouse/check` checks them offline. Image builds require the prepared
-pool and generate disposable hashed installation requirements from that lock.
+After changing intent, run `make packages/prepare` and `make packages/lock` with
+`PROFILE`, `WHEELHOUSE`, `DOCKER_CONTEXT` and `NETWORK_INTERFACE`. For review,
+use `packages/stage`, then `packages/apply STAGE=<dated-run>` for the exact
+selected bytes. `packages/acquire` fills missing locked wheels and
+`packages/check` verifies them offline. `make build` selects the same declared
+profile and common build transaction. Hashed installation requirements are
+derived inside its retained build context.
 ANTLR 4.9.3 uses ChefNMR2's pinned, published wheel instead of an image-time
 source build.
 
@@ -185,35 +185,28 @@ environment. Without a selection, an interactive terminal offers a choice;
 noninteractive acquisition fails. The device choice routes cooperating HTTP(S)
 clients through the SDK proxy, which binds DNS and TCP to that device. This is
 not a firewall for clients that bypass the proxy. `system` uses normal routing.
-Offline operations do not ask, and Docker base-image pulls use the daemon's
-default route. Git commands and provider API traffic use their normal routes;
-wheel and GitHub release asset downloads use the selected acquisition route.
+Offline operations do not ask. Source, tool, base-image and declared artifact
+acquisition use the selected route; provider API traffic retains its configured
+shared transport.
 
 `make down DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>` asks the original
 provider to retire before removing dependent services. Delivery can keep this
 waiting indefinitely; interruption leaves retirement unconfirmed. State volumes
-are retained. Build API/native images explicitly with the existing `provider/image`
-and `packages/cpu/image` owners, then use `make up`; up never builds, pulls or
-rewrites image pins. Old deployment.env files remain retention records only.
+are retained. Build declared API/scientific roles explicitly with
+`make build PROFILE=<role> WHEELHOUSE=<directory> DOCKER_CONTEXT=<context>`,
+then use `make up`; deployment never builds or pulls.
 
-Successful image builds and tests retire obsolete owned
-provider and package images. Nested builds defer retirement while their caller
-holds the checkout lock; the caller retries after releasing the checkout lock.
-Run `make packages/images/retire DOCKER_CONTEXT=<local-context>` to retry separately.
-Retirement preserves saved deployment pins, all container images, current input
-tags, retained build receipts, other aliases and digest references. Superseded
-images are eligible immediately; creation time does not establish a consumer.
-A standalone image ID is not reserved across later builds: retain it with a
-deployment pin or an intentional additional tag. This maintenance assumes one
-canonical checkout per engine; other checkouts and direct Docker operations do
-not share its lock. It does not remove volumes or wheelhouses. Build cache is
-managed separately by the selected engine's cache GC policy.
+`make images/retire DOCKER_CONTEXT=<context>` runs the shared retirement owner.
+It preserves current selected build outputs, unfinished work, active borrowers,
+container images, other aliases and digest references. A completed historical
+record does not permanently reserve an image. Retirement removes neither
+volumes nor wheel pools. Engine build-cache GC is separate.
 
 Image builds and Wheelhouse operations retain their captured inputs, private
 logs and actual output receipts together in UTC date-first directories under
 `tmp/`. Receipts identify exact image IDs, tool responses or published lock bytes.
-Successful outputs supply the recent-first PROFILE suggestions; the existing
-static choices remain authoritative. Build records describe the original IDs
+Profile discovery reads `compose/images.yaml`; test suite discovery uses
+`compose/test.yml`. Neither has a second Make/Python profile roster. Build records describe the original IDs
 and tags; a completed record does not permanently reserve its Docker image.
 
 Cleanup protects unfinished runs, the latest successful output for each
@@ -275,8 +268,10 @@ discovery also describes representations they cannot decode.
 
 `secs_inference.provider.input_adapter` applies formula evidence and SECS's
 1D proton policy, then `secs_inference.spectra.secs` prepares the model grid.
-`make test/input/core` exercises the input package without a model cache;
-`make test/input` also checks its scientific-worker integration.
+`make test PROFILE=input-test TEST_SUITE=input` checks installed reader/model
+selection and API handoff. The standalone nmr-input repository owns decoder-only
+checks. Select other declared suites with `TEST_SUITE`, `TEST_PATTERN` and
+`TEST_WORKERS`; source capture and test lifetime use the shared owner.
 
 Host operation records, output suggestions and cleanup use the verified archive
 selected by [make/bootstrap/release.json](make/bootstrap/release.json). The existing

@@ -4,9 +4,6 @@ containers/**
 !containers/packages/
 containers/packages/**
 !containers/packages/Dockerfile
-!requirements/
-requirements/**
-!requirements/*.lock
 !secs/
 secs/**
 !secs/pyproject.toml
@@ -18,13 +15,5 @@ secs/**
 !src/**
 !tools/
 tools/**
-!make/
-!make/bootstrap/
-tools/bootstrap/**
-!make/bootstrap/acquisition/
-make/bootstrap/acquisition/**
-!make/bootstrap/acquisition/type_requirements.py
-!make/bootstrap/acquisition/acquisition_tool/
-make/bootstrap/acquisition/acquisition_tool/**
-!make/bootstrap/acquisition/acquisition_tool/installer/
-!make/bootstrap/acquisition/acquisition_tool/installer/**
+!tools/materialize_molformer_cache.py
+!tools/worker-entrypoint.sh

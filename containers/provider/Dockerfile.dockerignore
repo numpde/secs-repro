@@ -4,9 +4,6 @@ containers/**
 !containers/provider/
 containers/provider/**
 !containers/provider/Dockerfile
-!requirements/
-requirements/**
-!requirements/provider.lock
 !src/
 src/**
 !src/secs_inference/
@@ -19,13 +16,3 @@ src/**
 !tools/
 tools/**
 !tools/copy_deployment_secrets.py
-!make/
-!make/bootstrap/
-tools/bootstrap/**
-!make/bootstrap/acquisition/
-make/bootstrap/acquisition/**
-!make/bootstrap/acquisition/type_requirements.py
-!make/bootstrap/acquisition/acquisition_tool/
-make/bootstrap/acquisition/acquisition_tool/**
-!make/bootstrap/acquisition/acquisition_tool/installer/
-!make/bootstrap/acquisition/acquisition_tool/installer/**

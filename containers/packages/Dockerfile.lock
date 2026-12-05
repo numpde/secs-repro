@@ -1,9 +1,0 @@
-ARG UV_IMAGE
-ARG PYTHON_BASE
-
-FROM ${UV_IMAGE} AS uv
-FROM ${PYTHON_BASE}
-
-COPY --from=uv /uv /usr/local/bin/uv
-
-ENTRYPOINT ["python"]
