@@ -141,7 +141,9 @@ interactive commands can prompt. Builds stage the locked inputs and install offl
 project and complete `wheelhouse.lock`. CPU and GPU workers include the native
 SDK in that same environment. The `input-test` group selects a separate complete
 API/science test environment; no second lock is installed over a worker image.
-The independent Wheelhouse release is pinned in `builds/wheelhouse-release.json`.
+The stdlib-only checkpoint tool uses its declared immutable Python base without
+an empty package project. The independent Wheelhouse release is pinned in
+`builds/wheelhouse-release.json`.
 
 After changing intent, run `make packages/prepare` and `make packages/lock` with
 `PROFILE`, `WHEELHOUSE`, `DOCKER_CONTEXT` and `NETWORK_INTERFACE`. For review,
@@ -152,6 +154,15 @@ profile and common build transaction. Hashed installation requirements are
 derived inside its retained build context.
 ANTLR 4.9.3 uses ChefNMR2's pinned, published wheel instead of an image-time
 source build.
+
+Acquire declared immutable images with `make images/acquire` before offline
+package checks or builds. Frontend reference preparation uses
+`make fixtures/frontend-reference/prepare NETWORK_INTERFACE=<route>` to fetch
+the exact public Git commit and install its npm lock in an owned worker.
+Then `make build PROFILE=frontend-reference` consumes that successful prepared
+source/npm output and its scientific producer identities. It does not read a
+sibling checkout or fetch during the offline image build. Reference generation
+still uses `fixtures/frontend-reference/write` and `fixtures/input/write`.
 
 Docker-using Make targets take `DOCKER_CONTEXT=<local-context>` or prompt from
 the available local Unix-socket contexts in a terminal. There is no implicit
@@ -176,7 +187,7 @@ modes. Mock offerings/results remain explicitly marked. They can consume Jobs
 already queued for that principal; a separate credential does not isolate them.
 Full CPU execution still needs the complete candidate index; MockIndex does not.
 Hello-only and mock-runner modes receive no interpreter keys or model assets.
-The candidate builder remains `make candidates TARGET=cpu`; it does not overwrite
+The candidate builder remains `make candidates PROFILE=packages-cpu`; it does not overwrite
 an existing index or its evidence.
 
 Networked acquisition requires `NETWORK_INTERFACE=<device>` or

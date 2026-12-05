@@ -7,7 +7,11 @@ override FRONTEND_NTUPLES_REFERENCE_INPUT := tests/fixtures/jcamp/ethylvinylethe
 override FRONTEND_NTUPLES_REFERENCE_OUTPUT := tests/fixtures/frontend/ethylvinylether.json
 override FRONTEND_REFERENCE_IMAGE_TAG := secs-repro/frontend-reference
 
-.PHONY: fixtures/frontend-reference/write fixtures/input/write
+.PHONY: fixtures/frontend-reference/prepare fixtures/frontend-reference/write fixtures/input/write
+fixtures/frontend-reference/prepare:
+	@$(provider_inputs); route=$$(choose_network_interface "$$NETWORK_INTERFACE_INPUT" "$$NETWORK_INTERFACE_INPUT_ORIGIN"); \
+	exec bash make/frontend-reference.sh "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$route"
+
 fixtures/frontend-reference/write fixtures/input/write:
 	@$(provider_inputs)
 	source "$(provider_tools)/container_operation.sh"
