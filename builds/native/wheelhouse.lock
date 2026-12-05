@@ -2,13 +2,13 @@
   "metadata": {
     "3f7b347782ab7e4cf4c798496ae3a82787d9f21ec12676a9c564355eeef8daa8": "c3eb8984172bedc8e056655e1419351f4497374a91b7b709dbc4a1340f50e1e9",
     "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8": "b05084ca1d50879865178d9fff9fabeab61bdfb1f361bfbde95421ffc8f9be46",
+    "b8fb792ecc5f22f5324192a6ba30bacaeaa4ebdffbc27e777914ae3fe23035be": "d67769c6119c766605659f67ee3c74bff8c7c01cc2dfc8f1a7a3fc46caa14249",
     "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39": "7306933907768b0098784e56dfd678242f52383ff3e35c10a4c150539393d6ec",
-    "e4b99e8c1a855c11b602741e8582cca19a4543afbd6f05ffeaacff3bf704c9df": "7a579cd1e5d0df0d4a046beefd44620b30fa889eabdb78fdce24e041e82528e0",
-    "ed3bb50ee332efb54a0feb9ef139f9351ffe51ddaf774fe1261f852f9c7d8d68": "d63c966950ee0a8de515ccbb85c191741031f21ee6a3c9775735a1dd809fd40b",
+    "c5522592ff24f450b713dbf787eb9b51c2c4b479631ec036e84eb921f019d847": "35327c56031f0b6a95fd38778acdb76433e400e4f1930b2c50f835df4fbe8b25",
     "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0": "614985b278f601b8ef863f82783b991cc3ada4b89f592eb71c7c48c5f2ef2298",
     "f1d62fb172db35c6478c9323da34ff37d1f3d37d7d44337a9d94ba8c583e5730": "bb1956097beb504f190f8ea20c859b5dfea567679a247ce252d7813dd73f361d"
   },
-  "project-sha256": "5517430a680ffe7af27166db6adc6b5e8ee62a1be911f2dbfb07b5252f3024da",
+  "project-sha256": "a235a290a8f56676ccc68ff4828f24479b9a8b03f19a125f604aa6ff6a8bef6f",
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
@@ -28,30 +28,30 @@
         ]
       },
       {
-        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/874d4448df97ed47ae5a86864eb088948709628f/simple/nmr-diagnostics.html",
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/17ddc16805f8b773bde749c765153616102b616f/simple/nmr-diagnostics.html",
         "name": "nmr-diagnostics",
-        "version": "0.1.1",
+        "version": "0.1.2",
         "wheels": [
           {
             "hashes": {
-              "sha256": "ed3bb50ee332efb54a0feb9ef139f9351ffe51ddaf774fe1261f852f9c7d8d68"
+              "sha256": "b8fb792ecc5f22f5324192a6ba30bacaeaa4ebdffbc27e777914ae3fe23035be"
             },
-            "name": "nmr_diagnostics-0.1.1-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/nmr-diagnostics-v0.1.1/nmr_diagnostics-0.1.1-py3-none-any.whl"
+            "name": "nmr_diagnostics-0.1.2-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/nmr-diagnostics-v0.1.2/nmr_diagnostics-0.1.2-py3-none-any.whl"
           }
         ]
       },
       {
-        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/3fff46da04252f7bfe9d8a6fd1ffacb803af949f/simple/provider-core.html",
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/9d162fe00d3ae5a5cf4a28d5903b8b1044929165/simple/provider-core.html",
         "name": "provider-core",
-        "version": "0.15.6",
+        "version": "0.15.10",
         "wheels": [
           {
             "hashes": {
-              "sha256": "e4b99e8c1a855c11b602741e8582cca19a4543afbd6f05ffeaacff3bf704c9df"
+              "sha256": "c5522592ff24f450b713dbf787eb9b51c2c4b479631ec036e84eb921f019d847"
             },
-            "name": "provider_core-0.15.6-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.15.6/provider_core-0.15.6-py3-none-any.whl"
+            "name": "provider_core-0.15.10-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.15.10/provider_core-0.15.10-py3-none-any.whl"
           }
         ]
       },
