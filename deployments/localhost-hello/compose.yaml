@@ -1,3 +1,1 @@
 name: secs-localhost
-configs:
-  deployment_provider: {file: deployments/localhost-hello/provider.toml}

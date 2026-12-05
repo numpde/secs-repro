@@ -12,7 +12,6 @@ services:
     configs: !override [{source: worker_config, target: /run/config/worker/worker.toml}]
     volumes: !override [session:/run/secs/worker]
 configs:
-  deployment_provider: {file: deployments/localhost/provider.toml}
   worker_config: {file: deployments/localhost-mock-runner/worker.toml}
 volumes:
   session: {}

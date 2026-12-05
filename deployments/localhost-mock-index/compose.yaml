@@ -8,7 +8,6 @@ services:
     extends: {file: compose/inference.yaml, service: worker}
     labels: {io.secs.mock-index: eight-molecule}
 configs:
-  deployment_provider: {file: deployments/localhost/provider.toml}
   worker_config: {file: deployments/localhost/worker.mock-index.toml}
   molformer_lock: {file: molformer.lock.toml}
 volumes:

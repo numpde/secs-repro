@@ -1,7 +1,14 @@
 services:
   provider:
+    command: [--config, /config/provider.toml]
+    configs: !reset []
     environment: {SECS_MOCK_INDEX: '0', SECS_MOCK_RUNNER: '0'}
     volumes:
+    - type: bind
+      source: ./deployments/localhost/config
+      target: /config
+      read_only: true
+      bind: {create_host_path: false}
     - type: bind
       source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/secs-fw-a/credential.json
       target: /run/secrets/provider/provider.signing.private.json
