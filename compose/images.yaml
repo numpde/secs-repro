@@ -62,6 +62,8 @@ services:
     build:
       <<: *build
       dockerfile: containers/checkpoint/Dockerfile
+      additional_contexts:
+        acquisition: ../make/bootstrap/acquisition/acquisition_tool
   frontend-reference:
     image: secs-repro/frontend-reference:local
     build:

@@ -33,7 +33,8 @@ candidates:
 	operation_call 'capture candidate recipe' untimed stdio python3 -I -S -B \
 		"$(provider_tools)/image_build.py" source "$(REPOSITORY_ROOT)" "$$run" \
 		tools/extract_checkpoint.py tools/build_candidate_index.py tools/materialize_molformer_cache.py \
-		"$(CANDIDATE_SPEC)" "$(CHECKPOINT_DIRECTORY)/checkpoint.toml" molformer.lock.toml
+		"$(CANDIDATE_SPEC)" "$(CHECKPOINT_DIRECTORY)/checkpoint.toml" molformer.lock.toml \
+		make/bootstrap/acquisition/acquisition_tool/__init__.py make/bootstrap/acquisition/acquisition_tool/adapters
 	operation_metadata "$$run/inputs/image.id" image inspect --format '{{.Id}}' "secs-repro/$$profile:local"
 	image=$$(< "$$run/inputs/image.id")
 	operation_host_identity "$(REPOSITORY_ROOT)/make/bootstrap/acquisition" "$$image" python "$(HOST_UID)" "$(HOST_GID)"
@@ -42,6 +43,7 @@ candidates:
 		--tmpfs /scratch:rw,noexec,nosuid,nodev,size=2g --tmpfs /modules:rw,noexec,nosuid,nodev,size=128m --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1g \
 		--env HF_HUB_OFFLINE=1 --env TRANSFORMERS_OFFLINE=1 --env HF_HUB_CACHE=/cache/hub --env HF_MODULES_CACHE=/modules \
 		--env PYTHONDONTWRITEBYTECODE=1 --mount "type=bind,src=$$checkpoint,dst=/checkpoint,readonly" \
+		--env PYTHONPATH=/shared --mount "type=bind,src=$$run/inputs/repository/make/bootstrap/acquisition/acquisition_tool,dst=/shared/acquisition_tool,readonly" \
 		--mount "type=bind,src=$$cache,dst=/cache,readonly" --mount "type=bind,src=$$run/inputs/repository,dst=/recipe,readonly" \
 		--mount "type=bind,src=$$run/inputs,dst=/captured,readonly" \
 		--mount "type=bind,src=$$run/outputs,dst=/output" --entrypoint /bin/bash)

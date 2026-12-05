@@ -15,7 +15,8 @@ directory=$root/${specification%/*}
 [[ -z ${ARCHIVE_INPUT:-} || -z ${ARCHIVE_URL_INPUT:-} ]] || { printf '%s\n' 'ARCHIVE and ARCHIVE_URL are alternatives.' >&2; exit 2; }
 operation_call 'capture checkpoint recipe' untimed stdio python3 -I -S -B \
     "$root/make/bootstrap/acquisition/tools/image_build.py" source "$root" "$run" \
-    "$specification" tools/extract_checkpoint.py tools/convert_checkpoint.py tools/write_checkpoint_manifest.py
+    "$specification" tools/extract_checkpoint.py tools/convert_checkpoint.py tools/write_checkpoint_manifest.py \
+    make/bootstrap/acquisition/acquisition_tool/__init__.py make/bootstrap/acquisition/acquisition_tool/adapters
 mkdir -m 700 "$run/outputs"
 [[ $(stat -c %d "$run/outputs") == $(stat -c %d "$directory") ]] || { printf '%s\n' 'Checkpoint publication requires the same filesystem.' >&2; exit 2; }
 image=secs-repro/packages-cpu:local
@@ -26,6 +27,8 @@ grants=(--init --pull never --read-only --cap-drop ALL --security-opt no-new-pri
     --pids-limit 64 --cpus 2 --memory 6g --memory-swap 6g
     --tmpfs /scratch:rw,noexec,nosuid,nodev,size=4g,mode=1777
     --mount "type=bind,src=$run/inputs/repository,dst=/recipe,readonly"
+    --mount "type=bind,src=$run/inputs/repository/make/bootstrap/acquisition/acquisition_tool,dst=/shared/acquisition_tool,readonly"
+    --env PYTHONPATH=/shared
     --mount "type=bind,src=$run/outputs,dst=/output"
     --entrypoint /bin/bash)
 source_arguments=()
