@@ -1,9 +1,9 @@
 """Typed inspection crosses the worker channel before SDK model projection."""
 
-from provider_core.diagnostic_reporting import ReportingSettings
-
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import replace
+from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -21,13 +21,19 @@ from nmr_input.inspection import InspectionIssue
 from nmr_input.access import SourceAccess
 from nmr_input.refs import SourceRef
 from nmr_input.session import InputSession
+from provider_core.adapters.nmr.v1.attempt_request import start_body
+from provider_core.attempt_record import AcknowledgedAttempt, RecoveryScope, StartPending, acknowledge_start
+from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.interpreter_settings import InterpreterSettings
 from provider_core.model_feedback import feedback_document
 from provider_core.payload import JsonDataclassCodec
 from provider_core.upload_file import UploadFileSet, VerifiedUploadFile
+from provider_core.validation.upstream.nmr.v1.attempt_response import AttemptAdmission
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember, UploadSet
 
 from secs_inference.provider.input_observation import inspection_feedback, inspection_rejection
+from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from secs_inference.provider import input_observation
 from secs_inference.provider.input_rejection import PreparationRejection
 from secs_inference.provider.interpreter import InterpretationSession
@@ -82,6 +88,39 @@ def selection(*, representation_id):
     )
 
 
+def acknowledged_attempt(job_ref: str) -> AcknowledgedAttempt:
+    """Bind correction evidence to the same admitted Job and execution owner."""
+    specification = b"Find C2H6O"
+
+    input_facts = FeedInputFacts(
+        job_ref,
+        "nmr.job.specification.text.v1",
+        "sha256:" + sha256(specification).hexdigest(),
+        len(specification),
+    )
+
+    provider_ref = "provider:secs-test"
+
+    pending_start = StartPending(
+        RecoveryScope("https://api.test", provider_ref, "secs", "generation-one"),
+        ANALYSIS_KIND_REF,
+        input_facts,
+        start_body(job_ref, "request-one"),
+    )
+
+    admission = AttemptAdmission(
+        "execution_attempt:sha256:" + "b" * 64,
+        job_ref,
+        ANALYSIS_KIND_REF,
+        provider_ref,
+        "in_progress",
+        datetime.now(timezone.utc),
+        False,
+    )
+
+    return acknowledge_start(pending_start, admission)
+
+
 class InputObservationTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.directory = TemporaryDirectory()
@@ -89,6 +128,8 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.directory.cleanup)
         self.ref = "upload:sha256:" + "a" * 64
         self.job = "job:fixture"
+        self.acknowledged = acknowledged_attempt(self.job)
+        self.attempt_ref = self.acknowledged.admission.execution_attempt_ref
 
         payload = BytesIO()
 
@@ -107,7 +148,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
 
         self.access = SourceAccess({self.ref: payload.getvalue()}, Path(self.directory.name), max_member_bytes=1024)
         self.inputs = InputSession()
-        self.inventory = self.inputs.discover(self.access, "attempt:fixture", SourceRef(self.ref))
+        self.inventory = self.inputs.discover(self.access, self.attempt_ref, SourceRef(self.ref))
         self.membership = UploadSet(self.job, (UploadMember(self.ref, "fixture", len(payload.getvalue()), None),))
 
         path = Path(self.directory.name) / "inspection.zip"
@@ -124,8 +165,15 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
 
         self.files = UploadFileSet(self.job, self.directory.name, (receipt,), 1024 * 1024, 1024 * 1024)
 
-    def session(self, invoke, settings, *, membership=None, files=None):
-        sources = SimpleNamespace(
+    def session(
+        self,
+        invoke_science: Callable[..., Awaitable[object]],
+        interpreter_settings: InterpreterSettings,
+        *,
+        membership: UploadSet | None = None,
+        files: UploadFileSet | None = None,
+    ) -> tuple[SecsSession, SimpleNamespace]:
+        attempt_sources = SimpleNamespace(
             job_ref=self.job,
             membership=membership or self.membership,
             acquire=AsyncMock(),
@@ -136,26 +184,26 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
             require_available=lambda **_: None,
         )
 
-        session = SecsSession(
+        attempt_session = SecsSession(
             new_calls=None,
             new_sources=None,
-            interpreter_settings=settings,
+            interpreter_settings=interpreter_settings,
             work_seconds=30,
             interpretation_seconds=30,
             load_reporting=ReportingSettings,
         )
 
-        session.calls = SimpleNamespace(
-            invoke=invoke,
+        attempt_session.calls = SimpleNamespace(
+            invoke=invoke_science,
             close=AsyncMock(),
             unreported_failure=None,
-            host=SimpleNamespace(reader_retirement_seconds=1)
+            host=SimpleNamespace(reader_retirement_seconds=1),
         )
 
-        session.sources = sources
-        session._acknowledged = SimpleNamespace(admission=SimpleNamespace(execution_attempt_ref="attempt:fixture"))
+        attempt_session.sources = attempt_sources
+        attempt_session._acknowledged = self.acknowledged
 
-        return (session, sources)
+        return (attempt_session, attempt_sources)
 
     async def test_real_discovery_reaches_tool_reply_and_history_without_private_wire_data(self):
         self.assertFalse(self.inventory.complete)
@@ -191,7 +239,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         async def accept(decision):
-            self.inputs.resolve(self.access, "attempt:fixture", decision.representation_id)
+            self.inputs.resolve(self.access, self.attempt_ref, decision.representation_id)
 
             return decision
 
@@ -360,8 +408,8 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
 
         access = SourceAccess({self.ref: payload.getvalue()}, Path(self.directory.name))
         inputs = InputSession()
-        broad = inputs.discover(access, "attempt:fixture", SourceRef(self.ref))
-        narrow = inputs.discover(access, "attempt:fixture", SourceRef(self.ref, "spectrum-0000.nmrium"))
+        broad = inputs.discover(access, self.attempt_ref, SourceRef(self.ref))
+        narrow = inputs.discover(access, self.attempt_ref, SourceRef(self.ref, "spectrum-0000.nmrium"))
         membership = UploadSet(self.job, (UploadMember(self.ref, "fixture", len(payload.getvalue()), None),))
 
         self.assertTrue(broad.complete)
@@ -396,7 +444,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         async def accept(decision):
-            inputs.resolve(access, "attempt:fixture", decision.representation_id)
+            inputs.resolve(access, self.attempt_ref, decision.representation_id)
 
             return decision
 
@@ -413,7 +461,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(broad.complete)
 
     async def test_rejected_member_preserves_useful_correction_before_next_selection(self):
-        narrow = self.inputs.discover(self.access, "attempt:fixture", SourceRef(self.ref, "spectrum.nmrium"))
+        narrow = self.inputs.discover(self.access, self.attempt_ref, SourceRef(self.ref, "spectrum.nmrium"))
         rejected = []
 
         async def invoke(*, scientific_input, **_kwargs):
@@ -460,7 +508,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         async def accept(decision):
-            self.inputs.resolve(self.access, "attempt:fixture", decision.representation_id)
+            self.inputs.resolve(self.access, self.attempt_ref, decision.representation_id)
 
             return decision
 
@@ -539,7 +587,7 @@ class InputObservationTests(unittest.IsolatedAsyncioTestCase):
 
         inventory = handler.inspect_input(
             analysis=analysis,
-            request=InspectInput(files, "attempt:fixture", SourceRef(self.ref))
+            request=InspectInput(files, self.attempt_ref, SourceRef(self.ref))
         ).value
 
         choices = {item.metadata["nucleus"]: item.id for item in inventory.representations}
