@@ -290,12 +290,18 @@ def _run_module(
     if stop_workers.is_set():
         return (module_name, 1, 0, "Module cancelled before launch\n")
 
+    # CPython's child-process projection preserves the lane's interpreter mode.
+    # Forcing -I drops admitted bundle paths; dropping -S changes dependency admission.
+    interpreter_options = subprocess._args_from_interpreter_flags()  # noqa: SLF001 -- Reuse CPython's own option inheritance.
+
+    if "-B" not in interpreter_options:
+        interpreter_options.append("-B")
+
     with tempfile.TemporaryFile(mode="w+t") as worker_output:
         worker_process = subprocess.Popen(
             [
                 sys.executable,
-                "-I",
-                "-B",
+                *interpreter_options,
                 __file__,
                 str(top_level / relative_suite),
                 "--top-level",

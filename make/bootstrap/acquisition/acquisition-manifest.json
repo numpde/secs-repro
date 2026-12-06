@@ -607,8 +607,8 @@
     },
     "tools/container_operation.sh": {
       "mode": 420,
-      "sha256": "9addfb90e122b6b4e0fa79b22a69daff2699ddf0c07dd6aff191d2a4f892c1a8",
-      "size": 49149
+      "sha256": "5b0bc74fb1af35e29c8d17feaa89407e8474155b08d96ae5a7d8082bfc6e8d44",
+      "size": 48556
     },
     "tools/deployment.py": {
       "mode": 420,
@@ -682,8 +682,8 @@
     },
     "tools/test_suite.py": {
       "mode": 420,
-      "sha256": "5769b6cee82606df6cebcd4f023287e24f583caaebff43f667dd26ddf2567f74",
-      "size": 17667
+      "sha256": "0b498403f35bfe68bb71ffc66fd45f2aa448a7acfe5009f093a53f3ac1942eff",
+      "size": 18039
     },
     "tools/weights.py": {
       "mode": 420,
@@ -706,6 +706,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.16.1",
-  "source_revision": "49535bce66764d25c9f6949714b76501c0aed159"
+  "release_version": "0.16.2",
+  "source_revision": "1273cbdc7306b76a8cea91947777b5e15bc539f9"
 }

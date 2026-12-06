@@ -29,24 +29,9 @@ docker_inspect_image_id_and_label() {
     operation_metadata "$image_receipt" image inspect --format "{{.Id}} {{index .Config.Labels \"$label\"}}" "$image_ref"
 }
 
-docker_inspect_image_label() {
-    local image_receipt=$1 image_ref=$2 label=$3
-    operation_metadata "$image_receipt" image inspect --format "{{index .Config.Labels \"$label\"}}" "$image_ref"
-}
-
 docker_inspect_image_id_and_platform() {
     local image_receipt=$1 image_ref=$2
     operation_metadata "$image_receipt" image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image_ref"
-}
-
-docker_inspect_image_references() {
-    local image_receipt=$1 image_ref=$2
-    operation_metadata "$image_receipt" image inspect --format '{{range .RepoTags}}{{println .}}{{end}}{{range .RepoDigests}}{{println .}}{{end}}' "$image_ref"
-}
-
-docker_inspect_image_id() {
-    local image_receipt=$1 image_ref=$2
-    operation_metadata "$image_receipt" image inspect --format '{{.Id}}' "$image_ref"
 }
 
 _operation_initialize() {
