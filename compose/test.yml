@@ -22,7 +22,7 @@ x-worker: &worker
   environment: &environment
     PYTHONDONTWRITEBYTECODE: '1'
     PYTHONPATH: /workspace:/workspace/tools:/workspace/tests/e2e
-services:
+x-test-suites: &test-suites
   provider:
     <<: *worker
     mem_limit: 512m
@@ -166,3 +166,6 @@ services:
       runner=$$!;
       trap 'kill $$runner 2>/dev/null || true; wait $$runner 2>/dev/null || true' EXIT;
       python /shared-test-suite.py /workspace/tests/e2e --top-level /workspace/tests/e2e --pattern test_mock_runner_e2e.py --workers 1
+
+# Normalize runtime grants from the same suites while retaining their metadata.
+services: *test-suites

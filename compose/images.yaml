@@ -10,7 +10,7 @@ x-build: &build
   context: ..
   platforms: [linux/amd64]
   network: none
-services:
+x-build-targets: &build-targets
   reference-node:
     image: *reference-node
   provider:
@@ -83,3 +83,6 @@ services:
     build:
       <<: *build
       dockerfile: containers/frontend-reference/Dockerfile
+
+# Compose validates this same target map; the extension retains metadata in JSON.
+services: *build-targets
