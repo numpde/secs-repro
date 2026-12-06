@@ -10,7 +10,7 @@ molformer/cache:
 	run=$$operation_record_run
 	mkdir -m 700 "$$run/outputs"
 	operation_call 'capture MolFormer recipe' untimed stdio python3 -I -S -B \
-		"$(provider_tools)/image_build.py" source "$(REPOSITORY_ROOT)" "$$run" molformer.lock.toml tools/materialize_molformer_cache.py
+		"$(hub_python)/image_build.py" source "$(REPOSITORY_ROOT)" "$$run" molformer.lock.toml tools/materialize_molformer_cache.py
 	operation_metadata "$$run/inputs/image.id" image inspect --format '{{.Id}}' secs-repro/packages-cpu:local
 	image=$$(< "$$run/inputs/image.id")
 	grants=(--init --read-only --cap-drop ALL --security-opt no-new-privileges:true \

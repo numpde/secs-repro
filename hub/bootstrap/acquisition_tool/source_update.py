@@ -1,0 +1,948 @@
+"""Authenticate shared host tools, install pinned releases and retain their inputs.
+
+Only standard-library code runs before package acquisition. The checked-in
+bootstrap authenticates archive bytes before reading candidate metadata.
+Ordinary commands authenticate and lease their exact installed dependency;
+network setup and bootstrap regeneration remain explicit commands.
+"""
+
+import argparse
+from collections import Counter
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+import ctypes
+import hashlib
+import io
+import json
+import os
+import pathlib
+from pathlib import PurePosixPath
+import re
+import shutil
+import stat
+import sys
+import tarfile
+from typing import NoReturn, TypedDict
+
+if __name__ == "__main__":
+    # Issued bundles keep the helper at their root
+    # Direct isolated execution must expose that root before importing it
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from type_requirements import require_type
+from hub.work import allocate_run, clean_runs, complete_run, directory_lease, read_record, write_record
+
+
+class PayloadFileMetadata(TypedDict):
+    """Size, mode and digest recorded for one acquisition payload file."""
+
+    sha256: str
+    size: int
+    mode: int
+
+
+class AcquisitionManifest(TypedDict):
+    """The manifest shape validated by read_manifest before its callers use it."""
+
+    release_version: str
+    source_revision: str
+    payload_files: dict[str, PayloadFileMetadata]
+    dependency_inputs: dict[str, str]
+
+
+class ReleasePin(TypedDict):
+    """One release's download identity and independently verifiable installed inventory."""
+
+    version: str
+    archive_sha256: str
+    manifest_sha256: str
+
+
+def _version(release_version: object) -> bool:
+    return (
+        (type(release_version) is str) and
+        (
+            re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", release_version) is not None
+        )
+    )
+
+
+def is_checksum(candidate_checksum: object) -> bool:
+    """Recognize the SHA-256 spelling used by release pins and inventories."""
+
+    return (type(candidate_checksum) is str) and (re.fullmatch(r"[0-9a-f]{64}", candidate_checksum) is not None)
+
+
+def read_pin(release_pin_path: pathlib.Path) -> ReleasePin:
+    """Read the consumer's expected release; downloads never rewrite this pin."""
+    (pin_bytes, _) = _regular_bytes(pathlib.Path(release_pin_path))
+    release_pin = json.loads(pin_bytes)
+
+    require_type(release_pin, dict, error_factory=lambda diagnostic: TypeError(f"{release_pin_path=}; " + diagnostic))
+
+    if not (set(release_pin) == {"version", "archive_sha256", "manifest_sha256"}):
+        raise ValueError(
+            f"Cannot read tooling release pin {release_pin_path}: require exactly "
+            f"version, archive_sha256 and manifest_sha256; received fields {sorted(release_pin)!r}."
+        )
+
+    release_version = release_pin["version"]
+
+    if not _version(release_version):
+        raise ValueError(f"Acquisition {release_pin_path=}: {release_version=} must be X.Y.Z in ASCII digits without leading zeroes")
+
+    for digest_field in ("archive_sha256", "manifest_sha256"):
+        if not is_checksum(release_pin[digest_field]):
+            raise ValueError(
+                f"Cannot read tooling release pin {release_pin_path}: "
+                f"{digest_field} must have 64 lowercase hexadecimal characters."
+            )
+
+    return release_pin
+
+
+def _relative_name(acquisition_path):
+    require_type(acquisition_path, str)
+
+    if (not acquisition_path) or ("\0" in acquisition_path):
+        raise ValueError(f"Acquisition path must be nonempty and contain no nulls: {acquisition_path=}")
+
+    posix_path = PurePosixPath(acquisition_path)
+
+    is_canonical_relative_path = (
+        bool(posix_path.parts) and
+        (not posix_path.is_absolute()) and
+        (".." not in posix_path.parts) and
+        (posix_path.as_posix() == acquisition_path)
+    )
+
+    if not is_canonical_relative_path:
+        raise ValueError(f"Acquisition path is not canonical and relative: {acquisition_path=}")
+
+    return posix_path
+
+
+def read_manifest(
+    manifest_json: str | bytes | bytearray,
+    *,
+    expected_sha256: str | None = None,
+) -> AcquisitionManifest:
+    """Admit the recorded inventory, excluding only the manifest's own bytes."""
+
+    # Authenticate the inventory before interpreting any of its claimed files.
+    if expected_sha256 is not None:
+        manifest_bytes = manifest_json.encode('utf-8') if isinstance(manifest_json, str) else manifest_json
+        observed_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+
+        if not (observed_sha256 == expected_sha256):
+            raise ValueError(f"Cannot admit tooling manifest: SHA-256 {observed_sha256} does not match the pinned {expected_sha256}.")
+
+    manifest = json.loads(manifest_json)
+
+    require_type(manifest, dict)
+
+    required_manifest_fields = {
+        "release_version",
+        "source_revision",
+        "payload_files",
+        "dependency_inputs",
+    }
+
+    missing_manifest_fields = sorted(required_manifest_fields - set(manifest))
+    unexpected_manifest_fields = sorted(set(manifest) - required_manifest_fields)
+
+    if missing_manifest_fields or unexpected_manifest_fields:
+        raise ValueError(f"Acquisition manifest {missing_manifest_fields=}; {unexpected_manifest_fields=}")
+
+    manifest_release_version = manifest["release_version"]
+
+    if not _version(manifest_release_version):
+        raise ValueError(f"Acquisition manifest {manifest_release_version=} must be X.Y.Z in ASCII digits without leading zeroes")
+
+    require_type((manifest_source_revision := manifest["source_revision"]), str)
+
+    if not re.fullmatch(r"[0-9a-f]{40}", manifest_source_revision):
+        raise ValueError(f"Acquisition manifest revision must be 40 lowercase hexadecimal characters: {manifest_source_revision=}")
+
+    payload_files = manifest["payload_files"]
+
+    require_type(payload_files, dict)
+
+    if not payload_files:
+        raise ValueError(f"{payload_files=} should be nonempty")
+
+    if "acquisition-manifest.json" in payload_files:
+        raise ValueError(f"{'acquisition-manifest.json' in payload_files=} should be False")
+
+    for (acquisition_rel_path, entry) in payload_files.items():
+        inventory_path = _relative_name(acquisition_rel_path)
+
+        for parent in inventory_path.parents:
+            if parent.as_posix() in payload_files:
+                raise ValueError(f"Acquisition {acquisition_rel_path=} has an inventoried {parent=}")
+
+        require_type(
+            entry,
+            dict,
+            error_factory=lambda diagnostic, acquisition_rel_path=acquisition_rel_path: TypeError(
+                f"{acquisition_rel_path=}; " + diagnostic
+            ),
+        )
+
+        if set(entry) != {"sha256", "size", "mode"}:
+            raise ValueError(f"Acquisition {acquisition_rel_path=}: metadata must contain exactly sha256, size and mode; {sorted(entry)=}")
+
+        if not is_checksum(entry["sha256"]):
+            raise ValueError(f"Acquisition {acquisition_rel_path=}: sha256 must have 64 lowercase hexadecimal characters")
+
+        require_type(
+            (entry_size := entry["size"]),
+            int,
+            error_factory=lambda diagnostic, acquisition_rel_path=acquisition_rel_path: TypeError(
+                f"{acquisition_rel_path=}; " + diagnostic
+            ),
+        )
+
+        if not (0 <= entry["size"]):
+            raise ValueError(f"Acquisition {acquisition_rel_path=}: {entry_size=} must be nonnegative")
+
+        require_type(
+            (entry_mode := entry["mode"]),
+            int,
+            error_factory=lambda diagnostic, acquisition_rel_path=acquisition_rel_path: TypeError(
+                f"{acquisition_rel_path=}; " + diagnostic
+            ),
+        )
+
+        if not (entry["mode"] in (0o644, 0o755)):
+            raise ValueError(f"Acquisition {acquisition_rel_path=}: {entry_mode=:o} (octal); JSON mode must be 420 or 493")
+
+    dependencies = manifest["dependency_inputs"]
+
+    require_type(dependencies, dict)
+
+    for (dependency_name, dependency_sha256) in dependencies.items():
+        require_type(dependency_name, str)
+
+        require_type(
+            dependency_sha256,
+            str,
+            error_factory=lambda diagnostic, dependency_name=dependency_name: TypeError(
+                f"{dependency_name=}; " + diagnostic
+            ),
+        )
+
+        if not dependency_name:
+            raise ValueError(f"Acquisition dependency name must be nonempty: {dependency_name=}")
+
+        if not is_checksum(dependency_sha256):
+            raise ValueError(f"Acquisition {dependency_name=}: {dependency_sha256=} must be a lowercase SHA-256 digest")
+
+    return manifest
+
+
+def _regular_bytes(acquisition_input_path):
+    """Read one opened regular file, without following links or blocking on a FIFO."""
+    descriptor = os.open(acquisition_input_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+    try:
+        metadata = os.fstat(descriptor)
+
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError(f"Cannot read {acquisition_input_path=}: require a regular file")
+
+        with os.fdopen(descriptor, "rb", closefd=False) as acquisition_file:
+            return (acquisition_file.read(), metadata)
+    finally:
+        os.close(descriptor)
+
+
+def _check_bytes(acquisition_rel_path, content, entry):
+    actual_size = len(content)
+    release_size = entry["size"]
+
+    if actual_size != release_size:
+        raise ValueError(f"Acquisition {acquisition_rel_path=}: {actual_size=} ≠ {release_size=}")
+
+    actual_sha256 = hashlib.sha256(content).hexdigest()
+    release_sha256 = entry["sha256"]
+
+    if actual_sha256 != release_sha256:
+        raise ValueError(f"Acquisition {acquisition_rel_path=}: {actual_sha256=} ≠ {release_sha256=}")
+
+
+def _raise_walk_error(error: OSError) -> None:
+    """Preserve a directory scan failure instead of reporting files as missing."""
+    raise error
+
+
+def _source_manifest(
+    source: pathlib.Path,
+    *,
+    expected_manifest_sha256: str | None,
+) -> tuple[AcquisitionManifest, bytes]:
+    """Authenticate the inventory before its paths or payload can be consumed."""
+
+    if (source.resolve() != source) or (source.is_symlink()) or (not source.is_dir()):
+        raise ValueError(f"{source=} should be a real directory without symlink parents")
+
+    manifest_path = source / "acquisition-manifest.json"
+    (manifest_bytes, metadata) = _regular_bytes(manifest_path)
+    manifest_execute_bits = metadata.st_mode & 0o111
+
+    if manifest_execute_bits:
+        raise ValueError(f"Acquisition {manifest_path=}: {manifest_execute_bits=:03o} ≠ 000 (octal)")
+
+    manifest_link_count = metadata.st_nlink
+
+    if manifest_link_count != 1:
+        raise ValueError(f"Acquisition {manifest_path=}: {manifest_link_count=} ≠ 1")
+
+    return (read_manifest(manifest_bytes, expected_sha256=expected_manifest_sha256), manifest_bytes)
+
+
+def _source_members(
+    source: pathlib.Path,
+    manifest: AcquisitionManifest,
+) -> Iterator[tuple[str, bytes, int]]:
+    """Yield admitted bytes once, then require the complete declared membership."""
+    payload_files = manifest["payload_files"]
+
+    expected_dirs = {
+        parent.as_posix()
+        for name in payload_files
+        for parent in PurePosixPath(name).parents
+        if parent != PurePosixPath(".")
+    }
+
+    actual = set()
+
+    for (root, directories, files) in os.walk(source, followlinks=False, onerror=_raise_walk_error):
+        for name in directories:
+            acquisition_directory = pathlib.Path(root) / name
+
+            if acquisition_directory.is_symlink():
+                raise ValueError(f"Acquisition directory is a symlink: {acquisition_directory=}")
+
+            acquisition_rel_directory = acquisition_directory.relative_to(source).as_posix()
+
+            if not (acquisition_rel_directory in expected_dirs):
+                raise ValueError(f"Acquisition source has an unrecorded {acquisition_rel_directory=}")
+
+        for name in files:
+            acquisition_file_path = pathlib.Path(root) / name
+            acquisition_rel_path = acquisition_file_path.relative_to(source).as_posix()
+
+            if acquisition_rel_path == "acquisition-manifest.json":
+                actual.add(acquisition_rel_path)
+                continue
+
+            if not (acquisition_rel_path in payload_files):
+                raise ValueError(f"Acquisition source contains an unrecorded file: {acquisition_rel_path=}")
+
+            (content, metadata) = _regular_bytes(acquisition_file_path)
+
+            acquisition_link_count = metadata.st_nlink
+
+            if acquisition_link_count != 1:
+                raise ValueError(f"Acquisition {acquisition_rel_path=}: {acquisition_link_count=} ≠ 1")
+
+            _check_bytes(acquisition_rel_path, content, payload_files[acquisition_rel_path])
+
+            # Git records executable bits, not checkout read/write permissions.
+            actual_execute_bits = metadata.st_mode & 0o111
+
+            release_execute_bits = payload_files[acquisition_rel_path]["mode"] & 0o111
+
+            if actual_execute_bits != release_execute_bits:
+                raise ValueError(f"Acquisition {acquisition_rel_path=}: {actual_execute_bits=:03o} ≠ {release_execute_bits=:03o} (octal)")
+
+            actual.add(acquisition_rel_path)
+            yield (acquisition_rel_path, content, payload_files[acquisition_rel_path]["mode"])
+
+    unobserved_files = sorted((set(payload_files) | {"acquisition-manifest.json"}) - actual)
+
+    if unobserved_files:
+        raise ValueError(f"Acquisition source did not contain {unobserved_files=}")
+
+
+def verify(
+    source_dir: pathlib.Path | str,
+    *,
+    expected_manifest_sha256: str | None = None,
+) -> AcquisitionManifest:
+    """Check the complete inventory, authenticating its manifest when pinned.
+
+    Unselected verification admits the reviewed tree during replacement.
+    Runtime callers supply the independently pinned manifest digest.
+    """
+    source = pathlib.Path(source_dir).absolute()
+    (manifest, _manifest_bytes) = _source_manifest(source, expected_manifest_sha256=expected_manifest_sha256)
+
+    for _member in _source_members(source, manifest):
+        pass
+
+    return manifest
+
+
+def _write_payload(
+    destination: pathlib.Path,
+    manifest_bytes: bytes,
+    members: Iterable[tuple[str, bytes, int]],
+) -> None:
+    """Write the already-admitted inventory and member bytes without rereading source."""
+    manifest_path = destination / "acquisition-manifest.json"
+
+    with manifest_path.open("xb") as manifest_stream:
+        manifest_stream.write(manifest_bytes)
+
+    manifest_path.chmod(0o644)
+
+    for (member_name, member_bytes, member_mode) in members:
+        output_file = destination / member_name
+
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+
+        with output_file.open("xb") as output_stream:
+            output_stream.write(member_bytes)
+
+        output_file.chmod(member_mode)
+
+    for (directory, _children, _files) in os.walk(destination):
+        pathlib.Path(directory).chmod(0o755)
+
+
+def capture_source(
+    *,
+    source_dir: pathlib.Path,
+    destination: pathlib.Path,
+    expected_manifest_sha256: str,
+) -> AcquisitionManifest:
+    """Retain a pinned dependency under its operation's inputs.
+
+    Authenticate the manifest, copy each admitted member once, and verify the
+    retained tree. Failure leaves any partial copy with the operation owner;
+    it has not been granted to an engine or published as a complete dependency.
+    """
+    source = pathlib.Path(source_dir).absolute()
+    (manifest, manifest_bytes) = _source_manifest(source, expected_manifest_sha256=expected_manifest_sha256)
+    destination = pathlib.Path(destination).absolute()
+
+    if destination.parent.resolve(strict=True) != destination.parent:
+        raise ValueError(f"Cannot capture shared tools at {destination}: its parent must be a canonical directory.")
+
+    destination.mkdir(mode=0o755)
+    _write_payload(destination, manifest_bytes, _source_members(source, manifest))
+    verify(destination, expected_manifest_sha256=expected_manifest_sha256)
+
+    return manifest
+
+
+def _admit_archive(
+    *,
+    archive_bytes: bytes,
+    expected_archive_sha256: str,
+    expected_manifest_sha256: str,
+) -> tuple[dict[str, bytes], AcquisitionManifest]:
+    """Authenticate the exact archive before reading its manifest or payload.
+
+    The trusted digest identifies the archive; its embedded release version
+    describes those authenticated bytes and needs no separate comparison.
+    """
+
+    # The manifest is inside the download. It cannot authenticate that download.
+    archive_sha256 = hashlib.sha256(archive_bytes).hexdigest()
+
+    if archive_sha256 != expected_archive_sha256:
+        raise ValueError(f"Acquisition archive checksum mismatch: {archive_sha256=} ≠ {expected_archive_sha256=}")
+
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
+        members = archive.getmembers()
+        member_counts = Counter(member.name for member in members)
+
+        if extra_member_occurrences := member_counts - Counter(member_counts.keys()):
+            raise ValueError(f"Acquisition archive contains {extra_member_occurrences=}")
+
+        for member in members:
+            archive_member_path = _relative_name(member.name)
+
+            for parent in archive_member_path.parents:
+                if parent.as_posix() in member_counts:
+                    raise ValueError(f"Acquisition archive: {member.name=} has an archived {parent=}")
+
+            if not member.isfile():
+                raise ValueError(f"Acquisition archive: {member.name=} is not a file: {member.type=}")
+
+        if member_counts["acquisition-manifest.json"] != 1:
+            raise ValueError(f"{member_counts['acquisition-manifest.json']=} should be one")
+
+        manifest_member = archive.getmember("acquisition-manifest.json")
+
+        if manifest_member.mode != 0o644:
+            raise ValueError(f"Acquisition archive manifest {manifest_member.mode=:04o} ≠ 0644 (octal)")
+
+        payload = {member.name: archive.extractfile(member).read() for member in members}
+
+        manifest = read_manifest(
+            payload["acquisition-manifest.json"],
+            expected_sha256=expected_manifest_sha256,
+        )
+
+        payload_files = manifest["payload_files"]
+
+        expected_members = set(payload_files) | {"acquisition-manifest.json"}
+        missing_members = sorted(expected_members - set(payload))
+
+        if missing_members:
+            raise ValueError(f"Acquisition archive is missing {missing_members=}")
+
+        unrecorded_members = sorted(set(payload) - expected_members)
+
+        if unrecorded_members:
+            raise ValueError(f"Acquisition archive contains {unrecorded_members=}")
+
+        for member in members:
+            if member.name == "acquisition-manifest.json":
+                continue
+
+            entry = payload_files[member.name]
+            expected_size = entry["size"]
+            expected_mode = entry["mode"]
+
+            if member.size != expected_size:
+                raise ValueError(f"Acquisition archive {member.name=}: {member.size=} ≠ {expected_size=}")
+
+            if member.mode != expected_mode:
+                raise ValueError(f"Acquisition archive {member.name=}: {member.mode=:o} ≠ {expected_mode=:o} (octal)")
+
+            _check_bytes(member.name, payload[member.name], entry)
+
+    return (payload, manifest)
+
+
+def _exchange_directories(source_directory, replacement_directory):
+    """Use the existing Linux directory-exchange primitive from SECS bootstrap."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    exchange = libc.renameat2
+    exchange.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    exchange.restype = ctypes.c_int
+
+    # AT_FDCWD is -100; RENAME_EXCHANGE (2) swaps both directory entries atomically
+    if exchange(-100, os.fsencode(source_directory), -100, os.fsencode(replacement_directory), 2) != 0:
+        number = ctypes.get_errno()
+
+        raise OSError(number, os.strerror(number), os.fspath(source_directory), None, os.fspath(replacement_directory))
+
+
+def _replace_bootstrap(destination: pathlib.Path, staged: pathlib.Path) -> None:
+    """Exchange the complete tree before removing the previous snapshot."""
+    _exchange_directories(destination, staged)
+
+    try:
+        shutil.rmtree(staged)
+    except BaseException as error:
+        error.add_note("New bootstrap is published; cleanup of the previous snapshot failed.")
+        raise
+
+
+def admit_destination(source: pathlib.Path) -> bool:
+    """Admit an existing verified tree or an absent leaf in a canonical parent.
+
+    The caller creates the intended bootstrap parent explicitly. A present,
+    malformed tree is never treated as a first installation.
+    """
+
+    if not ((source.parent.resolve(strict=True) == source.parent) and source.parent.is_dir()):
+        raise ValueError(f"Cannot import acquisition source: parent {source.parent} must be an existing canonical directory")
+
+    try:
+        source.lstat()
+    except FileNotFoundError:
+        return False
+
+    verify(source)
+
+    return True
+
+
+def host_directory(*, create: bool = False) -> pathlib.Path:
+    """Locate this user's host tools; ordinary commands never install implicitly."""
+    configured_home = os.environ.get("XDG_DATA_HOME")
+    data_home = pathlib.Path(configured_home) if configured_home else pathlib.Path.home() / ".local/share"
+
+    if not data_home.is_absolute():
+        raise ValueError(f"Cannot locate host tools: XDG_DATA_HOME must be absolute, received {str(data_home)!r}.")
+
+    root = (data_home / "hub").resolve()
+
+    for directory in (root, root / "releases"):
+        if create:
+            directory.mkdir(mode=0o755, parents=True, exist_ok=True)
+
+        metadata = directory.lstat()
+
+        if not stat.S_ISDIR(metadata.st_mode) or (metadata.st_uid != os.getuid()) or (metadata.st_mode & 0o022):
+            raise ValueError(f"Cannot use host tools directory {directory}: it must be an operator-owned directory without group or public write access.")
+
+    return root
+
+
+def _installed_path(pin: ReleasePin) -> pathlib.Path | None:
+    """Distinguish an absent installation from damaged, existing source."""
+
+    try:
+        source = host_directory() / "releases" / pin["archive_sha256"]
+
+        source.lstat()
+    except FileNotFoundError:
+        return None
+
+    return source
+
+
+@contextmanager
+def installed_release(root: pathlib.Path) -> Iterator[tuple[pathlib.Path, ReleasePin, int]]:
+    """Authenticate the exact pinned release while holding its live borrower lease."""
+    pin_path = root / "hub/release.json"
+    pin = read_pin(pin_path)
+    source = _installed_path(pin)
+
+    if source is None:
+        raise FileNotFoundError(f"Cannot run shared tools for {root}: release {pin['version']} is not installed; run make hub/setup.")
+
+    with directory_lease(source, exclusive=False) as descriptor:
+        if read_pin(pin_path) != pin:
+            raise RuntimeError(f"Cannot run shared tools for {root}: its release pin changed while acquiring the lease; rerun the command.")
+
+        verify(source, expected_manifest_sha256=pin["manifest_sha256"])
+        yield (source, pin, descriptor)
+
+
+def execute(root: pathlib.Path, command: list[str]) -> NoReturn:
+    """Replace this process with the command, inheriting the authenticated lease."""
+
+    if not command:
+        raise ValueError("Cannot run shared tools: supply the command after --.")
+
+    root = root.resolve(strict=True)
+
+    with installed_release(root) as (source, pin, descriptor):
+        # Make has already read its cold recipe. A later pin edit cannot pair
+        # that recipe with another release during the same invocation.
+        command_root = os.environ.get("HUB_CHECKOUT_ROOT")
+
+        if (command_root is not None) and (pathlib.Path(command_root).resolve() == root):
+            frozen_pin = os.environ.get("HUB_RELEASE_PIN")
+
+            if (frozen_pin is not None) and (json.loads(frozen_pin) != pin):
+                raise RuntimeError(f"Cannot run shared tools for {root}: its pin changed since this command started; rerun make.")
+
+        environment = os.environ.copy()
+
+        environment.update(
+            HUB_RELEASE_ROOT=str(source),
+            HUB_RELEASE_PIN=json.dumps(pin, sort_keys=True),
+            HUB_CHECKOUT_ROOT=str(root),
+            PYTHONPATH=os.pathsep.join((str(root), str(source))),
+        )
+
+        os.set_inheritable(descriptor, True)
+        os.execvpe(command[0], command, environment)
+
+
+def begin_setup(root: pathlib.Path, archive: pathlib.Path | None = None) -> pathlib.Path:
+    """Capture the request before transfer or installation, including local refusal."""
+    root = root.resolve(strict=True)
+    pin = read_pin(root / "hub/release.json")
+    owner = pathlib.Path(__file__).resolve().parents[1]
+    (owner_manifest, _manifest_bytes) = _source_manifest(owner, expected_manifest_sha256=None)
+    store = host_directory(create=True)
+
+    run = allocate_run(
+        store,
+        "setup",
+        {
+            "checkout": str(root),
+            "profile": pin["version"],
+            "engine": "host",
+            "revision": owner_manifest["source_revision"],
+            "dependencies": [],
+        },
+        "result.json",
+    )
+
+    try:
+        write_record(run / "inputs/release.json", pin)
+
+        if archive is not None:
+            (archive_bytes, _metadata) = _regular_bytes(archive)
+
+            with (run / "inputs/release.tar.gz").open("xb") as captured_archive:
+                os.fchmod(captured_archive.fileno(), 0o600)
+                captured_archive.write(archive_bytes)
+    except BaseException as primary:
+        try:
+            complete_run(store, run, {"phase": "input capture", "exit_status": 1}, "failure")
+        except BaseException as publication:
+            raise BaseExceptionGroup(
+                "Host setup input capture and failure publication both failed",
+                [primary, publication]
+            )
+
+        raise
+
+    return run
+
+
+def _setup_run(run: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, ReleasePin]:
+    """Read the frozen inputs of this host owner's unfinished setup."""
+    store = host_directory()
+    run = run.absolute()
+
+    if (
+        (run.parent != (store / "tmp")) or
+        not run.name.endswith("_setup.in-progress") or
+        (run.resolve(strict=True) != run)
+    ):
+        raise ValueError(f"Cannot use setup run {run}: require this host's unfinished setup record.")
+
+    request = read_record(run / "inputs/request.json")
+
+    if (request["operation"] != "setup") or (request["engine"] != "host"):
+        raise ValueError(f"Cannot use setup run {run}: it belongs to another operation.")
+
+    return (store, run, read_pin(run / "inputs/release.json"))
+
+
+def _publish_setup(*, store: pathlib.Path, run: pathlib.Path, pin: ReleasePin, stage: pathlib.Path | None) -> bool:
+    """Serialize the short installation commit and its actual result."""
+    from acquisition_tool.context import publish_directory
+
+    source = store / "releases" / pin["archive_sha256"]
+
+    with directory_lease(source.parent, exclusive=True, blocking=True):
+        reused = source.exists() or source.is_symlink()
+
+        if not reused:
+            if stage is None:
+                return False
+
+            publish_directory(stage, source)
+
+        verify(source, expected_manifest_sha256=pin["manifest_sha256"])
+        write_record(run / "result.json", {"hub": pin, "release": str(source), "reused": reused})
+
+    return True
+
+
+def reuse_setup(run: pathlib.Path) -> bool:
+    """An authenticated installed release needs no network connection."""
+    (store, run, pin) = _setup_run(run)
+
+    return _publish_setup(store=store, run=run, pin=pin, stage=None)
+
+
+def install_setup(run: pathlib.Path) -> AcquisitionManifest:
+    """Admit frozen archive bytes, then publish or reuse one complete release."""
+    (store, run, pin) = _setup_run(run)
+    archive = run / "inputs/release.tar.gz"
+    (archive_bytes, _metadata) = _regular_bytes(archive)
+
+    (payload, manifest) = _admit_archive(
+        archive_bytes=archive_bytes,
+        expected_archive_sha256=pin["archive_sha256"],
+        expected_manifest_sha256=pin["manifest_sha256"],
+    )
+
+    stage = run / "inputs/release"
+
+    stage.mkdir(mode=0o755)
+
+    _write_payload(
+        stage,
+        payload["acquisition-manifest.json"],
+        (
+            (name, payload[name], entry["mode"])
+            for (name, entry) in manifest["payload_files"].items()
+        ),
+    )
+
+    verify(stage, expected_manifest_sha256=pin["manifest_sha256"])
+    _publish_setup(store=store, run=run, pin=pin, stage=stage)
+
+    if stage.exists():
+        shutil.rmtree(stage)
+
+    archive.unlink()
+
+    return manifest
+
+
+def finish_setup(run: pathlib.Path, status: int) -> pathlib.Path:
+    """Publish after the shell owner has joined the complete native process group."""
+    (store, run, pin) = _setup_run(run)
+    facts = read_record(run / "result.json") if (run / "result.json").exists() else {"hub": pin}
+    facts["exit_status"] = status
+    outcome = "success" if status == 0 else "failure"
+
+    if (status == 0) and ("release" not in facts):
+        raise ValueError(f"Cannot complete setup {run}: installation did not publish its result.")
+
+    return complete_run(store, run, facts, outcome)
+
+
+def remove_release(digest: str) -> None:
+    """Remove one explicit release only while no command borrows its inode."""
+
+    if not is_checksum(digest):
+        raise ValueError("Cannot remove shared tools: supply the release archive's 64-character SHA-256.")
+
+    releases = host_directory() / "releases"
+
+    with directory_lease(releases, exclusive=True, blocking=True):
+        source = releases / digest
+
+        with directory_lease(source, exclusive=True):
+            shutil.rmtree(source)
+
+
+def refresh_bootstrap(root: pathlib.Path) -> pathlib.Path:
+    """Derive the checked-in cold files from the authenticated installed inventory."""
+    root = root.resolve(strict=True)
+
+    with installed_release(root) as (source, pin, _descriptor), directory_lease(root, exclusive=True):
+        manifest = verify(source, expected_manifest_sha256=pin["manifest_sha256"])
+        names = json.loads(_regular_bytes(source / "bootstrap-files.json")[0])
+        entries = {name: manifest["payload_files"][name] for name in names}
+        cold_manifest = manifest | {"payload_files": entries, "dependency_inputs": {}}
+        cold_bytes = (json.dumps(cold_manifest, indent=2, sort_keys=True) + "\n").encode()
+
+        run = allocate_run(
+            root,
+            "bootstrap",
+            {
+                "engine": "host",
+                "profile": pin["version"],
+                "revision": manifest["source_revision"],
+                "dependencies": [],
+                "hub": pin,
+            },
+            "result.json",
+        )
+
+        stage = run / "inputs/bootstrap"
+        destination = root / "hub/bootstrap"
+
+        try:
+            replace_existing = admit_destination(destination)
+
+            stage.mkdir(mode=0o755)
+
+            _write_payload(
+                stage,
+                cold_bytes,
+                (
+                    (name, _regular_bytes(source / name)[0], entry["mode"])
+                    for (name, entry) in entries.items()
+                ),
+            )
+
+            verify(stage, expected_manifest_sha256=hashlib.sha256(cold_bytes).hexdigest())
+
+            if read_pin(root / "hub/release.json") != pin:
+                raise RuntimeError(f"Cannot update bootstrap for {root}: its release pin changed during capture.")
+
+            if replace_existing:
+                _replace_bootstrap(destination, stage)
+            else:
+                from acquisition_tool.context import publish_directory
+
+                publish_directory(stage, destination)
+
+        except BaseException as primary:
+            try:
+                failed_run = complete_run(root, run, {"hub": pin, "exit_status": 1}, "failure")
+            except BaseException as publication:
+                raise BaseExceptionGroup("Bootstrap update and failure publication both failed", [primary, publication])
+
+            # Completion renames the run, so only this owner knows the retained paths.
+            primary.add_note(
+                f"Inspect bootstrap {destination} and retained snapshot {failed_run / 'inputs/bootstrap'}; "
+                f"update record: {failed_run}."
+            )
+
+            raise
+
+        complete_run(root, run, {"hub": pin, "bootstrap": str(destination)}, "success")
+
+    return destination
+
+
+def main() -> None:
+    """Dispatch explicit host setup, verification and leased execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="operation", required=True)
+    cached = commands.add_parser("verify-if-installed")
+
+    cached.add_argument("--root", type=pathlib.Path, required=True)
+
+    verification = commands.add_parser("verify")
+    target = verification.add_mutually_exclusive_group(required=True)
+
+    target.add_argument("--source-dir", type=pathlib.Path)
+    target.add_argument("--root", type=pathlib.Path)
+
+    execution = commands.add_parser("exec")
+
+    execution.add_argument("--root", type=pathlib.Path, required=True)
+    execution.add_argument("command", nargs=argparse.REMAINDER)
+    begin = commands.add_parser("begin-setup")
+
+    begin.add_argument("--root", type=pathlib.Path, required=True)
+    begin.add_argument("--archive", type=pathlib.Path)
+    install = commands.add_parser("install-setup")
+
+    install.add_argument("--run", type=pathlib.Path, required=True)
+    finish = commands.add_parser("finish-setup")
+
+    finish.add_argument("--run", type=pathlib.Path, required=True)
+    finish.add_argument("--status", type=int, required=True)
+    bootstrap = commands.add_parser("bootstrap-update")
+
+    bootstrap.add_argument("--root", type=pathlib.Path, required=True)
+    removal = commands.add_parser("remove")
+
+    removal.add_argument("--release", required=True)
+    commands.add_parser("clean")
+    args = parser.parse_args()
+
+    if args.operation == "verify-if-installed":
+        if _installed_path(read_pin(args.root / "hub/release.json")) is None:
+            raise SystemExit(3)
+
+        with installed_release(args.root) as (source, _pin, _descriptor):
+            print(source)
+    elif args.operation == "verify":
+        if args.root is not None:
+            with installed_release(args.root) as (source, _pin, _descriptor):
+                print(source)
+        else:
+            verify(args.source_dir)
+    elif args.operation == "exec":
+        execute(args.root, args.command[1:] if args.command[:1] == ["--"] else args.command)
+    elif args.operation == "begin-setup":
+        print(begin_setup(args.root, args.archive))
+    elif args.operation == "install-setup":
+        install_setup(args.run)
+    elif args.operation == "finish-setup":
+        print(finish_setup(args.run, args.status))
+    elif args.operation == "bootstrap-update":
+        print(refresh_bootstrap(args.root))
+    elif args.operation == "remove":
+        remove_release(args.release)
+    else:
+        clean_runs(host_directory())
+
+
+if __name__ == "__main__":
+    main()

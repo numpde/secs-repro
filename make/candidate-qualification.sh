@@ -13,7 +13,7 @@ archive=$(realpath -e -- "${ARCHIVE_INPUT:?Set ARCHIVE to the pinned archive}")
 [[ -f $archive ]] || { printf '%s\n' 'ARCHIVE must select a regular archive file.' >&2; exit 2; }
 checkpoint=$(realpath -e -- "$checkpoint_relative")
 export NMR_SELECTED_DOCKER_ENDPOINT=$endpoint
-source "$root/make/bootstrap/acquisition/tools/container_operation.sh"
+source "${HUB_RELEASE_ROOT:?Run through make}/tools/container_operation.sh"
 operation_begin --exclusive "$root" qualification "${checkpoint##*/}" qualification.json
 run=$operation_record_run
 stage=$run/inputs/qualification
@@ -21,7 +21,7 @@ mkdir -m 700 "$stage" "$stage/evidence"
 run_id=${run##*/}
 run_id=${run_id%.in-progress}
 operation_call 'capture qualification recipe' untimed stdio python3 -I -S -B \
-    "$root/make/bootstrap/acquisition/tools/image_build.py" source "$root" "$run" \
+    "${HUB_RELEASE_ROOT:?Run through make}/hub/image_build.py" source "$root" "$run" \
     "$checkpoint_relative/checkpoint.toml" "$checkpoint_relative/candidates.toml" "$checkpoint_relative/candidate-qualification.toml" \
     molformer.lock.toml contracts/upstream/frontend_reference.json tests/fixtures/frontend/F3697-1.json \
     tools/build_candidate_index.py tools/qualify_candidate_index.py tools/extract_checkpoint.py \
@@ -39,7 +39,7 @@ operation_call 'admit frontend spectrum' 30 stdio python3 -B "$recipe/tools/fron
 operation_metadata "$run/inputs/package.id" image inspect --format '{{.Id}}' secs-repro/packages-gpu:local
 operation_metadata "$run/inputs/extractor.id" image inspect --format '{{.Id}}' secs-repro/checkpoint-extractor:local
 image=$(< "$run/inputs/package.id") extractor=$(< "$run/inputs/extractor.id")
-operation_host_identity "$root/make/bootstrap/acquisition" "$image" python "$(id -u)" "$(id -g)"
+operation_host_identity "$run/inputs/hub" "$image" python "$(id -u)" "$(id -g)"
 container_user=$operation_host_uid:$operation_host_gid
 security=(--init --pull never --network none --read-only --user "$container_user" --cap-drop ALL --security-opt no-new-privileges:true)
 operation_run 1800 "${security[@]}" --pids-limit 64 --cpus 1 --memory 2304m --memory-swap 2304m \

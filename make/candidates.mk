@@ -31,19 +31,18 @@ candidates:
 	[[ ! -e "$(CANDIDATE_DIRECTORY)" && ! -L "$(CANDIDATE_DIRECTORY)" ]] || { printf '%s\n' 'Candidate bundle already exists.' >&2; exit 2; }
 	mkdir -m 700 "$$run/outputs"
 	operation_call 'capture candidate recipe' untimed stdio python3 -I -S -B \
-		"$(provider_tools)/image_build.py" source "$(REPOSITORY_ROOT)" "$$run" \
+		"$(hub_python)/image_build.py" source "$(REPOSITORY_ROOT)" "$$run" \
 		tools/extract_checkpoint.py tools/build_candidate_index.py tools/materialize_molformer_cache.py \
-		"$(CANDIDATE_SPEC)" "$(CHECKPOINT_DIRECTORY)/checkpoint.toml" molformer.lock.toml \
-		make/bootstrap/acquisition/acquisition_tool/__init__.py make/bootstrap/acquisition/acquisition_tool/adapters
+		"$(CANDIDATE_SPEC)" "$(CHECKPOINT_DIRECTORY)/checkpoint.toml" molformer.lock.toml
 	operation_metadata "$$run/inputs/image.id" image inspect --format '{{.Id}}' "secs-repro/$$profile:local"
 	image=$$(< "$$run/inputs/image.id")
-	operation_host_identity "$(REPOSITORY_ROOT)/make/bootstrap/acquisition" "$$image" python "$(HOST_UID)" "$(HOST_GID)"
+	operation_host_identity "$$run/inputs/hub" "$$image" python "$$(id -u)" "$$(id -g)"
 	grants=(--init --pull never --read-only --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 512 \
 		--cpus "$$CANDIDATE_CPUS_INPUT" --memory "$$CANDIDATE_MEMORY_INPUT" --memory-swap "$$CANDIDATE_MEMORY_INPUT" "$${gpu[@]}" \
 		--tmpfs /scratch:rw,noexec,nosuid,nodev,size=2g --tmpfs /modules:rw,noexec,nosuid,nodev,size=128m --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1g \
 		--env HF_HUB_OFFLINE=1 --env TRANSFORMERS_OFFLINE=1 --env HF_HUB_CACHE=/cache/hub --env HF_MODULES_CACHE=/modules \
 		--env PYTHONDONTWRITEBYTECODE=1 --mount "type=bind,src=$$checkpoint,dst=/checkpoint,readonly" \
-		--env PYTHONPATH=/shared --mount "type=bind,src=$$run/inputs/repository/make/bootstrap/acquisition/acquisition_tool,dst=/shared/acquisition_tool,readonly" \
+		--env PYTHONPATH=/shared --mount "type=bind,src=$$run/inputs/hub/acquisition_tool,dst=/shared/acquisition_tool,readonly" \
 		--mount "type=bind,src=$$cache,dst=/cache,readonly" --mount "type=bind,src=$$run/inputs/repository,dst=/recipe,readonly" \
 		--mount "type=bind,src=$$run/inputs,dst=/captured,readonly" \
 		--mount "type=bind,src=$$run/outputs,dst=/output" --entrypoint /bin/bash)

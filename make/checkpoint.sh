@@ -6,7 +6,7 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd -- "$root"
 action=$1 endpoint=$2 specification=$3 route=$4
 export NMR_SELECTED_DOCKER_ENDPOINT=$endpoint
-source "$root/make/bootstrap/acquisition/tools/container_operation.sh"
+source "${HUB_RELEASE_ROOT:?Run through make}/tools/container_operation.sh"
 operation_begin --exclusive "$root" checkpoint "${specification%/*}" checkpoint.json
 run=$operation_record_run
 specification=$(realpath --relative-to="$root" -e -- "$specification")
@@ -14,20 +14,19 @@ specification=$(realpath --relative-to="$root" -e -- "$specification")
 directory=$root/${specification%/*}
 [[ -z ${ARCHIVE_INPUT:-} || -z ${ARCHIVE_URL_INPUT:-} ]] || { printf '%s\n' 'ARCHIVE and ARCHIVE_URL are alternatives.' >&2; exit 2; }
 operation_call 'capture checkpoint recipe' untimed stdio python3 -I -S -B \
-    "$root/make/bootstrap/acquisition/tools/image_build.py" source "$root" "$run" \
-    "$specification" tools/extract_checkpoint.py tools/convert_checkpoint.py tools/write_checkpoint_manifest.py \
-    make/bootstrap/acquisition/acquisition_tool/__init__.py make/bootstrap/acquisition/acquisition_tool/adapters
+    "${HUB_RELEASE_ROOT:?Run through make}/hub/image_build.py" source "$root" "$run" \
+    "$specification" tools/extract_checkpoint.py tools/convert_checkpoint.py tools/write_checkpoint_manifest.py
 mkdir -m 700 "$run/outputs"
 [[ $(stat -c %d "$run/outputs") == $(stat -c %d "$directory") ]] || { printf '%s\n' 'Checkpoint publication requires the same filesystem.' >&2; exit 2; }
 image=secs-repro/packages-cpu:local
 operation_metadata "$run/inputs/image.id" image inspect --format '{{.Id}}' "$image"
 image=$(< "$run/inputs/image.id")
-operation_host_identity "$root/make/bootstrap/acquisition" "$image" python "$(id -u)" "$(id -g)"
+operation_host_identity "$run/inputs/hub" "$image" python "$(id -u)" "$(id -g)"
 grants=(--init --pull never --read-only --cap-drop ALL --security-opt no-new-privileges:true
     --pids-limit 64 --cpus 2 --memory 6g --memory-swap 6g
     --tmpfs /scratch:rw,noexec,nosuid,nodev,size=4g,mode=1777
     --mount "type=bind,src=$run/inputs/repository,dst=/recipe,readonly"
-    --mount "type=bind,src=$run/inputs/repository/make/bootstrap/acquisition/acquisition_tool,dst=/shared/acquisition_tool,readonly"
+    --mount "type=bind,src=$run/inputs/hub/acquisition_tool,dst=/shared/acquisition_tool,readonly"
     --env PYTHONPATH=/shared
     --mount "type=bind,src=$run/outputs,dst=/output"
     --entrypoint /bin/bash)
@@ -55,7 +54,7 @@ if [[ $action == checkpoint ]]; then
             --mount "type=bind,src=$run/inputs/source,dst=/output" --entrypoint /bin/bash)
         operation_call --controller --acquisition-receipt "$run/logs/acquisition.retired" \
             'acquire admitted checkpoint member' untimed stdio \
-            bash "$root/make/bootstrap/acquisition/tools/acquire.sh" "$endpoint" "$extractor" "$route" \
+            bash "${HUB_RELEASE_ROOT:?Run through make}/tools/acquire.sh" "$endpoint" "$extractor" "$route" \
             --retired-receipt "$run/logs/acquisition.retired" "${extraction_grants[@]}" -- \
             -euo pipefail -c 'spec=$1; shift; exec python -P /recipe/tools/extract_checkpoint.py \
                 --spec "/recipe/$spec" --scratch-directory /scratch "$@" > /output/member.ckpt' \

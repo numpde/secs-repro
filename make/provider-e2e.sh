@@ -5,11 +5,11 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd -- "$root"
 export NMR_SELECTED_DOCKER_ENDPOINT=$1
-source "$root/make/bootstrap/acquisition/tools/container_operation.sh"
+source "${HUB_RELEASE_ROOT:?Run through make}/tools/container_operation.sh"
 operation_begin "$root" test provider-e2e tests.json
 run=$operation_record_run
 operation_call 'capture SECS fixture source' untimed stdio python3 -I -S -B \
-    "$root/make/bootstrap/acquisition/tools/image_build.py" source "$root" "$run" \
+    "${HUB_RELEASE_ROOT:?Run through make}/hub/image_build.py" source "$root" "$run" \
     tests/e2e tests/fixtures tools/materialize_molformer_cache.py molformer.lock.toml
 fixture=$run/inputs/repository
 stage=$run/inputs/e2e
@@ -19,9 +19,9 @@ chmod 600 "$stage/socket/.owner-session.lock"
 operation_metadata "$run/inputs/provider.id" image inspect --format '{{.Id}}' secs-repro/provider:local
 operation_metadata "$run/inputs/worker.id" image inspect --format '{{.Id}}' secs-repro/packages-cpu:local
 provider=$(< "$run/inputs/provider.id") worker=$(< "$run/inputs/worker.id")
-operation_host_identity "$root/make/bootstrap/acquisition" "$provider" python "$(id -u)" "$(id -g)"
+operation_host_identity "$run/inputs/hub" "$provider" python "$(id -u)" "$(id -g)"
 provider_user=$operation_host_uid:$operation_host_gid
-operation_host_identity "$root/make/bootstrap/acquisition" "$worker" python "$(id -u)" "$(id -g)"
+operation_host_identity "$run/inputs/hub" "$worker" python "$(id -u)" "$(id -g)"
 worker_user=$operation_host_uid:$operation_host_gid
 checkpoint=$(realpath -e -- "$2")
 operation_call 'capture fixture checkpoint identity' untimed stdio cp -- "$checkpoint/manifest.json" "$run/inputs/checkpoint.manifest.json"

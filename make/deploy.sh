@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-source "$root/make/bootstrap/acquisition/tools/deployment.sh"
+source "${HUB_RELEASE_ROOT:?Run through make}/tools/deployment.sh"
 deployment_compose_argv() {
     local root=$1 deployment=$2 output=$3
     deployment_plan python3 -B -m make.deployment compose-argv \

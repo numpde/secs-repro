@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from make.bootstrap.acquisition.tools.deployment import capacity_projection_request
+from hub.deployment import capacity_projection_request
 
 
 class SecsCapacityTests(unittest.TestCase):

@@ -20,9 +20,9 @@ fixtures/frontend-reference/write fixtures/input/write:
 	mkdir -m 700 "$$run/outputs"
 	operation_metadata "$$run/inputs/image.id" image inspect --format '{{.Id}}' "$(FRONTEND_REFERENCE_IMAGE_TAG):local"
 	image=$$(< "$$run/inputs/image.id")
-	operation_host_identity "$(REPOSITORY_ROOT)/make/bootstrap/acquisition" \
+	operation_host_identity "$$run/inputs/hub" \
 		docker.io/library/python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d \
-		/usr/local/bin/python "$(HOST_UID)" "$(HOST_GID)"
+		/usr/local/bin/python "$$(id -u)" "$$(id -g)"
 	grants=(--init --pull never --network none --read-only --user "$$operation_host_uid:$$operation_host_gid" \
 		--cap-drop ALL --security-opt no-new-privileges:true --pids-limit 64 --cpus 2 --memory 2g --memory-swap 2g \
 		--tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \

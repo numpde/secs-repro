@@ -285,7 +285,7 @@ checks. Select other declared suites with `TEST_SUITE`, `TEST_PATTERN` and
 `TEST_WORKERS`; source capture and test lifetime use the shared owner.
 
 Host operation records, output suggestions and cleanup use the verified archive
-selected by [make/bootstrap/release.json](make/bootstrap/release.json). The existing
+selected by [hub/release.json](hub/release.json). The existing
 daily cleanup timer invokes that archived owner; runtime SDK locks are separate.
 
 The released SDK reads interpreter definitions in filename order: one to four

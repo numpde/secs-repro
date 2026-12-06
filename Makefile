@@ -4,11 +4,9 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 override REPOSITORY_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-include make/bootstrap/acquisition/tools/provider.mk
+include $(REPOSITORY_ROOT)/hub/bootstrap/tools/hub.mk
 
 override HOST_PYTHON := python3 -B
-override HOST_UID := $(shell id -u)
-override HOST_GID := $(shell id -g)
 override export SECS_ASSET_ROOT := $(REPOSITORY_ROOT)
 override export CANDIDATE_GPU := $(value CANDIDATE_GPU)
 override CHECKPOINT_SPECS := $(wildcard checkpoints/*/checkpoint.toml)
@@ -74,16 +72,3 @@ interpreter/model-behavior:
 		--mount "type=bind,src=$$keys,dst=/run/config/provider/interpreter.d,readonly" \
 		--mount "type=bind,src=$(REPOSITORY_ROOT)/tests/model_behavior,dst=/tests,readonly" \
 		--entrypoint python -- -P /tests/test_interpreter_live.py --failfast
-
-# Source maintenance uses the trusted checked-in updater, without Docker or a wheelhouse.
-.PHONY: provider-tools/verify-checked-in-source-hashes provider-tools/update-checked-in-source-from-pinned-release provider-tools/import-checked-in-source
-provider-tools/verify-checked-in-source-hashes:
-	@bash make/bootstrap/acquisition/acquisition_tool/maintain_source.sh verify --source-dir make/bootstrap/acquisition
-
-provider-tools/update-checked-in-source-from-pinned-release:
-	@bash make/bootstrap/acquisition/acquisition_tool/maintain_source.sh update --source-dir make/bootstrap/acquisition --pin-file make/bootstrap/release.json
-
-provider-tools/import-checked-in-source: private export SOURCE_ARCHIVE_INPUT := $(if $(filter command line,$(origin INPUT_RELEASE_ARCHIVE)),$(value INPUT_RELEASE_ARCHIVE))
-provider-tools/import-checked-in-source:
-	@test -n "$${SOURCE_ARCHIVE_INPUT}" || { printf '%s\n' 'Set INPUT_RELEASE_ARCHIVE=<archive path> on the Make command line.' >&2; exit 2; }
-	@bash make/bootstrap/acquisition/acquisition_tool/maintain_source.sh import --source-dir make/bootstrap/acquisition --pin-file make/bootstrap/release.json --archive "$${SOURCE_ARCHIVE_INPUT}"

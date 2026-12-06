@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from make.bootstrap.acquisition.tools.deployment import (
+from hub.deployment import (
     capacity_native_request,
     capacity_probe,
     capacity_projection_request,

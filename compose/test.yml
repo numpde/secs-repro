@@ -19,9 +19,14 @@ x-worker: &worker
     target: /workspace
     read_only: true
     bind: {create_host_path: false}
+  - {type: bind, source: "${TEST_HUB:?}/hub", target: /bootstrap/hub, read_only: true}
+  - {type: bind, source: "${TEST_HUB:?}/acquisition_tool", target: /bootstrap/acquisition_tool, read_only: true}
+  - {type: bind, source: "${TEST_HUB:?}/type_requirements.py", target: /bootstrap/type_requirements.py, read_only: true}
   environment: &environment
     PYTHONDONTWRITEBYTECODE: '1'
-    PYTHONPATH: /workspace:/workspace/tools:/workspace/tests/e2e
+    PYTHONPATH: /workspace:/workspace/tools:/workspace/tests/e2e:/bootstrap
+    TEST_HUB: /bootstrap
+    HUB_RELEASE_ROOT: /bootstrap
 x-test-suites: &test-suites
   provider:
     <<: *worker

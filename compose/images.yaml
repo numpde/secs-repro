@@ -63,7 +63,7 @@ x-build-targets: &build-targets
       dockerfile: containers/checkpoint/Dockerfile
       additional_contexts:
         python: docker-image://docker.io/library/python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d
-        acquisition: ../make/bootstrap/acquisition/acquisition_tool
+        hub: "${HUB_RELEASE_ROOT:?Run through make}"
   frontend-reference:
     image: secs-repro/frontend-reference:local
     x-build-inputs:

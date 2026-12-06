@@ -1,0 +1,147 @@
+{
+  "dependency_inputs": {},
+  "payload_files": {
+    "acquisition_tool/__init__.py": {
+      "mode": 420,
+      "sha256": "7b5133133e741c8a916b04c13c35c31943c179225c4b123439bc0ca677a673d1",
+      "size": 73
+    },
+    "acquisition_tool/adapters/__init__.py": {
+      "mode": 420,
+      "sha256": "7ee15d4b4d641b43cd30283215c382dda44579ed297cf45a3a17b53a5f3bcf1d",
+      "size": 62
+    },
+    "acquisition_tool/adapters/public_release.py": {
+      "mode": 420,
+      "sha256": "8bb9aac8c3c8d454882aaf8314f1fd88a9388d761f68a3d49bf57dc515121e64",
+      "size": 15669
+    },
+    "acquisition_tool/context.py": {
+      "mode": 420,
+      "sha256": "2e8a3f55639fdd0fab04d3ca24ece0a5ca46836970b6f71a85866ec3d5907539",
+      "size": 26752
+    },
+    "acquisition_tool/dns.py": {
+      "mode": 420,
+      "sha256": "33353440dc5deea667142b25d099375b2a0b4727b6e29d9f6369f4b97b720bfd",
+      "size": 5258
+    },
+    "acquisition_tool/maintain_source.sh": {
+      "mode": 420,
+      "sha256": "2057ee0b2aa5e0ccdb55a21fa437fb99386ce58645c9d49f99dcbc7f1c1716fe",
+      "size": 4586
+    },
+    "acquisition_tool/source_download.py": {
+      "mode": 420,
+      "sha256": "dcc77cd90855b853f5f92696b503f03f131cd93bf52cabd943f40948efafcd67",
+      "size": 11479
+    },
+    "acquisition_tool/source_update.py": {
+      "mode": 420,
+      "sha256": "871118f241e638a536a5759e0fcc635a9ac4250bce6b446b8aaea4064005c807",
+      "size": 35395
+    },
+    "hub/__init__.py": {
+      "mode": 420,
+      "sha256": "758d1866981333772fe7a772b36fb2431b6d35f2bf566e75df28ae7f4153f148",
+      "size": 82
+    },
+    "hub/work.py": {
+      "mode": 420,
+      "sha256": "d9d25f433d5d06728fa94666ab333c2b87e5e1d91fcbe486420fa25678c6f0e6",
+      "size": 25731
+    },
+    "provider_core/__init__.py": {
+      "mode": 420,
+      "sha256": "82c47bb1c50222557579ef8db095f3cb33c8ce43c8c2c0fb4b09e4e747578189",
+      "size": 83
+    },
+    "provider_core/_type_requirements.py": {
+      "mode": 420,
+      "sha256": "c0c1e1bca072226c4eef864d14b15679efcbcf49a3cd99e2c1ebc95141fea6af",
+      "size": 5494
+    },
+    "provider_core/adapters/__init__.py": {
+      "mode": 420,
+      "sha256": "3da69036c74455a8f6b733fcf69dcea34d09f9a18e8b8f16f53d03e7f0af4395",
+      "size": 69
+    },
+    "provider_core/adapters/dns.py": {
+      "mode": 420,
+      "sha256": "b01f8d7093fe40d429bf8eaf24148c5f6fbfeac69cd1b5af9b4caa0ab8d86297",
+      "size": 814
+    },
+    "provider_core/adapters/http_proxy.py": {
+      "mode": 420,
+      "sha256": "3d482c883f476134466853eea9163b92b0b8199f55aa89f7c8fef3fc34a28d05",
+      "size": 2491
+    },
+    "provider_core/bound_http_proxy.py": {
+      "mode": 420,
+      "sha256": "0cbf8309c8e1b0a3a92c30178a2072929eb85b49cbfcff6a762b9202f7091531",
+      "size": 32125
+    },
+    "provider_core/container_guard.py": {
+      "mode": 420,
+      "sha256": "2fa667daddd46186ec883f5fcff24d6e24627f4959cfb318cd7786f1ef634f57",
+      "size": 539
+    },
+    "provider_core/diagnostic_text.py": {
+      "mode": 420,
+      "sha256": "ca2cb475fdc88b9fd225d4b64588b14a243fb63569fd41c2cabee5db61399911",
+      "size": 13140
+    },
+    "provider_core/type_requirements.py": {
+      "mode": 420,
+      "sha256": "d830c5513856454e373a85cf9f846fbebb316581a67551817ac525d135d0bfbf",
+      "size": 243
+    },
+    "provider_core/validation/__init__.py": {
+      "mode": 420,
+      "sha256": "0df9f3f7fbd663733f2025cd8bbddb7aaad746acf3dfa282179fa4bf7d54c9e1",
+      "size": 60
+    },
+    "provider_core/validation/upstream/__init__.py": {
+      "mode": 420,
+      "sha256": "0d7604fc5612c384058508433d6a18c829823bc7cb03d5a56319fc3d3e59782c",
+      "size": 73
+    },
+    "provider_core/validation/upstream/dns.py": {
+      "mode": 420,
+      "sha256": "87ebaef18ca2fed8e167f5d166d52773094577ac79e838df8f2aa87139af334d",
+      "size": 7804
+    },
+    "provider_core/validation/upstream/host_resolver.py": {
+      "mode": 420,
+      "sha256": "461059b6909f13338df162d40a4c7c3907d0ba32688a5f723846051538be03a3",
+      "size": 375
+    },
+    "provider_core/validation/upstream/http_proxy.py": {
+      "mode": 420,
+      "sha256": "a3bbe288cb898fe3037087ab0c187ff3e0124b021afcdf82fa082bacd334d111",
+      "size": 2692
+    },
+    "tools/hub.mk": {
+      "mode": 420,
+      "sha256": "390eb1754c180bb64f9ddd6c087ed562f0a8452fc6acd5b1f135e59a0712df5e",
+      "size": 9711
+    },
+    "tools/inference_native.sh": {
+      "mode": 420,
+      "sha256": "966fbc57913fc43722c778dbf0da94a06eb461985076b066952877adb85580a8",
+      "size": 24617
+    },
+    "tools/operator.sh": {
+      "mode": 420,
+      "sha256": "cecbf50ba3d01ea04ca4653d5f0ac5d96d8da9b0e9202656a8a954ccc6a9a850",
+      "size": 9379
+    },
+    "type_requirements.py": {
+      "mode": 420,
+      "sha256": "c0c1e1bca072226c4eef864d14b15679efcbcf49a3cd99e2c1ebc95141fea6af",
+      "size": 5494
+    }
+  },
+  "release_version": "0.17.2",
+  "source_revision": "c1ca62a42b628becb947c001e3ee2f84caf71698"
+}
