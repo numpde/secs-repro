@@ -12,7 +12,7 @@ x-worker: &worker
   memswap_limit: 2g
   working_dir: /workspace
   entrypoint: [python]
-  tmpfs: [/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777]
+  tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777"]
   volumes:
   - type: bind
     source: "${TEST_CHECKOUT:?}"
