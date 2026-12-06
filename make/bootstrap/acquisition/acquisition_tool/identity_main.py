@@ -7,10 +7,29 @@ import sys
 import pathlib
 from dataclasses import replace
 
-from linux_idmap import Identifier
-from linux_idmap.probe import ProbeFailure, ProbeRequest, ProbeResources, StepError, probe_identity
+if __name__ == "__main__":
+    # Isolated Python omits the script directory. The caller has verified this
+    # bundle; load its dependency bytes before consulting installed packages.
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from acquisition_tool.validation.upstream.linux_idmap import probe_failure_retirement_confirmed
+from linux_idmap import Identifier
+from linux_idmap.probe import ProbeFailure, ProbeRequest, ProbeResources, ResourceState, StepError, probe_identity
+
+
+def probe_failure_retirement_confirmed(failure: ProbeFailure) -> bool:
+    """Require the probe's container and native clients to have retired."""
+
+    # linux-idmap reports native client cleanup separately from container state.
+    # A retired/not-created container cannot override a client cleanup failure.
+    problems = (failure.problem, *failure.retirement.problems)
+
+    return (
+        (failure.retirement.state in (ResourceState.NOT_CREATED, ResourceState.RETIRED)) and
+        all(
+            (problem.category != "client_cleanup")
+            for problem in problems
+        )
+    )
 
 
 class Cancellation:
@@ -36,14 +55,13 @@ def _inputs(args):
     }
 
     if args.maps is None:
-        supplied_policy_fields = [policy_name for (policy_name, policy_setting) in policy.items() if policy_setting is not None]
+        supplied_policy_fields = [
+            policy_name
+            for (policy_name, policy_setting) in policy.items()
+            if policy_setting is not None
+        ]
 
-        if (
-            (args.host_uid is None) or
-            (args.host_gid is None) or
-            (args.userns is not None) or
-            supplied_policy_fields
-        ):
+        if (args.host_uid is None) or (args.host_gid is None) or (args.userns is not None) or supplied_policy_fields:
             raise ValueError(
                 f"{args.host_uid=} and {args.host_gid=} should be set; "
                 f"{args.userns=} should be None; {supplied_policy_fields=} should be empty"
@@ -53,10 +71,7 @@ def _inputs(args):
 
         return (
             probe_request,
-            (
-                ("uid", "inverse", Identifier(args.host_uid)),
-                ("gid", "inverse", Identifier(args.host_gid))
-            )
+            (("uid", "inverse", Identifier(args.host_uid)), ("gid", "inverse", Identifier(args.host_gid))),
         )
 
     if (args.host_uid is not None) or (args.host_gid is not None):
@@ -135,7 +150,12 @@ def main(argv=None):
     parser.add_argument("--retired-receipt", required=True, type=pathlib.Path)
     args = parser.parse_args(argv)
     cancellation = Cancellation()
-    previous = {number: signal.signal(number, cancellation.request) for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
+
+    previous = {
+        number: signal.signal(number, cancellation.request)
+        for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+    }
+
     retired = False
     status = 0
 
@@ -161,9 +181,7 @@ def main(argv=None):
                 container_id = "not confirmed"
 
             print(
-                f"{failure.handle.operation_token=}; "
-                f"{container_id=}; "
-                f"{failure.retirement.state=}",
+                f"{failure.handle.operation_token=}; {container_id=}; {failure.retirement.state=}",
                 file=sys.stderr,
             )
 
@@ -171,6 +189,7 @@ def main(argv=None):
     except (ValueError, StepError) as failure:
         # diagnostic-flow: allow-exception-text-flattening -- Final local operator output supplements the separately retained probe and retirement receipts; proof=tests/acquisition_identity/test_identity.py::IdentityTests.test_request_refusal_records_no_dispatch_without_traceback
         print(f"Cannot map engine identity: {failure=!s}", file=sys.stderr)
+
         status = 2
     finally:
         for (number, handler) in previous.items():

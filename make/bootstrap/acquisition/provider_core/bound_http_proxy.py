@@ -1,26 +1,25 @@
 """Route acquisition HTTP/CONNECT traffic through one explicit interface.
 
 DNS and TCP sockets bind the selected device without an unbound resolver
-fallback. A private Unix listener can serve a loopback relay in a networkless
-worker namespace. The acquisition launcher owns that isolation and lifetime.
+fallback. Direct routing is also the standard-library cold-host bootstrap
+entrypoint. A private Unix listener can serve a contained loopback relay in a
+networkless worker namespace. The acquisition launcher owns isolation/lifetime.
 """
 
 # Adapted from the SECS interface-bound proxy so acquisition uses the same
-# SO_BINDTODEVICE transport; this repository runs the proxy inside a container.
+# SO_BINDTODEVICE transport for both host bootstrap and contained acquisition.
 # https://github.com/numpde/secs-repro/blob/34f5915c1534278bbf61b4c6592afa44cf94ab08/tools/bound_http_proxy.py
 
 from __future__ import annotations
 
-from provider_core.container_guard import require_container
-
-require_container()
-
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 import ipaddress
 import logging
 import os
+import pathlib
 import re
-import reprlib
 import secrets
 import select
 import socket
@@ -29,11 +28,11 @@ import sys
 import tempfile
 import threading
 import time
-import pathlib
 from http import HTTPStatus
 from typing import LiteralString
 
 from provider_core.adapters import dns as dns_adapter, http_proxy
+from provider_core.container_guard import require_container
 from provider_core.diagnostic_text import DEFAULT_LOG_LEVEL, OperatorNote, configure_logging
 from provider_core.type_requirements import require_type
 from provider_core.validation.upstream import dns
@@ -621,6 +620,39 @@ def require_interface(interface: str) -> None:
         raise ValueError(OperatorNote("Cannot start proxy: the selected network interface does not exist.")) from cause
 
 
+def require_device_binding(interface: str) -> None:
+    """Prove socket binding before a route can be exposed to its caller."""
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as binding_probe:
+        binding_probe.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b"\0")
+
+
+@contextmanager
+def bound_proxy(interface: str, *, dns_servers: tuple[str, ...]) -> Iterator[int]:
+    """Own a cold host route through the last request handler's completion.
+
+    Source maintenance needs no child process or container. Non-daemon request
+    threads make the standard server_close join them after the listener joins;
+    merely stopping the serving loop would leave CONNECT handlers alive.
+    """
+    require_interface(interface)
+    require_device_binding(interface)
+
+    with ProxyServer(("127.0.0.1", 0), interface, dns_servers=dns_servers) as route_server:
+        route_server.daemon_threads = False
+        serving_thread = threading.Thread(target=route_server.serve_forever, daemon=True)
+
+        serving_thread.start()
+
+        try:
+            yield route_server.server_address[1]
+        finally:
+            try:
+                route_server.shutdown()
+            finally:
+                serving_thread.join()
+
+
 def publish_readiness(ready_file, content):
     """Publish complete private readiness without replacing any prior receipt."""
 
@@ -706,6 +738,8 @@ def main() -> None:
     configure_logging(args.log_level)
 
     if args.relay_socket is not None:
+        require_container()
+
         if args.unix_socket is not None:
             parser.error("--relay-socket requires a TCP --port listener")
 
@@ -733,8 +767,7 @@ def main() -> None:
 
     # Prove interface binding before publishing readiness, without any transfer.
     if args.interface != "system":
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, args.interface.encode() + b"\0")
+        require_device_binding(args.interface)
 
     if args.unix_socket is not None:
         with UnixProxyServer(args.unix_socket, args.interface, dns_servers=dns_servers) as server:

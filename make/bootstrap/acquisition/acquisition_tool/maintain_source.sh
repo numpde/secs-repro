@@ -8,6 +8,15 @@ case "$operation" in
     *) printf 'Unknown source operation: %s. Expected update, verify or import.\n' "$operation" >&2; exit 2 ;;
 esac
 package_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+if [[ $operation == update && ${1-} != --help && ${1-} != -h ]]; then
+    source "$package_root/tools/operator.sh" "$PWD"
+    selected_interface=$(choose_network_interface "${NETWORK_INTERFACE_INPUT-}" "${NETWORK_INTERFACE_INPUT_ORIGIN-}")
+    if [[ $selected_interface == system ]]; then
+        printf '%s\n' 'Source updates require a named NETWORK_INTERFACE; default routing is not supported.' >&2
+        exit 2
+    fi
+    set -- "$@" --interface "$selected_interface"
+fi
 exec python3 -I -S -B -c '
 import runpy
 import sys

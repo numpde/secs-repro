@@ -8,6 +8,10 @@
 # not engine-side work or evidence removal. Callers initialize it before cleanup
 # traps and read it directly. After false, retain resources and stop: another
 # call would replace the fact while the earlier unconfirmed group may survive.
+# inference_dispatch_attempted exposes this invocation's existing release
+# attempt: false plus confirmed retirement proves the command never started.
+# Like the retirement result, it is process-local because a sourced shell owner
+# must return these facts without a subshell losing its traps and child joins.
 # Internal result=stdio inherits stdout/stderr directly, without a capture log,
 # FIFO or drainer. It keeps the same held anchor and private control receipts.
 # Native stdin remains /dev/null. Baseline Docker uses no -i/-t and its supported
@@ -49,15 +53,17 @@ native_client() {
     local operation=$1 budget=$2 result=$3
     shift 3
     local scratch leader= drain= capture_guard status=0 cancelled=0 drain_status=0 reason
-    local saved_traps monitor_enabled=false ready=false retired=true publication_failed=false
+    # Permission to retire is separate from the result published after joining.
+    local saved_traps monitor_enabled=false ready=false retirement_permitted=true publication_failed=false
     local startup_deadline observed_status timed_program anchor_program owning_parent=$BASHPID
     local join_children=false interrupt_count=0 before_wait removal_status completion_observed=false
     local deadline_signal grace forwarded_signal deadline_grace_started=false
-    local release_attempted=false forwarded_interrupt_count=0 before_forward
+    local forwarded_interrupt_count=0 before_forward
     inference_cancellation_status=0
     inference_diagnostic=
     inference_result=
     inference_retirement_confirmed=true
+    inference_dispatch_attempted=false
     case "$policy" in
         term-1s) deadline_signal=TERM; grace=1 ;;
         original-2s) deadline_signal=USR2; grace=2 ;;
@@ -225,7 +231,7 @@ native_client() {
     else
         status=1
         reason='native anchor did not publish its exact live identity within 10 seconds'
-        retired=false
+        retirement_permitted=false
         # A dead pre-ready child has no native descendants: release was never
         # published. Join it, plus any captured-mode EOF drainer, without
         # guessing group effects.
@@ -236,7 +242,7 @@ native_client() {
     if "$ready" && [[ $status == 0 && $cancelled == 0 ]]; then
         # A failing publication may still have released the controller. Record
         # the attempt before its I/O; only canonical completion then permits KILL.
-        if [[ $policy == controller-completion ]]; then release_attempted=true; fi
+        inference_dispatch_attempted=true
         if { (umask 077; printf '%s\n' "$leader" > "$scratch/status.release.pending") \
             && mv -- "$scratch/status.release.pending" "$scratch/status.release"; } 2>/dev/null; then
             while [[ ! -e "$scratch/status" && ! -L "$scratch/status" \
@@ -265,7 +271,7 @@ native_client() {
                             status=1
                             reason='native controller signal forwarding could not be confirmed'
                             printf -v inference_diagnostic '%sCannot complete %s: %s.\n' "$inference_diagnostic" "$operation" "$reason"
-                            retired=false
+                            retirement_permitted=false
                             break
                         fi
                     fi
@@ -280,7 +286,7 @@ native_client() {
                 # cannot stand in for the controller's canonical completion.
                 status=1
                 reason='untimed controller published an unexpected deadline receipt'
-                retired=false
+                retirement_permitted=false
             elif [[ -e "$scratch/status.deadline" || -L "$scratch/status.deadline" ]]; then
                 # A FIFO/device is not a receipt: reject its type before cmp
                 # can block and delay retirement of the held native group.
@@ -306,7 +312,7 @@ native_client() {
                     status=1
                     reason='native deadline receipt is not byte-exact'
                 fi
-            elif [[ $cancelled == 0 || $policy == controller-completion ]] && "$retired"; then
+            elif [[ $cancelled == 0 || $policy == controller-completion ]] && "$retirement_permitted"; then
                 if [[ -f "$scratch/status" && ! -L "$scratch/status" ]] \
                     && { observed_status=$(head -c 5 -- "$scratch/status" 2>/dev/null); } 2>/dev/null; then
                     if [[ "$observed_status" =~ ^(0|[1-9][0-9]{0,2})$ && $observed_status -le 255 ]] \
@@ -328,16 +334,16 @@ native_client() {
             reason='native parent release could not be published'
         fi
     fi
-    if [[ $policy == controller-completion ]] && "$release_attempted" && ! "$completion_observed"; then
+    if [[ $policy == controller-completion ]] && "$inference_dispatch_attempted" && ! "$completion_observed"; then
         # Missing, malformed or uncommitted completion cannot authorize killing
         # a controller that may still be removing its engine-owned resources.
-        retired=false
+        retirement_permitted=false
         if [[ $status == 0 ]]; then
             status=1
             reason='native controller completion could not be confirmed'
         fi
     fi
-    if "$ready" && "$retired"; then
+    if "$ready" && "$retirement_permitted"; then
         # The existing entry offers untimed TERM/1s; container's entry forwards
         # the actual signal with 2s for either budget. Only its numeric expiry
         # uses USR2, so group TERM cannot manufacture the expired receipt.
@@ -358,7 +364,7 @@ native_client() {
         if kill -0 "$leader" 2>/dev/null && kill -KILL -- "-$leader" 2>/dev/null; then
             join_children=true
         else
-            retired=false
+            retirement_permitted=false
             if [[ $status == 0 ]]; then status=1; fi
             reason='native anchor retirement could not be confirmed'
         fi
@@ -381,7 +387,7 @@ native_client() {
         # Publish only after this mode's children join: the anchor in stdio,
         # plus its drainer in captured modes. Cleanup or trap restoration can
         # fail or be interrupted without making those retired processes live.
-        if "$retired"; then inference_retirement_confirmed=true; fi
+        if "$retirement_permitted"; then inference_retirement_confirmed=true; fi
     fi
     if [[ $status == 0 && $drain_status != 0 ]]; then
         status=$drain_status
@@ -401,7 +407,7 @@ native_client() {
             inference_result=
         fi
     fi
-    if [[ $result == stdio ]] && "$retired"; then
+    if [[ $result == stdio ]] && "$retirement_permitted"; then
         # Native output owns the public streams. Control cleanup is quiet too;
         # its failure changes only success, never native/cancellation status.
         # Joining does not erase a control failure's cause. Canonical native
@@ -416,7 +422,7 @@ native_client() {
                 "$inference_diagnostic" "$scratch" "$removal_status"
         fi
     elif [[ $status != 0 ]]; then
-        if "$retired"; then
+        if "$retirement_permitted"; then
             if rm -f -- "$scratch/output" "$scratch"/status* 2>/dev/null; then :; else
                 printf -v inference_diagnostic '%sCannot remove native client control files; retained directory %q.\n' "$inference_diagnostic" "$scratch"
             fi

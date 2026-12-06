@@ -7,7 +7,7 @@
 deployment_tools=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 deployment_plan() {
-    controller_native 'plan deployment' untimed stdio "$@"
+    operation_call --controller 'plan deployment' untimed stdio "$@"
 }
 
 deployment_images() {
@@ -25,29 +25,41 @@ deployment_volumes() {
 }
 
 deployment_probe() {
-    local name=$1 status=0
-    local -a volumes
-    mapfile -d '' -t volumes < "$run/inputs/$name.volumes"
+    local name=$1 user
+    local prefix="$run/inputs/$name"
+    local -a images=() options=() grants=() application=() volumes=()
+    mapfile -d '' -t images < "$prefix.image"
+    mapfile -d '' -t options < "$prefix.options"
+    mapfile -d '' -t grants < "$prefix.grants"
+    mapfile -d '' -t application < "$prefix.application"
+    mapfile -d '' -t volumes < "$prefix.volumes"
+    [[ ${#images[@]} == 1 && -n ${images[0]} ]] || return 2
+    if [[ ${#options[@]} == 0 ]]; then
+        # Private capacity request files must be readable as their host owner.
+        # The common identity operation owns mapping and its exact scope receipt.
+        operation_host_identity "$bundle" "${images[0]}" /usr/local/bin/python "$(id -u)" "$(id -g)" || return "$?"
+        user=$operation_host_uid:$operation_host_gid
+    elif [[ ${#options[@]} == 2 && ${options[0]} == --container-user && ${options[1]} =~ ^[0-9]+:[0-9]+$ ]]; then
+        user=${options[1]}
+    else
+        printf '%s\n' 'Cannot run deployment preflight: expected mapped host identity or one numeric container user.' >&2
+        return 2
+    fi
     if [[ ${#volumes[@]} != 0 ]]; then
         deployment_volumes "$run/logs/$name.volumes" "${volumes[@]}"
     fi
-    probe_pending=true
-    if controller_native 'offline deployment preflight' untimed stdio \
-        bash "$deployment_tools/deployment_probe.sh" "$bundle" "$endpoint" \
-        "$run/inputs/$name" "$run/logs/$name.retired" \
-        > "$run/logs/$name.stdout" 2> "$run/logs/$name.stderr"; then :; else status=$?; fi
-    if "$inference_retirement_confirmed" && [[ -f $run/logs/$name.retired && ! -L $run/logs/$name.retired ]] \
-        && cmp -s "$run/logs/$name.retired" <(printf 'retired\n'); then
-        probe_pending=false
-    else
-        printf 'Cannot confirm offline %s preflight retirement; retained %s.\n' "$name" "$run" >&2
-        if [[ $status == 0 ]]; then status=2; fi
-    fi
-    return "$status"
+    # One operation owns worker creation, attachment, logs and retirement.
+    # This preserves the projected offline grants without another worker scope.
+    operation_run untimed --pull never --network none --user "$user" "${grants[@]}" \
+        "${images[0]}" "${application[@]}" \
+        > "$run/logs/$name.stdout" 2> "$run/logs/$name.stderr"
 }
 
-_deployment_work() { python3 -B "$deployment_tools/work.py" --root "$root" "$@"; }
-_deployment_client() { controller_native 'deployment client' untimed stdio "${engine[@]}" "$@"; }
+_deployment_client() {
+    local -a effect_options=()
+    if [[ ${1-} == --effect ]]; then effect_options=(--effect); shift; fi
+    operation_call --controller "${effect_options[@]}" 'deployment client' untimed stdio "${engine[@]}" "$@"
+}
 _deployment_facts() { deployment_plan python3 -B "$deployment_tools/deployment.py" "$@"; }
 
 _deployment_snapshot() {
@@ -67,69 +79,52 @@ _deployment_snapshot() {
     mv -- "$prefix.jsonl.partial" "$prefix.jsonl"
 }
 
-_deployment_finish() {
-    local status=$? cleanup_status
-    trap - EXIT
-    trap '' HUP INT TERM
-    if "$inference_retirement_confirmed"; then
-        if docker_client_cleanup; then :; else
-            cleanup_status=$?
-            if [[ $status == 0 ]]; then status=$cleanup_status; fi
-        fi
-    fi
-    if "$completed" && [[ $status != 0 ]]; then
-        printf 'Compose %s completed. Later deployment logging or client cleanup failed (status %s); inspect the retained deployment logs.\n' "$operation" "$status" >&2
-    fi
-    if [[ -n $run ]]; then
-        if "$inference_retirement_confirmed" && ! "$probe_pending" && ! "$mutation_pending"; then
-            if [[ $status == 0 ]] && "$completed"; then
-                _deployment_work complete "$run" || status=$?
-            elif [[ $status != 0 ]]; then
-                _deployment_work fail "$run" --exit-status "$status" || :
-            fi
-        fi
-        printf 'Deployment evidence: %s (terminal publication may have renamed this directory).\n' "$run" >&2
-    fi
-    exit "$status"
-}
-
+# Read-only commands:
+#   Select the deployment through its existing Compose callback.
+#   Record config, status or recent logs using the shared command owner.
+#   Finish without admitting images, stopping containers or starting services.
+#
 # One lease covers every admission, cooperative retirement and Compose mutation.
 # Adapter callbacks run in this shell, so all their probes join before retirement.
 deployment_run() {
     set -euo pipefail
     umask 077
+    local root operation endpoint deployment bundle run revision provider
+    local -a compose=() providers=()
     root=$(cd -- "$1" && pwd)
     operation=$2 endpoint=$3 deployment=$4
-    case "$operation" in up|down) ;; *) printf 'Unknown deployment operation: %s\n' "$operation" >&2; exit 2 ;; esac
-    exec {lease}< "$root"
-    flock --exclusive --nonblock --conflict-exit-code 75 "$lease"
+    case "$operation" in up|down|config|status|logs) ;; *) printf 'Unknown deployment operation: %s\n' "$operation" >&2; exit 2 ;; esac
     cd -- "$root"
     export PYTHONPATH=$root
     bundle=$(dirname -- "$deployment_tools")
-    source "$deployment_tools/inference_native.sh"
-    source "$deployment_tools/docker_client.sh"
-    inference_retirement_confirmed=true
-    docker_client_directory=
-    run= probe_pending=false mutation_pending=false completed=false
-    trap _deployment_finish EXIT
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-
-    # Ambient Git selection must not change the checkout whose lease we hold.
-    for variable in "${!GIT_@}"; do unset "$variable"; done
-    revision=$(git -C "$root" rev-parse --verify HEAD)
-    run=$(_deployment_work begin --operation deployment --profile "$deployment/$operation" \
-        --engine "$endpoint" --revision "$revision" --output deployment.json)
+    export NMR_SELECTED_DOCKER_ENDPOINT=$endpoint
+    source "$deployment_tools/container_operation.sh"
+    case "$operation" in
+        up|down) operation_begin --exclusive "$root" deployment "$deployment/$operation" deployment.json ;;
+        *) operation_begin "$root" inspection "$deployment/$operation" deployment.json ;;
+    esac
+    # These names are the existing domain-adapter contract. The operation owner
+    # supplies the leased revision/run and performs all terminal publication.
+    run=$operation_record_run revision=$operation_source_revision
     deployment_plan python3 -I -S -B "$bundle/acquisition_tool/source_update.py" \
         verify --source-dir "$bundle" > "$run/logs/source-verification.log" 2>&1
-    NMR_SELECTED_DOCKER_ENDPOINT=$endpoint
-    if docker_client_prepare run; then :; else
-        printf '%s' "$docker_client_diagnostic" >&2
-        exit 2
-    fi
     deployment_compose_argv "$root" "$deployment" "$run/inputs/compose.argv"
     mapfile -d '' -t compose < "$run/inputs/compose.argv"
+    case "$operation" in
+        config)
+            _deployment_client "${compose[@]}" config --format json > "$run/logs/config.json"
+            operation_call 'show deployment config' untimed stdio cat -- "$run/logs/config.json"
+            exit 0 ;;
+        status)
+            _deployment_snapshot status
+            _deployment_client "${compose[@]}" ps --all > "$run/logs/status.txt"
+            operation_call 'show deployment status' untimed stdio cat -- "$run/logs/status.txt"
+            exit 0 ;;
+        logs)
+            _deployment_client "${compose[@]}" logs --no-color --tail 100 > "$run/logs/recent.log" 2>&1
+            operation_call 'show recent deployment logs' untimed stdio cat -- "$run/logs/recent.log"
+            exit 0 ;;
+    esac
     _deployment_client "${compose[@]}" config --format json \
         > "$run/inputs/rendered.json" 2> "$run/logs/config.log"
 
@@ -141,23 +136,23 @@ deployment_run() {
     _deployment_facts inventory "$root" "$run/inputs/rendered.json" "$run/logs/containers.before.jsonl" "$run/inputs/provider.argv"
     mapfile -d '' -t providers < "$run/inputs/provider.argv"
     for provider in "${providers[@]}"; do
-        mutation_pending=true
-        _deployment_client stop --signal SIGTERM --timeout -1 "$provider" > "$run/logs/stop.log" 2>&1
+        _deployment_client --effect stop --signal SIGTERM --timeout -1 "$provider" > "$run/logs/stop.log" 2>&1
         _deployment_client container inspect --format '{"Running":{{json .State.Running}},"ExitCode":{{json .State.ExitCode}}}' \
             "$provider" > "$run/inputs/provider-state.json" 2> "$run/logs/state.log"
         _deployment_facts require-stopped "$run/inputs/provider-state.json"
-        mutation_pending=false
+        operation_effect_pending=false
     done
-    mutation_pending=true
     if [[ $operation == up ]]; then
-        _deployment_client "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 150 > "$run/logs/up.log" 2>&1
+        _deployment_client --effect "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 150 > "$run/logs/up.log" 2>&1
     else
-        _deployment_client "${compose[@]}" down > "$run/logs/down.log" 2>&1
+        _deployment_client --effect "${compose[@]}" down > "$run/logs/down.log" 2>&1
     fi
-    mutation_pending=false
+    operation_effect_pending=false
     printf '0\n' > "$run/logs/$operation.exit-status"
     printf '{"operation":"%s","compose_completed":true}\n' "$operation" > "$run/deployment.json"
-    completed=true
+    # This phase already succeeded even if observation or private cleanup fails.
+    # Report that fact once; the shared owner retains the later failure cause.
+    printf -v operation_diagnostic '%sCompose %s completed.\n' "$operation_diagnostic" "$operation"
     _deployment_snapshot after
     exit 0
 }

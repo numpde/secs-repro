@@ -7,6 +7,7 @@ import os
 import re
 import stat
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 
 def write_argv(path, arguments):
@@ -206,14 +207,28 @@ def read_service_file(rendered, role, container_path, *, maximum_bytes):
         raise ValueError(f'{context}: the selected source could not be read and closed') from cause
 
 
-def service_probe(rendered, role, image, prefix, application, mounts, *, entrypoint=None, environment_overrides=None):
-    """Capture an offline configuration probe with explicit read-only data grants.
+def service_probe(
+    rendered: dict[str, Any],
+    role: str,
+    image: dict[str, Any],
+    prefix: str | Path,
+    application: list[str] | tuple[str, ...],
+    mounts: list[dict[str, Any]],
+    *,
+    entrypoint: str | None = None,
+    environment_overrides: dict[str, str] | None = None,
+    include_devices: bool = False,
+    readonly_mounts: bool = True,
+) -> None:
+    """Project one declared offline worker, with read-only configuration defaults.
 
     The adapter selects the role, command and retained Compose volume bindings.
     All selected service configs/secrets remain file grants. Runtime network and
     orchestration are intentionally absent: the acquisition owner supplies an
     isolated one-off worker. Named volumes must be external, pre-inspected by
     the shell owner and mounted without image-to-volume population.
+    Scientific suites opt into their declared writable mounts/device requests;
+    these grants are never inferred for configuration-only preflight.
     """
     service = rendered['services'][role]
 
@@ -221,6 +236,7 @@ def service_probe(rendered, role, image, prefix, application, mounts, *, entrypo
         'image',
         'user',
         'command',
+        'working_dir',
         'entrypoint',
         'init',
         'read_only',
@@ -250,6 +266,9 @@ def service_probe(rendered, role, image, prefix, application, mounts, *, entrypo
         'restart',
         'labels',
         'healthcheck',
+        'profiles',
+        'stdin_open',
+        'deploy',
     }
 
     unsupported = service.keys() - supported
@@ -266,6 +285,38 @@ def service_probe(rendered, role, image, prefix, application, mounts, *, entrypo
         raise ValueError(f'Cannot project {role=} configuration probe: select a numeric UID:GID')
 
     grants = []
+
+    if 'deploy' in service:
+        # Scientific suites explicitly retain device reservations. Configuration
+        # probes do not silently acquire GPUs merely because a live role uses one.
+        deployment_resources = service['deploy']
+
+        if not (
+            (include_devices) and
+            (set(deployment_resources) == {'resources'}) and
+            (set(deployment_resources['resources']) == {'reservations'}) and
+            (set(deployment_resources['resources']['reservations']) == {'devices'})
+        ):
+            raise ValueError(f'Cannot project {role}: deployment resources require explicit scientific device admission')
+
+        for device_request in deployment_resources['resources']['reservations']['devices']:
+            if not (
+                (set(device_request) == {'driver', 'device_ids', 'capabilities'}) and
+                (device_request['driver'] == 'nvidia') and
+                (device_request['capabilities'] == ['gpu']) and
+                (device_request['device_ids'])
+            ):
+                raise ValueError(f'Cannot project {role}: declare explicit NVIDIA GPU device IDs and gpu capability')
+
+            device_identifiers = device_request['device_ids']
+
+            if not all(
+                (isinstance(device_identifier, str) and re.fullmatch(r'[A-Za-z0-9_./-]+', device_identifier))
+                for device_identifier in device_identifiers
+            ):
+                raise ValueError(f'Cannot project {role}: GPU device identifiers contain unsupported characters')
+
+            grants.extend(['--gpus', '"device=' + ','.join(device_identifiers) + '"'])
 
     for (key, option) in (('init', '--init'), ('read_only', '--read-only')):
         if service.get(key):
@@ -289,6 +340,7 @@ def service_probe(rendered, role, image, prefix, application, mounts, *, entrypo
         ('ipc', '--ipc'),
         ('cgroup', '--cgroupns'),
         ('platform', '--platform'),
+        ('working_dir', '--workdir'),
     ):
         if key in service:
             grants.extend([option, str(service[key])])
@@ -307,7 +359,7 @@ def service_probe(rendered, role, image, prefix, application, mounts, *, entrypo
         if binding not in service.get('volumes', []):
             raise ValueError(f'Cannot project {role=} configuration probe: selected mount is not declared by that service')
 
-        if binding.get('read_only') is not True:
+        if readonly_mounts and (binding.get('read_only') is not True):
             raise ValueError(f'Cannot project {role=} configuration probe: selected mounts must be read-only')
 
         kind = binding['type']
@@ -321,7 +373,9 @@ def service_probe(rendered, role, image, prefix, application, mounts, *, entrypo
             ):
                 raise ValueError(f'Cannot project {role=} configuration probe: unrepresented bind options')
 
-            grants.extend(_probe_mount('bind', binding['source'], binding['target']))
+            grants.extend(
+                _probe_mount('bind', binding['source'], binding['target'], readonly=binding.get('read_only', False))
+            )
         elif kind == 'volume':
             if (
                 (binding.keys() - {'type', 'source', 'target', 'read_only', 'volume'}) or
@@ -338,7 +392,7 @@ def service_probe(rendered, role, image, prefix, application, mounts, *, entrypo
 
             name = volume['name']
 
-            grants.extend(_probe_mount('volume', name, binding['target']))
+            grants.extend(_probe_mount('volume', name, binding['target'], readonly=binding.get('read_only', False)))
             volumes.append(name)
         else:
             raise ValueError(f'Cannot project {role=} configuration probe: unsupported mount {kind=}')
@@ -381,6 +435,137 @@ def service_probe(rendered, role, image, prefix, application, mounts, *, entrypo
     write_argv(prefix.with_suffix('.grants'), grants)
     write_argv(prefix.with_suffix('.application'), application_arguments)
     write_argv(prefix.with_suffix('.volumes'), list(dict.fromkeys(volumes)))
+
+
+def _launcher_option(*, launcher_arguments: object, option: str) -> str:
+    """Read a launcher option without mistaking scientific child arguments for it."""
+
+    if not (
+        isinstance(launcher_arguments, list) and
+        all(
+            isinstance(launcher_argument, str)
+            for launcher_argument in launcher_arguments
+        )
+    ):
+        raise ValueError('Capacity preflight requires a literal Compose argument list')
+
+    launcher = (
+        launcher_arguments[: launcher_arguments.index('--')] if '--' in launcher_arguments else launcher_arguments
+    )
+
+    option_positions = [
+        argument_index
+        for (argument_index, launcher_argument) in enumerate(launcher)
+        if launcher_argument == option
+    ]
+
+    if not ((len(option_positions) == 1) and ((option_positions[0] + 1) < len(launcher))):
+        raise ValueError(f'Cannot prepare capacity preflight: launcher must supply {option} exactly once with its value')
+
+    return launcher[option_positions[0] + 1]
+
+
+def capacity_projection_request(
+    rendered_deployment: dict[str, Any],
+    *,
+    environment_names: tuple[str, ...] = ()
+) -> tuple[str, bytes]:
+    """Capture provider policy and only the domain's declared environment markers.
+
+    Resolve the existing read-only config grant, capture its bounded bytes, then
+    pass those bytes to the installed application. The application owns Upload
+    policy; this host helper neither parses that policy nor reserves capacity.
+    """
+    provider_service = rendered_deployment['services']['provider']
+    container_path = _launcher_option(launcher_arguments=provider_service['command'], option='--config')
+    configuration_bytes = read_service_file(rendered_deployment, 'provider', container_path, maximum_bytes=1048576)
+    provider_environment = provider_service.get('environment', {})
+
+    capacity_request = {
+        'configuration': configuration_bytes.decode('utf-8'),
+        'environment': {
+            environment_name: provider_environment[environment_name]
+            for environment_name in environment_names
+            if environment_name in provider_environment
+        },
+    }
+
+    return (provider_service['image'], json.dumps(capacity_request).encode('utf-8'))
+
+
+def capacity_native_request(
+    rendered_deployment: dict[str, Any],
+    capacity_projection: object
+) -> tuple[str, bytes] | None:
+    """Bind application allowances to the selected runner's actual scratch grant.
+
+    Only the application's explicit null means no source duty. Otherwise use
+    its selected service and inspect launcher arguments before the child split;
+    the installed SDK remains the sole capacity arithmetic owner.
+    """
+
+    if capacity_projection is None:
+        return None
+
+    if not (
+        isinstance(capacity_projection, dict) and
+        (set(capacity_projection) == {'service', 'retained_bytes', 'working_bytes'})
+    ):
+        raise ValueError('Application source capacity must select a service and retained/working byte counts')
+
+    source_service = rendered_deployment['services'][capacity_projection['service']]
+    runner_entrypoint = source_service.get('entrypoint') or []
+    runner_command = source_service['command']
+
+    if not (isinstance(runner_entrypoint, list) and isinstance(runner_command, list)):
+        raise ValueError('Source capacity preflight requires literal runner entrypoint and command lists')
+
+    launcher_arguments = runner_entrypoint + runner_command
+
+    if not (
+        all(
+            isinstance(launcher_argument, str)
+            for launcher_argument in launcher_arguments
+        ) and
+        ('--' in launcher_arguments)
+    ):
+        raise ValueError('Source capacity preflight requires the explicit runner/child -- separator')
+
+    launcher = launcher_arguments[: launcher_arguments.index('--')]
+
+    if not ('--source-cache' in launcher):
+        raise ValueError('Source capacity preflight requires --source-cache on the selected runner')
+
+    capacity_request = {
+        'service': source_service,
+        'scratch_path': _launcher_option(launcher_arguments=launcher_arguments, option='--scratch'),
+        'retained_bytes': capacity_projection['retained_bytes'],
+        'working_bytes': capacity_projection['working_bytes'],
+    }
+
+    return (source_service['image'], json.dumps(capacity_request).encode('utf-8'))
+
+
+def observed_service_images(
+    rendered_deployment: dict[str, Any],
+    *,
+    references_path: Path,
+    image_facts_path: Path
+) -> dict[str, dict[str, Any]]:
+    """Join the ordered engine inspection to the services that requested it."""
+    image_references = references_path.read_bytes().decode().split('\0')
+    inspected_images = [json.loads(inspection_line) for inspection_line in image_facts_path.read_text().splitlines()]
+
+    if image_references[-1] == '':
+        image_references.pop()
+
+    images_by_reference = dict(zip(image_references, inspected_images, strict=True))
+
+    return {
+        role_name: images_by_reference[service_definition['image']]
+        for (role_name, service_definition) in rendered_deployment['services'].items()
+        if service_definition['image'] in images_by_reference
+    }
 
 
 def capacity_probe(
@@ -448,14 +633,17 @@ def capacity_probe(
     write_argv(probe_prefix.with_suffix('.application'), ['-B', '-c', application_program, '/request.json'])
 
 
-def _probe_mount(kind, source, target):
+def _probe_mount(kind, source, target, *, readonly=True):
     if not all(
         (isinstance(value, str) and value and (',' not in value) and ('\0' not in value))
         for value in (source, target)
     ):
         raise ValueError('Configuration probe mount names must be literal nonempty paths without comma or NUL')
 
-    options = f'type={kind},src={source},dst={target},readonly'
+    options = f'type={kind},src={source},dst={target}'
+
+    if readonly:
+        options += ',readonly'
 
     if kind == 'volume':
         options += ',volume-nocopy'

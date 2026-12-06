@@ -1,9 +1,5 @@
 """Admit the HTTP/1 request targets supported by the acquisition proxy."""
 
-from provider_core.container_guard import require_container
-
-require_container()
-
 import reprlib
 from urllib.parse import SplitResult
 

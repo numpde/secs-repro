@@ -1,9 +1,5 @@
 """Admit names for the proxy's supported DNS query profile."""
 
-from provider_core.container_guard import require_container
-
-require_container()
-
 import socket
 import struct
 from typing import LiteralString
@@ -147,7 +143,10 @@ def read_ipv4_response(
     if not (min_header_bytes <= response_byte_count):
         raise DNSResponseRejected(f"{response_byte_count=} should be at least {min_header_bytes=}")
 
-    (response_id, flags, question_count, answer_count, authority_count, additional_count) = struct.unpack("!HHHHHH", response[:12])
+    (response_id, flags, question_count, answer_count, authority_count, additional_count) = struct.unpack(
+        "!HHHHHH",
+        response[:12]
+    )
 
     if not (response_id == transaction):
         raise DNSResponseRejected(f"{response_id=} should match {transaction=}")
@@ -179,9 +178,8 @@ def read_ipv4_response(
     if not (question_name == expected_name):
         question_name_bytes = len(question_name)
         expected_name_bytes = len(expected_name)
-        raise DNSResponseRejected(
-            f"DNS response question does not match the requested name: {question_name_bytes=}; {expected_name_bytes=}."
-        )
+
+        raise DNSResponseRejected(f"DNS response question does not match the requested name: {question_name_bytes=}; {expected_name_bytes=}.")
 
     if not ((question_type, question_class) == expected_question):
         raise DNSResponseRejected(f"{(question_type, question_class)=} should match {expected_question=}")

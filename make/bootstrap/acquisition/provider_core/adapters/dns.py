@@ -1,9 +1,5 @@
 """Construct DNS query names from admitted IDNA labels."""
 
-from provider_core.container_guard import require_container
-
-require_container()
-
 import struct
 
 from provider_core.validation.upstream.dns import read_dns_labels

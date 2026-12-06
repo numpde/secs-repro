@@ -1,9 +1,5 @@
 """Translate admitted proxy requests and encode HTTP/1 forwarding replies."""
 
-from provider_core.container_guard import require_container
-
-require_container()
-
 from http import HTTPStatus
 from urllib.parse import urlsplit
 
@@ -22,10 +18,12 @@ def closing_response(status: HTTPStatus) -> bytes:
     """Encode the selected empty response with an explicit connection close."""
 
     return (
-        f"HTTP/1.1 {status.value} {status.phrase}\r\n"
-        f"Connection: close\r\n"
-        f"\r\n"  # machine-string: HTTP clients parse this complete status response; debug labels would corrupt the wire format
-    ).encode("ascii")
+        (
+            f"HTTP/1.1 {status.value} {status.phrase}\r\n"
+            f"Connection: close\r\n"
+            f"\r\n"  # machine-string: HTTP clients parse this complete status response; debug labels would corrupt the wire format
+        ).encode("ascii")
+    )
 
 
 def request_line(header: bytes) -> tuple[str, str, str]:
@@ -64,7 +62,10 @@ def parse_destination(header: bytes) -> tuple[str, str, int, bytes]:
     if parsed.query:
         origin_form_target += "?" + parsed.query
 
-    forwarded_request_line = f"{method} {origin_form_target} {version}"  # machine-string: the proxy peer parses this exact HTTP request line
+    forwarded_request_line = (
+        f"{method} {origin_form_target} {version}"  # machine-string: the proxy peer parses this exact HTTP request line
+    )
+
     lines[0] = forwarded_request_line.encode("ascii")
 
     return (method, host, port, b"\r\n".join(lines))

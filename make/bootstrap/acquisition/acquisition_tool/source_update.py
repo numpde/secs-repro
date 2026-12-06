@@ -1,4 +1,4 @@
-"""Verify and explicitly replace a consumer's checked-in acquisition source.
+"""Install or explicitly replace a consumer's checked-in acquisition source.
 
 Only standard-library code runs before package acquisition. The old, reviewed
 updater checks the old snapshot and authenticates incoming archive bytes before
@@ -50,7 +50,13 @@ class AcquisitionManifest(TypedDict):
 
 
 def _version(release_version):
-    return (type(release_version) is str) and re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", release_version)
+    return (
+        (type(release_version) is str) and
+        re.fullmatch(
+            r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)",
+            release_version
+        )
+    )
 
 
 def is_checksum(candidate_checksum):
@@ -153,12 +159,20 @@ def read_manifest(manifest_json: str | bytes | bytearray) -> AcquisitionManifest
         if not is_checksum(entry["sha256"]):
             raise ValueError(f"Acquisition {acquisition_rel_path=}: sha256 must have 64 lowercase hexadecimal characters")
 
-        require_type((entry_size := entry["size"]), int, error_factory=lambda diagnostic: TypeError(f"{acquisition_rel_path=}; " + diagnostic))
+        require_type(
+            (entry_size := entry["size"]),
+            int,
+            error_factory=lambda diagnostic: TypeError(f"{acquisition_rel_path=}; " + diagnostic),
+        )
 
         if not (0 <= entry["size"]):
             raise ValueError(f"Acquisition {acquisition_rel_path=}: {entry_size=} must be nonnegative")
 
-        require_type((entry_mode := entry["mode"]), int, error_factory=lambda diagnostic: TypeError(f"{acquisition_rel_path=}; " + diagnostic))
+        require_type(
+            (entry_mode := entry["mode"]),
+            int,
+            error_factory=lambda diagnostic: TypeError(f"{acquisition_rel_path=}; " + diagnostic),
+        )
 
         if not (entry["mode"] in (0o644, 0o755)):
             raise ValueError(f"Acquisition {acquisition_rel_path=}: {entry_mode=:o} (octal); JSON mode must be 420 or 493")
@@ -170,7 +184,11 @@ def read_manifest(manifest_json: str | bytes | bytearray) -> AcquisitionManifest
     for (dependency_name, dependency_sha256) in dependencies.items():
         require_type(dependency_name, str)
 
-        require_type(dependency_sha256, str, error_factory=lambda diagnostic: TypeError(f"{dependency_name=}; " + diagnostic))
+        require_type(
+            dependency_sha256,
+            str,
+            error_factory=lambda diagnostic: TypeError(f"{dependency_name=}; " + diagnostic)
+        )
 
         if not dependency_name:
             raise ValueError(f"Acquisition dependency name must be nonempty: {dependency_name=}")
@@ -244,8 +262,10 @@ def verify(source_dir):
     payload_files = manifest["payload_files"]
 
     expected_dirs = {
-        parent.as_posix() for name in payload_files
-        for parent in PurePosixPath(name).parents if parent != PurePosixPath(".")
+        parent.as_posix()
+        for name in payload_files
+        for parent in PurePosixPath(name).parents
+        if parent != PurePosixPath(".")
     }
 
     actual = set()
@@ -407,7 +427,33 @@ def _publish(source, stage):
         raise
 
 
-def _import_verified_old(source, pin, archive):
+def admit_destination(source: pathlib.Path) -> bool:
+    """Admit an existing verified tree or an absent leaf in a canonical parent.
+
+    The caller creates the intended bootstrap parent explicitly. A present,
+    malformed tree is never treated as a first installation.
+    """
+
+    if not ((source.parent.resolve(strict=True) == source.parent) and source.parent.is_dir()):
+        raise ValueError(f"Cannot import acquisition source: parent {source.parent} must be an existing canonical directory")
+
+    try:
+        source.lstat()
+    except FileNotFoundError:
+        return False
+
+    verify(source)
+
+    return True
+
+
+def _import_admitted_destination(
+    *,
+    source: pathlib.Path,
+    pin: dict[str, str],
+    archive: pathlib.Path,
+    replace_existing: bool,
+) -> AcquisitionManifest:
     (archive_bytes, _metadata) = _regular_bytes(pathlib.Path(archive))
 
     (payload, manifest) = _admit_archive(
@@ -442,7 +488,8 @@ def _import_verified_old(source, pin, archive):
 
         # A download or staging can take time. Refuse an old-source edit made
         # while this command was preparing the replacement, before exchanging.
-        verify(source)
+        if replace_existing:
+            verify(source)
     except BaseException as primary:
         try:
             shutil.rmtree(stage)
@@ -451,18 +498,43 @@ def _import_verified_old(source, pin, archive):
 
         raise
 
-    _publish(source, stage)
+    if replace_existing:
+        _publish(source, stage)
+    else:
+        # Replacement uses exchange; first installation uses the existing
+        # no-replacement primitive so a concurrent creator is never overwritten.
+        from acquisition_tool.context import publish_directory
+
+        try:
+            publish_directory(stage, source)
+        except BaseException as publication_failure:
+            publication_failure.add_note(
+                f"First acquisition publication did not complete normally; retain and inspect {source=} and {stage=}"
+            )
+
+            raise
 
     return manifest
 
 
-def import_archive(source_dir, pin_file, archive):
-    """Replace clean old source from an authenticated local archive, offline."""
+def import_archive(
+    source_dir: pathlib.Path,
+    pin_file: pathlib.Path,
+    archive: pathlib.Path,
+) -> AcquisitionManifest:
+    """Install authenticated source offline, or replace its verified old tree.
+
+    Positional paths retain the established importer API used by issued callers.
+    """
     source = pathlib.Path(source_dir).absolute()
+    replace_existing = admit_destination(source)
 
-    verify(source)
-
-    return _import_verified_old(source, read_pin(pin_file), archive)
+    return _import_admitted_destination(
+        source=source,
+        pin=read_pin(pin_file),
+        archive=archive,
+        replace_existing=replace_existing,
+    )
 
 
 def main():

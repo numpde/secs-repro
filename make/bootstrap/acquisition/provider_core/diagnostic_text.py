@@ -4,16 +4,11 @@ Messages otherwise remain intact. This does not identify every private value;
 callers must not deliberately dump request headers, bodies or frame locals.
 """
 
-from provider_core.container_guard import require_container
-
-require_container()
-
 import logging
 import re
 import builtins
 import errno
 import os
-import traceback
 import copy
 import sys
 from collections.abc import Mapping
