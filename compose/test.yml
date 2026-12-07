@@ -123,6 +123,15 @@ x-test-suites: &test-suites
       python -P /workspace/tools/materialize_molformer_cache.py --verify-only --lock /input/molformer.lock.toml --output /cache;
       export FRONTEND_REFERENCE_BUILD_ID=$$(python /workspace/tools/frontend_reference_lock.py producer-id frontend /workspace);
       exec python /shared-test-suite.py /workspace/tests/integration --top-level /workspace/tests/integration --pattern "$${TEST_PATTERN}" --workers "$${TEST_WORKERS}"
+  native-gpu:
+    <<: *worker
+    mem_limit: 3g
+    memswap_limit: 3g
+    volumes:
+    - {type: bind, source: "${TEST_CHECKOUT}", target: /workspace, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/builds/packages-gpu/wheelhouse.lock", target: /input/wheelhouse.lock, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/builds/packages-gpu/wheelhouse.lock", target: /input/scientific-wheelhouse.lock, read_only: true}
+    command: [/shared-test-suite.py, /workspace/tests/integration, --top-level, /workspace/tests/integration, --pattern, test_native_installation.py, --workers, '1']
   challenges: &challenges
     <<: *scientific
     cpus: 8
