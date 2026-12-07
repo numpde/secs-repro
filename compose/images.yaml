@@ -21,7 +21,8 @@ x-build-targets: &build-targets
       lock: ../builds/provider/wheelhouse.lock
     build:
       <<: *build
-      dockerfile: containers/provider/Dockerfile
+      context: src/secs_inference
+      dockerfile: ../../containers/provider/Dockerfile
   packages-cpu:
     image: secs-repro/packages-cpu:local
     x-package:
