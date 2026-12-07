@@ -1,7 +1,7 @@
 {
   "schema": "secs.frontend-spectrum-reference.v1",
   "reference_lock": "sha256:085b45042918fa94cd8ecba26688f5113e3f2f16a8338d5b2cf5be2867286b28",
-  "reference_build": "sha256:9a0decc450e29b57662065e7312b9c933266c4d81887c8fb42c144d6e0f9aa10",
+  "reference_build": "sha256:3cf7e9d5c4cb25ef1760f8a920e2091637b285ae761b4010e850bc2e1078889e",
   "upload_path": "ethylvinylether",
   "grid": {
     "from_ppm": -2,

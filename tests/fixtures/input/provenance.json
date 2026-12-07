@@ -1,6 +1,6 @@
 {
   "reference_lock": "sha256:085b45042918fa94cd8ecba26688f5113e3f2f16a8338d5b2cf5be2867286b28",
-  "reference_build": "sha256:99c8af7114c48f6ca31fa4aed26253f1b3680b3f10a5166281fa2519f532d969",
+  "reference_build": "sha256:4c4e834c60e2dd924a867e8f487437aecc2bf9f1a9644f675b80d5f1cc913455",
   "generator_sources": {
     "tools/generate_secs_input_references.mjs": "16c6317088c0f93bce437baeedc0c1d5416f54201adc923b096c3376073bab23"
   },
@@ -483,7 +483,7 @@
     },
     {
       "path": "stored-shift.nmrium.reference.json",
-      "sha256": "44314bb22d2783a6ea89047e71e330dc1c30a4a431372aa367347307dd7af1a7",
+      "sha256": "be1a085c3d5e958a73becf5eb651817e797f48e5ec1b40db386a0d1147aff7ce",
       "description": "Pinned readNMRiumObject then normalization of stored processing",
       "parent": "stored-shift.nmrium",
       "origin": {
@@ -496,7 +496,7 @@
     },
     {
       "path": "resource-embedded.nmrium.zip.reference.json",
-      "sha256": "4bdd3a76b961ca40d7bf87861fc42c11ff14d0c8bf184269453d76af55d365e4",
+      "sha256": "f470c0f4826118eafa81a162e7d7995805939dd95a787e7422645739315091bd",
       "description": "Pinned readNMRiumArchive then normalization of stored processing",
       "parent": "resource-embedded.nmrium.zip",
       "origin": {
@@ -509,7 +509,7 @@
     },
     {
       "path": "upstream-4-chlorobenzylamine.jdx.reference.json",
-      "sha256": "d9232ecf3a0fdcbd4f5c058cd25d2751aa64378ca40ec226f7e88f328b514e70",
+      "sha256": "8b7dec1634736885eeb4c767f8af8af000ff496228ccaf8302dbc3fff3bb9ecd",
       "description": "Pinned reference normalization of upstream-4-chlorobenzylamine.jdx",
       "parent": "upstream-4-chlorobenzylamine.jdx",
       "origin": {
@@ -526,7 +526,7 @@
     },
     {
       "path": "proton.jdx.reference.json",
-      "sha256": "373c2457b3da78b833a2b2c311f185575be286d10fbfd963373a4622c21741f2",
+      "sha256": "c9ceb3d913140f743886424d43671fe6a349b4cc48d8b114430a474eb44cf77b",
       "description": "Pinned reference normalization of proton.jdx",
       "parent": "proton.jdx",
       "origin": {
@@ -539,7 +539,7 @@
     },
     {
       "path": "alternate.jdx.reference.json",
-      "sha256": "a1533880f23c9fb6ecee2d1ef3af014839e5adf6094a640732fd44a9613a5823",
+      "sha256": "827d6848747421d0c7b975ad57d9818ae7b71c0a5719621631eb02c8720af5e4",
       "description": "Pinned reference normalization of alternate.jdx",
       "parent": "alternate.jdx",
       "origin": {
@@ -552,7 +552,7 @@
     },
     {
       "path": "ascending.jdx.reference.json",
-      "sha256": "03668f89be30567283427721ba4d65ec675b074533921101927bfde5233a961c",
+      "sha256": "8b0421eb147da6bb882799afb3f823a15dc5fdc10b659664e8e6fd56bf36e9de",
       "description": "Pinned reference normalization of ascending.jdx",
       "parent": "ascending.jdx",
       "origin": {
@@ -565,7 +565,7 @@
     },
     {
       "path": "linked.jdx.reference.json",
-      "sha256": "01becd4458c35b7b868e4eaf6ae6944c418d991621e4c3a1b6d52b8a518a24ee",
+      "sha256": "f83159e071385a9dfd732fd1ad5e69be5a512dc7712a9edec2687a5f92cbc8c2",
       "description": "Pinned reference normalization of linked.jdx",
       "parent": "linked.jdx",
       "origin": {
@@ -578,7 +578,7 @@
     },
     {
       "path": "encoded-fix.jdx.reference.json",
-      "sha256": "7808d1e1860024f1c077d11a18eccb3e99bd1525bbe3e8ac73ba72f1b20cd1ea",
+      "sha256": "63502813558f367836461fedde66f1350456fd333e83e8f290143dc70bd70bf3",
       "description": "Pinned reference normalization of encoded-fix.jdx",
       "parent": "encoded-fix.jdx",
       "origin": {
@@ -591,7 +591,7 @@
     },
     {
       "path": "encoded-sqz.jdx.reference.json",
-      "sha256": "5009d6977226e03c2fdaf6fde9640377deb017c5f66845c1a5f3460692051a08",
+      "sha256": "3ee226d65b4b6530cf0aee4bf1a653e0b59782a863096e94e2a496c6b551175e",
       "description": "Pinned reference normalization of encoded-sqz.jdx",
       "parent": "encoded-sqz.jdx",
       "origin": {
@@ -604,7 +604,7 @@
     },
     {
       "path": "encoded-dif.jdx.reference.json",
-      "sha256": "8d6256b1abc4ac17d1300c2dc9ccb7efea93bc7a597ee05d89fe92d37a374167",
+      "sha256": "72e28eb6a73795d883f5e7104a8ab91c9b2c53bb2c8e4abf68d0559582deb77e",
       "description": "Pinned reference normalization of encoded-dif.jdx",
       "parent": "encoded-dif.jdx",
       "origin": {
@@ -617,7 +617,7 @@
     },
     {
       "path": "encoded-difdup.jdx.reference.json",
-      "sha256": "c371e5f73c4c73fbdb6ce6c5d604675bf66cb141d33a1d044f7033ef5c2c8f2e",
+      "sha256": "5340dae566f79e1b1adac1ec1c4a9575da290e17a7da49cec181415adcdea166",
       "description": "Pinned reference normalization of encoded-difdup.jdx",
       "parent": "encoded-difdup.jdx",
       "origin": {
@@ -630,7 +630,7 @@
     },
     {
       "path": "encoded-pac.jdx.reference.json",
-      "sha256": "4d85ef705c1759c9807cc44726c2233fce9c66dba6e7917eb72249057a71ff98",
+      "sha256": "65d5b44b6153c7cbb66d54a16a911c8e8e709a59706f235c869bda1d86e50e8e",
       "description": "Pinned reference normalization of encoded-pac.jdx",
       "parent": "encoded-pac.jdx",
       "origin": {
@@ -643,7 +643,7 @@
     },
     {
       "path": "complex.jdx.reference.json",
-      "sha256": "fc354b8474f332203308caf06b6d1be911f1fb8b270132c0eec8ee5b2d098d82",
+      "sha256": "8db924fc52ccce58cb317306dd2d8f564a6122976802cac01952e5231a3e0494",
       "description": "Pinned reference normalization of complex.jdx",
       "parent": "complex.jdx",
       "origin": {
@@ -656,7 +656,7 @@
     },
     {
       "path": "fid.jdx.reference.json",
-      "sha256": "9ca0d3f5fa0ecf69a47800e00384fe2a5b5e17de46f5cd66407ed9371ec57c20",
+      "sha256": "8105a6de49726518dd13f21196edc8730b08ddb24dfcefaa8e9744ff457aa5e7",
       "description": "Pinned reference normalization of fid.jdx",
       "parent": "fid.jdx",
       "origin": {
@@ -669,7 +669,7 @@
     },
     {
       "path": "fid-magnitude.jdx.reference.json",
-      "sha256": "1ad1b50ec6a66d8907c45a0e05abf34476665caeaa8a3d5eb26d35e63b5e4ec7",
+      "sha256": "06d39c1296927f6e79d039b3b7c7a050722f5db8140c1409e2beec40656f27fe",
       "description": "Pinned reference normalization of fid-magnitude.jdx",
       "parent": "fid-magnitude.jdx",
       "origin": {
