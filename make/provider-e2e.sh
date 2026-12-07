@@ -24,9 +24,9 @@ image_current_inputs packages-cpu
 package_project current-image "$root" "$run" packages-cpu "$NMR_SELECTED_DOCKER_ENDPOINT" \
     > "$run/inputs/worker.id"
 provider=$(< "$run/inputs/provider.id") worker=$(< "$run/inputs/worker.id")
-operation_host_identity "$run/inputs/hub" "$provider" python "$(id -u)" "$(id -g)"
+operation_host_identity "$run/inputs/hub" "$provider" /usr/local/bin/python "$(id -u)" "$(id -g)"
 provider_user=$operation_host_uid:$operation_host_gid
-operation_host_identity "$run/inputs/hub" "$worker" python "$(id -u)" "$(id -g)"
+operation_host_identity "$run/inputs/hub" "$worker" /usr/local/bin/python "$(id -u)" "$(id -g)"
 worker_user=$operation_host_uid:$operation_host_gid
 checkpoint=$(realpath -e -- "$2")
 operation_call 'capture fixture checkpoint identity' untimed stdio cp -- "$checkpoint/manifest.json" "$run/inputs/checkpoint.manifest.json"

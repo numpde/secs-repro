@@ -21,7 +21,7 @@ mkdir -m 700 "$run/outputs"
 image=secs-repro/packages-cpu:local
 operation_metadata "$run/inputs/image.id" image inspect --format '{{.Id}}' "$image"
 image=$(< "$run/inputs/image.id")
-operation_host_identity "$run/inputs/hub" "$image" python "$(id -u)" "$(id -g)"
+operation_host_identity "$run/inputs/hub" "$image" /usr/local/bin/python "$(id -u)" "$(id -g)"
 grants=(--init --pull never --read-only --cap-drop ALL --security-opt no-new-privileges:true
     --pids-limit 64 --cpus 2 --memory 6g --memory-swap 6g
     --tmpfs /scratch:rw,noexec,nosuid,nodev,size=4g,mode=1777

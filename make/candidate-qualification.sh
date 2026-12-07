@@ -39,7 +39,7 @@ operation_call 'admit frontend spectrum' 30 stdio python3 -B "$recipe/tools/fron
 operation_metadata "$run/inputs/package.id" image inspect --format '{{.Id}}' secs-repro/packages-gpu:local
 operation_metadata "$run/inputs/extractor.id" image inspect --format '{{.Id}}' secs-repro/checkpoint-extractor:local
 image=$(< "$run/inputs/package.id") extractor=$(< "$run/inputs/extractor.id")
-operation_host_identity "$run/inputs/hub" "$image" python "$(id -u)" "$(id -g)"
+operation_host_identity "$run/inputs/hub" "$image" /usr/local/bin/python "$(id -u)" "$(id -g)"
 container_user=$operation_host_uid:$operation_host_gid
 security=(--init --pull never --network none --read-only --user "$container_user" --cap-drop ALL --security-opt no-new-privileges:true)
 operation_run 1800 "${security[@]}" --pids-limit 64 --cpus 1 --memory 2304m --memory-swap 2304m \

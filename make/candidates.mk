@@ -36,7 +36,7 @@ candidates:
 		"$(CANDIDATE_SPEC)" "$(CHECKPOINT_DIRECTORY)/checkpoint.toml" molformer.lock.toml
 	operation_metadata "$$run/inputs/image.id" image inspect --format '{{.Id}}' "secs-repro/$$profile:local"
 	image=$$(< "$$run/inputs/image.id")
-	operation_host_identity "$$run/inputs/hub" "$$image" python "$$(id -u)" "$$(id -g)"
+	operation_host_identity "$$run/inputs/hub" "$$image" /usr/local/bin/python "$$(id -u)" "$$(id -g)"
 	grants=(--init --pull never --read-only --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 512 \
 		--cpus "$$CANDIDATE_CPUS_INPUT" --memory "$$CANDIDATE_MEMORY_INPUT" --memory-swap "$$CANDIDATE_MEMORY_INPUT" "$${gpu[@]}" \
 		--tmpfs /scratch:rw,noexec,nosuid,nodev,size=2g --tmpfs /modules:rw,noexec,nosuid,nodev,size=128m --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1g \
