@@ -13,8 +13,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONSAFEPATH=1
 RUN python -c 'import provider_core.controller; import secs_inference.provider.main'
 
-RUN useradd --no-create-home --uid 65532 provider \
-    && install -d -m 0700 -o 1000 -g 1000 /run/secs/worker \
+RUN install -d -m 0700 -o 1000 -g 1000 /run/secs/worker \
     && touch /run/secs/worker/.owner-session.lock \
     && chown 1000:1000 /run/secs/worker/.owner-session.lock \
     && chmod 0600 /run/secs/worker/.owner-session.lock

@@ -1,8 +1,12 @@
 """The GPU declaration must match the interpreter used by installed SECS code."""
 
+import json
 import tomllib
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from make.deployment import config_probes
 
 
 class GpuEnvironmentTests(unittest.TestCase):
@@ -14,3 +18,67 @@ class GpuEnvironmentTests(unittest.TestCase):
         self.assertEqual('>=3.14, <3.15', source_project['project']['requires-python'])
         self.assertEqual('==3.14.10', gpu_environment['project']['requires-python'])
         self.assertIn('torch==2.14.1', gpu_environment['project']['dependencies'])
+
+    def test_worker_probe_preserves_declared_devices_without_granting_them_to_provider(self) -> None:
+        """Project the worker's GPU request while leaving CPU and provider grants unchanged."""
+
+        for use_gpu in (False, True):
+            with self.subTest(use_gpu=use_gpu), TemporaryDirectory() as probe_workspace:
+                probe_directory = Path(probe_workspace)
+                worker_service = {'image': 'secs-worker-image'}
+                expected_worker_grants = ['--entrypoint', 'python']
+
+                if use_gpu:
+                    worker_service['deploy'] = {
+                        'resources': {
+                            'reservations': {
+                                'devices': [
+                                    {
+                                        'driver': 'nvidia',
+                                        'device_ids': ['GPU-secs-probe'],
+                                        'capabilities': ['gpu'],
+                                    }
+                                ],
+                            },
+                        },
+                    }
+
+                    expected_worker_grants = ['--gpus', '"device=GPU-secs-probe"', *expected_worker_grants]
+
+                rendered_path = probe_directory / 'rendered.json'
+
+                rendered_path.write_text(
+                    json.dumps(
+                        {
+                            'services': {
+                                'provider': {
+                                    'image': 'secs-provider-image',
+                                    'command': ['--check-config'],
+                                    'depends_on': {'worker': {}},
+                                },
+                                'worker': worker_service,
+                            },
+                        }
+                    )
+                )
+
+                image_facts_path = probe_directory / 'images.jsonl'
+
+                image_facts_path.write_text(
+                    '\n'.join(
+                        json.dumps({'id': image_identifier, 'user': '65532:65532'})
+                        for image_identifier in ('sha256:provider', 'sha256:worker')
+                    )
+                )
+
+                config_probes(rendered_path, image_facts_path, probe_directory)
+
+                self.assertEqual(
+                    expected_worker_grants,
+                    (probe_directory / 'worker.grants').read_bytes().decode().split('\0')[:-1],
+                )
+
+                self.assertNotIn(
+                    '--gpus',
+                    (probe_directory / 'provider.grants').read_bytes().decode().split('\0')[:-1],
+                )

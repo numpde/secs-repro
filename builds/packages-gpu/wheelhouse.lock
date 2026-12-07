@@ -1,77 +1,87 @@
 {
+  "inputs": {
+    "builds/packages-gpu/pyproject.toml": "eea953e75ae6454c23e7ed2b5c9979d5c25a9b5dd95bc725c0fa16e26865e3de"
+  },
   "metadata": {
     "053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e": "09247ef1da8bc696728d47130e702e4307f6f7d101d6c485bff9f3a71ce7008d",
-    "05555d20e43f808de1ef211ab64803cdb513170cef70d29a888b589caebefc67": "ce9c5ed2325a27cebf39440a59c6ba003d541776075dcb3f7cd1d89dad9eb71e",
     "076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9": "525f8ba78523cf7bc3759d62a105e7c57fd679ea702402b9449fb0746aa0217f",
     "08a3ecefae5a01c7f5117351c64f17c7c62efa5fffdbe24fc7d298da19cd0b44": "35ef649dd5370d74512351b45aa9ddc81715ae8c806326c2c5ec61d80dc97aca",
     "0a759da5dea5c0ea10fd307de75cdeb59e7ea4fcb8add0924859b944babf1112": "88d296b4407f82253bf358667db12776dcb521170c7ff5b8eff38eb272ff729f",
-    "0c782eb80992bffaa1a843077a635f5cb74ca95c6591d810f24dedf4e43cb516": "5f83c2b2c0d3379fea7268631b5bec153c1497f007183db0952106ce851fe731",
-    "0d8163f43acde9a73c2a33605353a4f1bc4798745a8b1d73183b28e5b435ae28": "6002f29765e5bc1a3be4a1b92ed56b64968a0fecba73e7f81cd536d0c40f4fa3",
     "13a74f429e23b921c1109976abefacc69835f2f433ebd323d3946e11d804e47b": "357d3afcf99126edd846988256b9b1a2b52b8693004cb9f117fa688890932d54",
+    "18cb43369747b2ae007bd2655fb8e63a099c2ff1d207962943636dac989b3147": "287d4346fb85cdf58dae89ac33639bef485653990a19af9bcd7d39e47e54ea1b",
     "1aee33a5da6e1db083fe2b90082def8915f30f3248d5896bcec36a579d941bfc": "0a7d6e8b87aa972f3f2bc454f12fee898e8ef5d1a09d92b418acd38e8582076d",
+    "1d4df07be7338bbcc4d54085adee21363c91314702b9bd4d78ef72ffac9465ba": "f1e9245037c999a2ff46ba37e329cff31dcb3678d400f656bdc61fa906e6e3e6",
     "1fa62fc1c88fba77a68b28291b5aabdd69e5f38b34e59721a064ae3169b59bb5": "6f31cda78cfdc2da2163360655a44073652a7173889c487333e01a4fd8bf8563",
     "22e58ca3b1ae3b98993b762d7338367ae64fe50252bf78d59da3bfebcdf1cedd": "3537e7b9982e7c24c535067af50a7d7ecb2ca4abba8aac40616793f2956d6482",
-    "237b8f63a2a0fcfb1ffc06e21dad23add44e6d354b2b014364a1d41e419a4dee": "c09b864a32b9501a18e6c0e88cf5ee34c8ff304475c59e6d825812f136f3cb38",
-    "25e30a8a7323935d4ad0340b95a0b69926eee755767e8e0b1cf8dd85b197d3fd": "72e9b5bb91a38047d99145a1a802ad947ff555431e3bf33751cb31a5fa91f6e2",
     "290f0a2ee94c9f3687a02502f3b9299a9f9fe826e6d0287ee18482e78d495b80": "825ae32b105cfd50f7b375b9132e551f24dc32896c67c425349f6565d3b3fe46",
     "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0": "8c384ba3e979480faae2859d3c5e6c1276dd2c3616e322e124d52c8cfc556f27",
     "2b3c89c88d01ee0e477cb7f82ef60a11a4bcd57b6b87c33f789350b59759360b": "d7b8582e9cf38072a8bb9960822e89f41a64bc7f68995eec783304c828e9734e",
     "31a33c10c8e1e10422bfd431aeb5d351c7cf7fa671e3c4df004162264b28220c": "3a371f8b089014fdaee055edc440d448242847926ad67613621af402f9975fd9",
-    "3d31298449090ab8d47b7b1b2a555ff73cac7ed438a08b7ac160980c7ebed649": "89ce6362bb7be88558f4be99a98f5d1b4da93d19cd0323e5ee0bac05cf883dfb",
+    "34276fd796040bf0993ab33a369aa572e6979c7aab225a88893667ad8eac8f7a": "89ce6362bb7be88558f4be99a98f5d1b4da93d19cd0323e5ee0bac05cf883dfb",
+    "37936a16db8fe4ac1f065c2139360608a543a09275cb1a1af612e08cfa065436": "775b12e0b38858a03e93019f6a18104b10fce80f64f969fe9bb7ed6153ab2804",
+    "387dae4cb0089a7b6ba1a428ae0782b65c4c58f57d94617cb22ca8593d8ccbca": "d97a89f102848d1b74c4ce40e76150c3bbbbced8912eb5e0f56c203914788bd0",
+    "3f7b347782ab7e4cf4c798496ae3a82787d9f21ec12676a9c564355eeef8daa8": "c3eb8984172bedc8e056655e1419351f4497374a91b7b709dbc4a1340f50e1e9",
+    "457a69a9577064c05a97c41f4e65148652db078a3a509039e64d3467b9e7ef97": "12b4cc61a7fa288cf7667ee3f213786d9619db57fb33ff6f934afbcb5c12ec81",
     "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8": "b05084ca1d50879865178d9fff9fabeab61bdfb1f361bfbde95421ffc8f9be46",
     "48f0c8eac16145dfce371e9d2d7772854a4f591bcb56c9cf548accf531d54270": "4dc2b0a3fb27bcba8b091f98bccff4b94369d269c9768aeaecd0b99d970665d9",
     "4936d1d6780fbe68db454f5e72a42ff64d1fd6397df9f363ae786930fd5c1cd4": "4777c4d7b040cdead515e13febe9da861052e4690bdfc2c67664b13aaf605be5",
-    "494a5952b1c597ba44e0e78113a7266e656b9794eec897b19ead706bd7074383": "946c22dc9f7e2c76f2d698f00a4306dbe49a820e2b3f1a0e22fe5286cbec35f1",
     "4eb01c08e859bf924d222250d2e8f8b8ff6d3db4721288cf35d14252a4d933c8": "ae42b56aa16feaa9994af204b6c82ac546fed7d67cf584cc10d1f2b7119b5eac",
     "51a52592b3b99e102b609654876bd65f19f999935166d1352678931132b0c670": "3ef2975718dd31cabdd5829455e9b868ca14dbf79ed8fed2de0af4e87347006e",
-    "543906c127fb1d929b95076db19b83fa2d46751006ff1e23b093aa5ac4d8db42": "287d4346fb85cdf58dae89ac33639bef485653990a19af9bcd7d39e47e54ea1b",
+    "51b7eabb104f46c1c50b486520555715457ae833d5aee9ff6ae853d1130506ff": "ef1cc38a5ceceb768e2963515069bc1a6f539408fb0262443765caa8773e7123",
+    "56d7ba98ad9fd98777fe071e76544dd77da86f9e66c1ccf9de9d5b1682bcdfb3": "328974756749faed60830c27ae37ffc5549a2a173a77560d24fdd2d571232dea",
     "5fc3c5039fc5ca8c0276333a188bbd59d6b7ab37fe6632daa76bc7f9ec18e713": "cee9c60896ae4e7a965a840fbde50d111d2f8018f61201d1ed2e9fc3dd4883e6",
     "62f22742b58a1a33014a2b6b706588a8d7e2a88ae7bd1a6ebe8c992928483775": "ef5af1638fbb23676ac3c5777dfcfc2cd9c348fe4172ed5ba3d277655b248090",
-    "6be95b735c428ba27badf39e92078133d3a505f872d0a31467ba577d73c57676": "7a6493aa887af138f80d16ee5f31e490aeb7a7734eac33c304becbd6cdc71d72",
+    "66410eb6345d467151934b49bfa70fb32f5b35a6140baa40ad97d6436abea2e9": "0fd7b817553598246289189dfb95b425a15c9319d1bae355a38860419937e1c7",
     "6c44f692dce8fd5ffd3e3df134b6cdb9c2f72d99cf40b62c32dde45eea9ddad3": "f519e642db9f4983f5e24d131a52972210b3222800a07e099d40926d18d183d8",
     "6e0cd3ad824d484651ef5d308fc66c687bfcf5ba040d56d1e0fe0f81f365e292": "2244c778d2cd60da3e408958823ac24eb45032132fb24596074b18ef59a44224",
     "6e698b07cd71d12034664a3414ce0bb7bf5cd87cf750b03e33e439fb31dc13bd": "dbecdc753e32300c6318a6806cbe5f79c09bd693c33c93b4ab7bf3d476afbb5e",
-    "6f328175a2cde1f0ff2c4ed8ce968b9dcfb55f3a7153f39e2957ed994da13476": "f534495cdd2f915af8e649783d95fddcb1a05a1ac181850f0c973c0a78f7bbae",
-    "72d1717fd3b5e6ec747327ce9bda32d5463f472c9dce9f54499e81fbd50245a1": "a54602d0aa61fb25ac030b1d7b0faf0c8cfec508290d4d824198d6b43647ec1b",
-    "74caf5e34b66d9f3a429af689c1c7128daba1d8208df60e81106b115c00d6fca": "5c9071db9b057bec89cd6d7f76f61e5f28a5e8d3717ff6c85420cf8015ee0321",
-    "78cb2c6865a35ab8ff8b75fd122f6033b92a62c82801110e48ddd6c936a45d91": "8fc07146cab33ef7582361dab6eac596d340b03ec648f18217da7894f73838c8",
+    "71f181cd810e90f9b6023b01186fe82d13d65f0ec098581ee201d39fad769e4b": "0d45a568329942cad6411f45758e265e54809a41a11b9572addcd749d6db8748",
+    "7322ec6cc9fba9d49ab888bb82d67ac5625627aa168f0165139b17018df3fb8a": "fd895ec7522cd0bbab71ee4826442162f3f408a5f8d92e759f4ddf1be60dcf73",
+    "786ce87568c303fadb5afcc7102d454cd3040d75f6f8626f5db460d1871f4dd0": "353669bafb80cbf22f1324121ac05049d36a6b0fb44b1fed3fab00b513231171",
     "7b4df175cdb08ba400f45cae3bdcae7ba8365db4d165fc65fd04b050ab63b46b": "ab2dcbf0e3e70cc75dca1d894f8953e7de8b651dc2dc28f08f350bfa5787badb",
-    "7c9d5b6c0e7a1e979bec10ff960fae925e947aab95619a6fdb4c1d8ff3708ce3": "ac202083d0c0fd9b044f11f387f773d213de44a4efa23f66f6450d65ed78bf17",
+    "7eee46ccb30ff48a1e35bb818cc90846c6be2b68240e42a78599166722cea709": "4913fdaae936a309c29b89b98c2dbebd237203fb27ab9e68ae5e4ec17ba3024f",
     "7f585706bfddbdebf89daac705b2dfcc16890130727d3197ca62c732b4310953": "0d95b85b90428f8776afc4a92b17c5094f78ee98d150b3255acbcdf4e9d57941",
     "7f82250d7782aa23b6cfe765ecc7db554bd3c2870c43f3d1821f1d18aebf0548": "30699e3ca76f6f41f5252e7a0fce2c2d303c465b86c1b022e03a2799bd15098b",
     "815e7be7a7806d54abb586dc943addc79e8b2ee16915059658cbeff4b1b43bf4": "4d113161aca8582e8d28fddf3ea50f19b607209c2b3e4364379a163454680084",
     "850ba148bd908d7e2411587e247a1e4f0327839c40e2e5e6d05a007ecc69911d": "3311a8b949d70f71a2b9788a9327f11d9d5a6a8012d6c046ca254ad2de877f45",
     "8513a7a1d31fe8a4b4a8d6285af8f7f9ecc863f47a8e4fe0fd28ca5c6d770835": "bf325e5155318385a2fcc4680742da710bbadf13a3d1c0979a98b3487980f261",
-    "858f0cbcc78d726fea9499eb3464faa98392fa093845a3262209bd226b7844d6": "b0d90eccbeb7479463e1093d577979226c22ccf5de748692a1e4a1ca7e43c269",
     "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67": "68c5548fb67c4132a13898d9b31ec50c6bea2abdd915d921f214355c3a6499c8",
     "9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472": "e68d1bf48aec9dcc2767343dedec25e12860085cba180e10bc3d3bdd031602ba",
-    "9dce8ec9695f531a1b8a6f314fd4b393adcccf2ea861db480cdf97a301d01a68": "fd895ec7522cd0bbab71ee4826442162f3f408a5f8d92e759f4ddf1be60dcf73",
+    "97fa110972724cb465714395b001518ca4aef0d7f5b42848c26d77127d16aeab": "7a6493aa887af138f80d16ee5f31e490aeb7a7734eac33c304becbd6cdc71d72",
     "9fb4c81ebbb1ce9531cce37674bbc6f1360472bc18ca9a553ede278ef7276897": "66147856d30bbb6bed01c6ce3326d0f48d84ed5f286ac177633a1486b82eace5",
     "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c": "44b66ea444b9c0d19ae94815d356bf047ae6b680c19268b5c265687cd6a81406",
     "ab88ee287c25a119213153d033f7dd64c3ccec466ace267395872f554b648cd7": "14416d48c048eb9f59b1cd55d9c3e78cc6e0a6bc509cbe2a9d4ca12d55046b17",
     "ad9b6d2ead2435f11cbb6868809d2adeeee302e9bb94bcf0539c7a40d80e8575": "27505676fa8577b448021d935306228d06c6236b2bf5247c148425e5130ad4c8",
     "b57ddbafedfaef7018c1ecab32aa200a9d7ca26b77965f64e48b70061249d279": "88b1657585de14e3bb82aa5278aa9595b30aa4ca74ead073d8950615c808099d",
-    "ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc": "03c3b415ed38d09faedc49360e930769b40c58f68585e6de00e2e4916a858d34",
+    "b8fb792ecc5f22f5324192a6ba30bacaeaa4ebdffbc27e777914ae3fe23035be": "d67769c6119c766605659f67ee3c74bff8c7c01cc2dfc8f1a7a3fc46caa14249",
     "bc1b2e9846da42caa563178845f9087c210a644d2db66417eb81024c28283002": "6a1a7d4e9a623398035e6394a336ddfa10bde473b8137cd2951e0d8407508a54",
-    "bfde23ef6ed9db7eaee6c37dcec08524cb43903c60b285b172b6c094711b3961": "4913fdaae936a309c29b89b98c2dbebd237203fb27ab9e68ae5e4ec17ba3024f",
+    "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39": "7306933907768b0098784e56dfd678242f52383ff3e35c10a4c150539393d6ec",
     "c44e574dc997fae2814721d1ae97d0fd6db76db82decbe9b753bf75de53f515e": "52d0f17b3e3a3c032c45d131288bcaeaed888a3ccf49caca1f3ff47dfb420d8b",
+    "c458b6d084f9b935061bc36216e8a69a7e293a2f1e68bf956dcd9e6cbcd143f5": "03c3b415ed38d09faedc49360e930769b40c58f68585e6de00e2e4916a858d34",
+    "c5522592ff24f450b713dbf787eb9b51c2c4b479631ec036e84eb921f019d847": "35327c56031f0b6a95fd38778acdb76433e400e4f1930b2c50f835df4fbe8b25",
     "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309": "4cd40e690f23bf37cbcad34efd6758e062df1df07c86833f7e3ce95bf1fa38cc",
-    "cf41d9e69019939aa15296fa66ea7d3fdb8d2c6383f729f4b1156c8b37808a06": "5659a955aa1bc509a7c06b939502271fe49acaf4f79adb58c0f73b3f0791a235",
+    "cba69cb73723c3f329622e34bdbf5ce1f80c21c290ff04256cff1cd3c2036ed2": "946c22dc9f7e2c76f2d698f00a4306dbe49a820e2b3f1a0e22fe5286cbec35f1",
+    "cefa7fdb9710efd0f39c5f1be1d61ff6fc9a996c451265bd7fbdcf9455ed4b50": "14be4a2df0684114f9c7fb568ae42a4098268a0d35c9747c3a1c8c6f248305a6",
     "d177909a48fdf6d6a0c297d117742a83ea799e0f601a922aa9ccb23ca1200e00": "3c9a2fc20dea150b3783250068a83ebf3144a6e267d7917e469f2e39a310613e",
+    "d3837938ae715fc0fe3c39c0202de3a8853aff22ca66781ddc2ade7554b7e2cc": "a54602d0aa61fb25ac030b1d7b0faf0c8cfec508290d4d824198d6b43647ec1b",
     "d47fbf302e7d9cbbb9e2555a0d267983d2aa476bac30e90dfbe5669bd57f3762": "aca5d94a97d1f70f301d033addb635f6e66be8973a00aba4127637eed2ef316a",
     "d62671bb130879cef0ee4c9ebe47a14af6c66ec53e6d84dc15936e5ffdfac82f": "becdd6ec73b515dc38c59501956134eb0b903bfed33ffcd99b252361acd926e9",
-    "d6dd0be5b5b189d31db7cda48b91d7e0a9795f31430b7f271219ab30f1d3ac9d": "12b4cc61a7fa288cf7667ee3f213786d9619db57fb33ff6f934afbcb5c12ec81",
+    "d693caaa261214ddd7dbb60d68e71cbed884e68c2be7509778f3051da0b91c3f": "3e28bf0013ae8db8cf863ae392897248f4a1ff6c946fe966547fd4b6c44c0057",
     "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c": "70fdb89fc4d4a9a043bf7372b8972bcc883fddff34ab55e9cf80d73875384763",
+    "df28f3849665faba4af5106f0db4510323277c4bb595055340544f7e59d06458": "08f7874d9982cac2c0f81f176cecbd29f90eb1d2e5ef542b33cf667a17694993",
+    "e00820e192c8dbebcafb383ebbf99030895f09905e7a0eb2e0340a0bcc2bc825": "f534495cdd2f915af8e649783d95fddcb1a05a1ac181850f0c973c0a78f7bbae",
     "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5": "b756c2fbfd5be05ac5bdb0ebca61f55618f30f633ed92d88a5687429313a7595",
-    "e4553a30f34195f3fa1da02a6da3d6337d28f2003943aa0a3d247bbc25fefc42": "9fbf54b4aa156fef26145838fc99abb2024046e98a2776efbf4f5bc6bd242cb0",
-    "ebc9a647918df0d7298d67cfaf41579fd4c78ead9aba246f5ad9414d61b9ec4c": "452ce1f47029131674089a3c3f52bd7e171071f11bf68ef1a4f2cb464891ae62",
-    "ee8722c1f0145ab246bccb9e452153b5e0515fd094c3678df50b2a0888b8b171": "561b0e547a2da463a0a6e4f7715fb4965c578627faa5790be12db26e5c7c9b03",
+    "e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d": "dba7fdfe24e302f46bae562f55d66cc367c0618abae9894a1ebec93dc8f0e511",
+    "e93866465e7ff4b7ebdf711cf9cd680499cd875f992058c68be08d4775ac233d": "5659a955aa1bc509a7c06b939502271fe49acaf4f79adb58c0f73b3f0791a235",
     "eea4283be8e60822d890dbda20588fe59b4172b508bd5ebf3471e531ca9f50d7": "9f9ea5b648f091f16a13657233418c31777e76370a9266c63d4385e36d93e3b1",
-    "f08c7513ecef5aad65687bfdf6bc601ae9fccd04a42904501f8f7141abad9eb9": "0fd7b817553598246289189dfb95b425a15c9319d1bae355a38860419937e1c7",
+    "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0": "614985b278f601b8ef863f82783b991cc3ada4b89f592eb71c7c48c5f2ef2298",
+    "f1d62fb172db35c6478c9323da34ff37d1f3d37d7d44337a9d94ba8c583e5730": "bb1956097beb504f190f8ea20c859b5dfea567679a247ce252d7813dd73f361d",
     "fa0238a9e31df3373b35b0bfb672c34cc92718d21f81311d8996a16de1141d8b": "399046cbf9ae7ebab8dfd009e2b4f748212c710a0e75ca501a72bbb2d456e2e7",
-    "fd6f3f93c9a0a7cc2788ee63fb763353d4bd2e89b0751bc78fcf7dda00bea774": "645be7b8d55e91534f991d144dc9e279581ea8dbea1a8c5b0be14e529d01e345"
+    "fd6f3f93c9a0a7cc2788ee63fb763353d4bd2e89b0751bc78fcf7dda00bea774": "645be7b8d55e91534f991d144dc9e279581ea8dbea1a8c5b0be14e529d01e345",
+    "ffa44b4c7c5d0ffa31356b4428659516c0e47647825c74079a296b3857b6d99d": "c09b864a32b9501a18e6c0e88cf5ee34c8ff304475c59e6d825812f136f3cb38",
+    "fffe29a1ef00883599d1dc2c51aa2e5d80afe49523c261a74933df395c15c520": "6002f29765e5bc1a3be4a1b92ed56b64968a0fecba73e7f81cd536d0c40f4fa3"
   },
-  "project-sha256": "f87a3b48681e45b27db760a93b79c94cd22aef87fa24997290881b0b3ed8f12c",
+  "requested-groups": [],
   "resolution": {
     "created-by": "uv",
     "lock-version": "1.0",
@@ -97,10 +107,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "543906c127fb1d929b95076db19b83fa2d46751006ff1e23b093aa5ac4d8db42"
+              "sha256": "18cb43369747b2ae007bd2655fb8e63a099c2ff1d207962943636dac989b3147"
             },
-            "name": "aiohttp-3.14.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/52/b7/7cd31f29d6055bd711ae6e669367fba6f5ae9de463910a793e30556a8db7/aiohttp-3.14.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "aiohttp-3.14.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/d5/b7/1da684a04175473fa4cddbf9a2f572e79514c3fd27a74597f43057d4f3da/aiohttp-3.14.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -115,6 +125,20 @@
             },
             "name": "aiosignal-1.4.0-py3-none-any.whl",
             "url": "https://files.pythonhosted.org/packages/fb/76/641ae371508676492379f16e2fa48f4e2c11741bd63c48be4b12a6b09cba/aiosignal-1.4.0-py3-none-any.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://pypi.org/simple",
+        "name": "annotated-types",
+        "version": "0.8.0",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0"
+            },
+            "name": "annotated_types-0.8.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl"
           }
         ]
       },
@@ -167,10 +191,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "3d31298449090ab8d47b7b1b2a555ff73cac7ed438a08b7ac160980c7ebed649"
+              "sha256": "34276fd796040bf0993ab33a369aa572e6979c7aab225a88893667ad8eac8f7a"
             },
-            "name": "charset_normalizer-3.5.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/7f/c5/38806a25ab5e65fc178f39affeda20858efafede2fce1ffc2556cfc9fe73/charset_normalizer-3.5.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "charset_normalizer-3.5.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/18/24/bad3ac4271589df29cf5ce2f5ae490518a5739358052bd0d61209e6fea54/charset_normalizer-3.5.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -190,20 +214,22 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "python_full_version < \"3.15\" and sys_platform == \"linux\"",
         "name": "cuda-bindings",
         "version": "13.0.3",
         "wheels": [
           {
             "hashes": {
-              "sha256": "cf41d9e69019939aa15296fa66ea7d3fdb8d2c6383f729f4b1156c8b37808a06"
+              "sha256": "e93866465e7ff4b7ebdf711cf9cd680499cd875f992058c68be08d4775ac233d"
             },
-            "name": "cuda_bindings-13.0.3-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/21/ac/6b34452a3836c9fbabcd360689a353409d15f500dd9d9ced7f837549e383/cuda_bindings-13.0.3-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "cuda_bindings-13.0.3-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/7a/c4/a931a90ce763bd7d587e18e73e4ce246b8547c78247c4f50ee24efc0e984/cuda_bindings-13.0.3-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "python_full_version < \"3.15\" and sys_platform == \"linux\"",
         "name": "cuda-pathfinder",
         "version": "1.8.0",
         "wheels": [
@@ -213,6 +239,21 @@
             },
             "name": "cuda_pathfinder-1.8.0-py3-none-any.whl",
             "url": "https://files.pythonhosted.org/packages/a1/b1/ef21259ec74fe0b265ed201379de1d0ef7c14178313ee03705952f1b7093/cuda_pathfinder-1.8.0-py3-none-any.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://pypi.org/simple",
+        "marker": "sys_platform == \"linux\"",
+        "name": "cuda-toolkit",
+        "version": "13.0.3.0",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "d693caaa261214ddd7dbb60d68e71cbed884e68c2be7509778f3051da0b91c3f"
+            },
+            "name": "cuda_toolkit-13.0.3.0-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/d1/c7/a79086a62c98befcdb8349656c6f114e2db3b8b2422f6e25c97a7f2a9a3c/cuda_toolkit-13.0.3.0-py2.py3-none-any.whl"
           }
         ]
       },
@@ -251,10 +292,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "494a5952b1c597ba44e0e78113a7266e656b9794eec897b19ead706bd7074383"
+              "sha256": "cba69cb73723c3f329622e34bdbf5ce1f80c21c290ff04256cff1cd3c2036ed2"
             },
-            "name": "frozenlist-1.8.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/6a/bd/d91c5e39f490a49df14320f4e8c80161cfcce09f1e2cde1edd16a551abb3/frozenlist-1.8.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+            "name": "frozenlist-1.8.0-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/a7/b2/fabede9fafd976b991e9f1b9c8c873ed86f202889b864756f240ce6dd855/frozenlist-1.8.0-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
           }
         ]
       },
@@ -377,10 +418,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "d6dd0be5b5b189d31db7cda48b91d7e0a9795f31430b7f271219ab30f1d3ac9d"
+              "sha256": "457a69a9577064c05a97c41f4e65148652db078a3a509039e64d3467b9e7ef97"
             },
-            "name": "markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/3c/2e/8d0c2ab90a8c1d9a24f0399058ab8519a3279d1bd4289511d74e909f060e/markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "markupsafe-3.0.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/41/3c/a36c2450754618e62008bf7435ccb0f88053e07592e6028a34776213d877/markupsafe-3.0.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -419,10 +460,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "bfde23ef6ed9db7eaee6c37dcec08524cb43903c60b285b172b6c094711b3961"
+              "sha256": "7eee46ccb30ff48a1e35bb818cc90846c6be2b68240e42a78599166722cea709"
             },
-            "name": "multidict-6.7.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/f3/8d/5e5be3ced1d12966fefb5c4ea3b2a5b480afcea36406559442c6e31d4a48/multidict-6.7.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "multidict-6.7.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/fe/3b/8ec5074bcfc450fe84273713b4b0a0dd47c0249358f5d82eb8104ffe2520/multidict-6.7.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -441,16 +482,30 @@
         ]
       },
       {
-        "index": "https://raw.githubusercontent.com/numpde/nmr-input/68d058b692da88e9682a5cc282369b174e585883/simple/nmr-input.html",
-        "name": "nmr-input",
-        "version": "0.1.0",
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/17ddc16805f8b773bde749c765153616102b616f/simple/nmr-diagnostics.html",
+        "name": "nmr-diagnostics",
+        "version": "0.1.2",
         "wheels": [
           {
             "hashes": {
-              "sha256": "0c782eb80992bffaa1a843077a635f5cb74ca95c6591d810f24dedf4e43cb516"
+              "sha256": "b8fb792ecc5f22f5324192a6ba30bacaeaa4ebdffbc27e777914ae3fe23035be"
             },
-            "name": "nmr_input-0.1.0-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-input/releases/download/v0.1.0/nmr_input-0.1.0-py3-none-any.whl"
+            "name": "nmr_diagnostics-0.1.2-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/nmr-diagnostics-v0.1.2/nmr_diagnostics-0.1.2-py3-none-any.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://raw.githubusercontent.com/numpde/nmr-input/8c2530e4f3a453c08d143e518d556a18c52c02d7/simple/nmr-input.html",
+        "name": "nmr-input",
+        "version": "0.2.6",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "56d7ba98ad9fd98777fe071e76544dd77da86f9e66c1ccf9de9d5b1682bcdfb3"
+            },
+            "name": "nmr_input-0.2.6-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-input/releases/download/v0.2.6/nmr_input-0.2.6-py3-none-any.whl"
           }
         ]
       },
@@ -475,29 +530,31 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "0d8163f43acde9a73c2a33605353a4f1bc4798745a8b1d73183b28e5b435ae28"
+              "sha256": "fffe29a1ef00883599d1dc2c51aa2e5d80afe49523c261a74933df395c15c520"
             },
-            "name": "numpy-2.3.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/b6/23/2a1b231b8ff672b4c450dac27164a8b2ca7d9b7144f9c02d2396518352eb/numpy-2.3.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "numpy-2.3.5-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/c8/f6/07ec185b90ec9d7217a00eeeed7383b73d7e709dae2a9a021b051542a708/numpy-2.3.5-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "sys_platform == \"linux\"",
         "name": "nvidia-cublas",
-        "version": "13.1.0.3",
+        "version": "13.1.1.3",
         "wheels": [
           {
             "hashes": {
-              "sha256": "ee8722c1f0145ab246bccb9e452153b5e0515fd094c3678df50b2a0888b8b171"
+              "sha256": "37936a16db8fe4ac1f065c2139360608a543a09275cb1a1af612e08cfa065436"
             },
-            "name": "nvidia_cublas-13.1.0.3-py3-none-manylinux_2_27_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/e7/44/423ac00af4dd95a5aeb27207e2c0d9b7118702149bf4704c3ddb55bb7429/nvidia_cublas-13.1.0.3-py3-none-manylinux_2_27_x86_64.whl"
+            "name": "nvidia_cublas-13.1.1.3-py3-none-manylinux_2_27_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/3b/cd/154ca20c38269e05eff77c1464e6c1da89f50a6390b565e9d82e06bc11e1/nvidia_cublas-13.1.1.3-py3-none-manylinux_2_27_x86_64.whl"
           }
         ]
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "(platform_machine == \"aarch64\" and sys_platform == \"linux\") or (platform_machine == \"x86_64\" and sys_platform == \"linux\")",
         "name": "nvidia-cuda-cupti",
         "version": "13.0.85",
         "wheels": [
@@ -512,6 +569,7 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "sys_platform == \"linux\"",
         "name": "nvidia-cuda-nvrtc",
         "version": "13.0.88",
         "wheels": [
@@ -526,6 +584,7 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "(platform_machine == \"aarch64\" and sys_platform == \"linux\") or (platform_machine == \"x86_64\" and sys_platform == \"linux\")",
         "name": "nvidia-cuda-runtime",
         "version": "13.0.96",
         "wheels": [
@@ -540,20 +599,22 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "sys_platform == \"linux\"",
         "name": "nvidia-cudnn-cu13",
-        "version": "9.15.1.9",
+        "version": "9.24.0.43",
         "wheels": [
           {
             "hashes": {
-              "sha256": "ebc9a647918df0d7298d67cfaf41579fd4c78ead9aba246f5ad9414d61b9ec4c"
+              "sha256": "71f181cd810e90f9b6023b01186fe82d13d65f0ec098581ee201d39fad769e4b"
             },
-            "name": "nvidia_cudnn_cu13-9.15.1.9-py3-none-manylinux_2_27_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/0c/d0/90f98fc55c48a7d8f5ad0a03a6321acc1a7024bdd550d96b3547a04ea6b4/nvidia_cudnn_cu13-9.15.1.9-py3-none-manylinux_2_27_x86_64.whl"
+            "name": "nvidia_cudnn_cu13-9.24.0.43-py3-none-manylinux_2_27_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/5c/ba/791cffd048fe5b044e620df55267e3e95c0e6e07d50b41e377c03dfc910f/nvidia_cudnn_cu13-9.24.0.43-py3-none-manylinux_2_27_x86_64.whl"
           }
         ]
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "(platform_machine == \"aarch64\" and sys_platform == \"linux\") or (platform_machine == \"x86_64\" and sys_platform == \"linux\")",
         "name": "nvidia-cufft",
         "version": "12.0.0.61",
         "wheels": [
@@ -568,6 +629,7 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "(platform_machine == \"aarch64\" and sys_platform == \"linux\") or (platform_machine == \"x86_64\" and sys_platform == \"linux\")",
         "name": "nvidia-cufile",
         "version": "1.15.1.6",
         "wheels": [
@@ -582,6 +644,7 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "(platform_machine == \"aarch64\" and sys_platform == \"linux\") or (platform_machine == \"x86_64\" and sys_platform == \"linux\")",
         "name": "nvidia-curand",
         "version": "10.4.0.35",
         "wheels": [
@@ -596,6 +659,7 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "(platform_machine == \"aarch64\" and sys_platform == \"linux\") or (platform_machine == \"x86_64\" and sys_platform == \"linux\")",
         "name": "nvidia-cusolver",
         "version": "12.0.4.66",
         "wheels": [
@@ -610,6 +674,7 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "(platform_machine == \"aarch64\" and sys_platform == \"linux\") or (platform_machine == \"x86_64\" and sys_platform == \"linux\")",
         "name": "nvidia-cusparse",
         "version": "12.6.3.3",
         "wheels": [
@@ -624,34 +689,37 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "sys_platform == \"linux\"",
         "name": "nvidia-cusparselt-cu13",
-        "version": "0.8.0",
+        "version": "0.8.1",
         "wheels": [
           {
             "hashes": {
-              "sha256": "25e30a8a7323935d4ad0340b95a0b69926eee755767e8e0b1cf8dd85b197d3fd"
+              "sha256": "786ce87568c303fadb5afcc7102d454cd3040d75f6f8626f5db460d1871f4dd0"
             },
-            "name": "nvidia_cusparselt_cu13-0.8.0-py3-none-manylinux2014_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/fd/53/43b0d71f4e702fa9733f8b4571fdca50a8813f1e450b656c239beff12315/nvidia_cusparselt_cu13-0.8.0-py3-none-manylinux2014_x86_64.whl"
+            "name": "nvidia_cusparselt_cu13-0.8.1-py3-none-manylinux2014_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/34/7d/2661f2fb3ac4302f3a246f5fc030213ac60c1fe0bce84f9783dbd831dbb7/nvidia_cusparselt_cu13-0.8.1-py3-none-manylinux2014_x86_64.whl"
           }
         ]
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "sys_platform == \"linux\"",
         "name": "nvidia-nccl-cu13",
-        "version": "2.28.9",
+        "version": "2.30.7",
         "wheels": [
           {
             "hashes": {
-              "sha256": "e4553a30f34195f3fa1da02a6da3d6337d28f2003943aa0a3d247bbc25fefc42"
+              "sha256": "cefa7fdb9710efd0f39c5f1be1d61ff6fc9a996c451265bd7fbdcf9455ed4b50"
             },
-            "name": "nvidia_nccl_cu13-2.28.9-py3-none-manylinux_2_18_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/b0/b4/878fefaad5b2bcc6fcf8d474a25e3e3774bc5133e4b58adff4d0bca238bc/nvidia_nccl_cu13-2.28.9-py3-none-manylinux_2_18_x86_64.whl"
+            "name": "nvidia_nccl_cu13-2.30.7-py3-none-manylinux_2_18_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/3f/34/c500f90c7ae641b8e0f98965b36b8a7ac79cc8b296e8d251fe3eb592ee54/nvidia_nccl_cu13-2.30.7-py3-none-manylinux_2_18_x86_64.whl"
           }
         ]
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "(platform_machine == \"aarch64\" and sys_platform == \"linux\") or (platform_machine == \"x86_64\" and sys_platform == \"linux\")",
         "name": "nvidia-nvjitlink",
         "version": "13.0.88",
         "wheels": [
@@ -666,6 +734,7 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "sys_platform == \"linux\"",
         "name": "nvidia-nvshmem-cu13",
         "version": "3.4.5",
         "wheels": [
@@ -680,6 +749,7 @@
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "(platform_machine == \"aarch64\" and sys_platform == \"linux\") or (platform_machine == \"x86_64\" and sys_platform == \"linux\")",
         "name": "nvidia-nvtx",
         "version": "13.0.85",
         "wheels": [
@@ -723,14 +793,14 @@
       {
         "index": "https://pypi.org/simple",
         "name": "pillow",
-        "version": "12.3.0",
+        "version": "13.0.0",
         "wheels": [
           {
             "hashes": {
-              "sha256": "78cb2c6865a35ab8ff8b75fd122f6033b92a62c82801110e48ddd6c936a45d91"
+              "sha256": "e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d"
             },
-            "name": "pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/84/21/a35af28dcc61f37ed850a2d64c65c701321dfbf25085e469d5559360cbbf/pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/1d/f2/1371707ce438ba9a43f9d24089828494ec6f9396e28cd7903aa704dd6306/pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -769,10 +839,24 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "6f328175a2cde1f0ff2c4ed8ce968b9dcfb55f3a7153f39e2957ed994da13476"
+              "sha256": "e00820e192c8dbebcafb383ebbf99030895f09905e7a0eb2e0340a0bcc2bc825"
             },
-            "name": "propcache-0.5.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/14/15/5574111ae50dd6e879456888c0eadd4c5a869959775854e18e18a6b345f3/propcache-0.5.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "propcache-0.5.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/2b/76/7f1bfd6afff4c5e38e36a3c6d68eb5f4b7311ea80baf693db78d95b603c4/propcache-0.5.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/9d162fe00d3ae5a5cf4a28d5903b8b1044929165/simple/provider-core.html",
+        "name": "provider-core",
+        "version": "0.15.10",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "c5522592ff24f450b713dbf787eb9b51c2c4b479631ec036e84eb921f019d847"
+            },
+            "name": "provider_core-0.15.10-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.15.10/provider_core-0.15.10-py3-none-any.whl"
           }
         ]
       },
@@ -787,6 +871,34 @@
             },
             "name": "psutil-7.2.2-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl",
             "url": "https://files.pythonhosted.org/packages/b5/70/5d8df3b09e25bce090399cf48e452d25c935ab72dad19406c77f4e828045/psutil-7.2.2-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://pypi.org/simple",
+        "name": "pydantic",
+        "version": "2.14.3",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "3f7b347782ab7e4cf4c798496ae3a82787d9f21ec12676a9c564355eeef8daa8"
+            },
+            "name": "pydantic-2.14.3-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/72/b8/b864503789ef5c58597d2a7b4adbee62c26440ab1e682581fc6838df8947/pydantic-2.14.3-py3-none-any.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://pypi.org/simple",
+        "name": "pydantic-core",
+        "version": "2.50.4",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "f1d62fb172db35c6478c9323da34ff37d1f3d37d7d44337a9d94ba8c583e5730"
+            },
+            "name": "pydantic_core-2.50.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/56/9c/621ad8f88590a92a086b1168dce09369d9c5e079e2e635e6646d248af55b/pydantic_core-2.50.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
           }
         ]
       },
@@ -811,10 +923,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc"
+              "sha256": "c458b6d084f9b935061bc36216e8a69a7e293a2f1e68bf956dcd9e6cbcd143f5"
             },
-            "name": "pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/8b/9d/b3589d3877982d4f2329302ef98a8026e7f4443c765c46cfecc8858c6b4b/pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "pyyaml-6.0.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/88/f9/16491d7ed2a919954993e48aa941b200f38040928474c9e85ea9e64222c3/pyyaml-6.0.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -825,10 +937,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "6be95b735c428ba27badf39e92078133d3a505f872d0a31467ba577d73c57676"
+              "sha256": "97fa110972724cb465714395b001518ca4aef0d7f5b42848c26d77127d16aeab"
             },
-            "name": "rdkit-2025.9.6-cp312-cp312-manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/43/8c/42dde9df1a665e3589eeeaea463b11ec89c9d0c0e82db22d8128e3e14490/rdkit-2025.9.6-cp312-cp312-manylinux_2_28_x86_64.whl"
+            "name": "rdkit-2025.9.6-cp314-cp314-manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/b0/c9/faa051848450109c83d29c7b1d5871deea4a33aacbb8bacccb7b0e5460b8/rdkit-2025.9.6-cp314-cp314-manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -839,10 +951,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "9dce8ec9695f531a1b8a6f314fd4b393adcccf2ea861db480cdf97a301d01a68"
+              "sha256": "7322ec6cc9fba9d49ab888bb82d67ac5625627aa168f0165139b17018df3fb8a"
             },
-            "name": "regex-2026.7.19-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/2a/8e/096d00c7c480ef2ff4265349b14e2261d4ab787ba1f74e2e80d1c58079c3/regex-2026.7.19-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "regex-2026.7.19-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/14/71/986ceea9aa3da548bf1357cad89b63915ec6d21ec957c8113b29ece567df/regex-2026.7.19-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -881,10 +993,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "72d1717fd3b5e6ec747327ce9bda32d5463f472c9dce9f54499e81fbd50245a1"
+              "sha256": "d3837938ae715fc0fe3c39c0202de3a8853aff22ca66781ddc2ade7554b7e2cc"
             },
-            "name": "scipy-1.16.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/79/2e/415119c9ab3e62249e18c2b082c07aff907a273741b3f8160414b0e9193c/scipy-1.16.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+            "name": "scipy-1.16.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/71/bc/35957d88645476307e4839712642896689df442f3e53b0fa016ecf8a3357/scipy-1.16.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
           }
         ]
       },
@@ -919,28 +1031,28 @@
       {
         "index": "https://pypi.org/simple",
         "name": "tokenizers",
-        "version": "0.19.1",
+        "version": "0.21.4",
         "wheels": [
           {
             "hashes": {
-              "sha256": "7c9d5b6c0e7a1e979bec10ff960fae925e947aab95619a6fdb4c1d8ff3708ce3"
+              "sha256": "51b7eabb104f46c1c50b486520555715457ae833d5aee9ff6ae853d1130506ff"
             },
-            "name": "tokenizers-0.19.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/80/54/12047a69f5b382d7ee72044dc89151a2dd0d13b2c9bdcc22654883704d31/tokenizers-0.19.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+            "name": "tokenizers-0.21.4-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/f2/90/273b6c7ec78af547694eddeea9e05de771278bd20476525ab930cecaf7d8/tokenizers-0.21.4-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
           }
         ]
       },
       {
-        "index": "https://download-r2.pytorch.org/whl/cu130/torch-2.10.0%2Bcu130-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "index": "https://pypi.org/simple",
         "name": "torch",
-        "version": "2.10.0+cu130",
+        "version": "2.14.1",
         "wheels": [
           {
             "hashes": {
-              "sha256": "858f0cbcc78d726fea9499eb3464faa98392fa093845a3262209bd226b7844d6"
+              "sha256": "1d4df07be7338bbcc4d54085adee21363c91314702b9bd4d78ef72ffac9465ba"
             },
-            "name": "torch-2.10.0+cu130-cp312-cp312-manylinux_2_28_x86_64.whl",
-            "url": "https://download-r2.pytorch.org/whl/cu130/torch-2.10.0%2Bcu130-cp312-cp312-manylinux_2_28_x86_64.whl"
+            "name": "torch-2.14.1-cp314-cp314-manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/fd/df/23c69e9b9fd19fe6563422f1bc59f89601bda47234a89a1cf432cfde3aee/torch-2.14.1-cp314-cp314-manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -975,28 +1087,29 @@
       {
         "index": "https://pypi.org/simple",
         "name": "transformers",
-        "version": "4.41.2",
+        "version": "4.55.4",
         "wheels": [
           {
             "hashes": {
-              "sha256": "05555d20e43f808de1ef211ab64803cdb513170cef70d29a888b589caebefc67"
+              "sha256": "df28f3849665faba4af5106f0db4510323277c4bb595055340544f7e59d06458"
             },
-            "name": "transformers-4.41.2-py3-none-any.whl",
-            "url": "https://files.pythonhosted.org/packages/d9/b7/98f821d70102e2d38483bbb7013a689d2d646daa4495377bc910374ad727/transformers-4.41.2-py3-none-any.whl"
+            "name": "transformers-4.55.4-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/fa/0a/8791a6ee0529c45f669566969e99b75e2ab20eb0bfee8794ce295c18bdad/transformers-4.55.4-py3-none-any.whl"
           }
         ]
       },
       {
         "index": "https://pypi.org/simple",
+        "marker": "python_full_version < \"3.15\" and sys_platform == \"linux\"",
         "name": "triton",
-        "version": "3.6.0",
+        "version": "3.8.0",
         "wheels": [
           {
             "hashes": {
-              "sha256": "74caf5e34b66d9f3a429af689c1c7128daba1d8208df60e81106b115c00d6fca"
+              "sha256": "387dae4cb0089a7b6ba1a428ae0782b65c4c58f57d94617cb22ca8593d8ccbca"
             },
-            "name": "triton-3.6.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/ab/a8/cdf8b3e4c98132f965f88c2313a4b493266832ad47fb52f23d14d4f86bb5/triton-3.6.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "triton-3.8.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/93/d9/08c75f3459f19ad00425b564058e40efa4bcd79b816064cf27499303ea42/triton-3.8.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -1011,6 +1124,20 @@
             },
             "name": "typing_extensions-4.16.0-py3-none-any.whl",
             "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://pypi.org/simple",
+        "name": "typing-inspection",
+        "version": "0.4.5",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39"
+            },
+            "name": "typing_inspection-0.4.5-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl"
           }
         ]
       },
@@ -1035,10 +1162,10 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "237b8f63a2a0fcfb1ffc06e21dad23add44e6d354b2b014364a1d41e419a4dee"
+              "sha256": "ffa44b4c7c5d0ffa31356b4428659516c0e47647825c74079a296b3857b6d99d"
             },
-            "name": "xxhash-4.0.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/83/97/31bd8b8279e6935a0719f6910ced15e9d5a2cd554b253f6027ce1b5a1c2c/xxhash-4.0.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "xxhash-4.0.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/68/35/3276b3e743b8ddbed9c3f71c76d9dd6a75d72aa4e678b1447b635cfd92e0/xxhash-4.0.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       },
@@ -1049,26 +1176,26 @@
         "wheels": [
           {
             "hashes": {
-              "sha256": "f08c7513ecef5aad65687bfdf6bc601ae9fccd04a42904501f8f7141abad9eb9"
+              "sha256": "66410eb6345d467151934b49bfa70fb32f5b35a6140baa40ad97d6436abea2e9"
             },
-            "name": "yarl-1.24.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "url": "https://files.pythonhosted.org/packages/d6/d0/d56c859b8222116f5d68459199f48359e0bf121b6f65a69bf329b3602ba0/yarl-1.24.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            "name": "yarl-1.24.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/9b/e8/f20557aca240d88e69850ad1ee91756821d094bb1310565c04d25c6682a2/yarl-1.24.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
           }
         ]
       }
     ],
-    "requires-python": ">=3.12.16"
+    "requires-python": ">=3.14.10"
   },
   "target": {
-    "abi": "cpython-312-x86_64-linux-gnu",
+    "abi": "cpython-314-x86_64-linux-gnu",
     "implementation_name": "cpython",
-    "implementation_version": "3.12.16",
+    "implementation_version": "3.14.10",
     "os_name": "posix",
     "platform_machine": "x86_64",
     "platform_python_implementation": "CPython",
     "platform_system": "Linux",
-    "python_full_version": "3.12.16",
-    "python_version": "3.12",
+    "python_full_version": "3.14.10",
+    "python_version": "3.14",
     "sys_platform": "linux"
   },
   "wheelhouse-lock": 1

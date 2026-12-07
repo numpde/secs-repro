@@ -7,7 +7,7 @@ x-package: &package
   base: *python
   resolver: *resolver
 x-build: &build
-  context: ..
+  context: .
   platforms: [linux/amd64]
   network: none
 x-build-targets: &build-targets
@@ -32,7 +32,7 @@ x-build-targets: &build-targets
       <<: *build
       dockerfile: containers/packages/Dockerfile
       args: {PACKAGES_VARIANT: cpu}
-      additional_contexts: {upstream: ../secs}
+      additional_contexts: {upstream: ./secs}
   packages-gpu:
     image: secs-repro/packages-gpu:local
     x-package:
@@ -43,7 +43,7 @@ x-build-targets: &build-targets
       <<: *build
       dockerfile: containers/packages/Dockerfile
       args: {PACKAGES_VARIANT: gpu}
-      additional_contexts: {upstream: ../secs}
+      additional_contexts: {upstream: ./secs}
   input-test:
     image: secs-repro/input-test:local
     x-package:
@@ -55,7 +55,7 @@ x-build-targets: &build-targets
       <<: *build
       dockerfile: containers/packages/Dockerfile
       args: {PACKAGES_VARIANT: cpu}
-      additional_contexts: {upstream: ../secs}
+      additional_contexts: {upstream: ./secs}
   checkpoint:
     image: secs-repro/checkpoint-extractor:local
     build:

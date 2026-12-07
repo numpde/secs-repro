@@ -6,6 +6,7 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd -- "$root"
 export NMR_SELECTED_DOCKER_ENDPOINT=$1
 source "${HUB_RELEASE_ROOT:?Run through make}/tools/container_operation.sh"
+source "${HUB_RELEASE_ROOT:?Run through make}/tools/image_build.sh"
 operation_begin "$root" test provider-e2e tests.json
 run=$operation_record_run
 operation_call 'capture SECS fixture source' untimed stdio python3 -I -S -B \
@@ -16,8 +17,12 @@ stage=$run/inputs/e2e
 mkdir -m 700 "$stage" "$stage/socket" "$stage/state"
 touch "$stage/socket/.owner-session.lock"
 chmod 600 "$stage/socket/.owner-session.lock"
-operation_metadata "$run/inputs/provider.id" image inspect --format '{{.Id}}' secs-repro/provider:local
-operation_metadata "$run/inputs/worker.id" image inspect --format '{{.Id}}' secs-repro/packages-cpu:local
+image_current_inputs provider
+package_project current-image "$root" "$run" provider "$NMR_SELECTED_DOCKER_ENDPOINT" \
+    > "$run/inputs/provider.id"
+image_current_inputs packages-cpu
+package_project current-image "$root" "$run" packages-cpu "$NMR_SELECTED_DOCKER_ENDPOINT" \
+    > "$run/inputs/worker.id"
 provider=$(< "$run/inputs/provider.id") worker=$(< "$run/inputs/worker.id")
 operation_host_identity "$run/inputs/hub" "$provider" python "$(id -u)" "$(id -g)"
 provider_user=$operation_host_uid:$operation_host_gid
@@ -61,5 +66,5 @@ operation_run untimed --init --pull never --network none --read-only --user "$pr
     -m unittest discover -v -s /tests/e2e -p test_provider_e2e.py
 checkpoint_hash=$(sha256sum "$run/inputs/checkpoint.manifest.json")
 molformer_hash=$(sha256sum "$fixture/molformer.lock.toml")
-printf '{"checkpoint_manifest_sha256":"%s","molformer_lock_sha256":"%s"}\n' \
-    "${checkpoint_hash%% *}" "${molformer_hash%% *}" > "$run/tests.json"
+printf '{"checkpoint_manifest_sha256":"%s","molformer_lock_sha256":"%s","images":[{"profile":"provider","id":"%s"},{"profile":"packages-cpu","id":"%s"}]}\n' \
+    "${checkpoint_hash%% *}" "${molformer_hash%% *}" "$provider" "$worker" > "$run/tests.json"

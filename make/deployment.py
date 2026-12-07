@@ -112,6 +112,7 @@ def config_probes(rendered_path: Path, image_facts_path: Path, probe_directory: 
                 if mount['type'] == 'bind'
             ],
             entrypoint='python',
+            include_devices=True,
             environment_overrides={
                 mode_marker: provider_environment[mode_marker]
                 for mode_marker in ('SECS_MOCK_INDEX', 'SECS_MOCK_RUNNER')
