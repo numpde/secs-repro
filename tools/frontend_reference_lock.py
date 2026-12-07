@@ -104,11 +104,14 @@ def preparation_facts(*, captured_repository: Path, preparation_run: Path) -> No
     (source_lock, lock_contents) = load_lock(captured_repository / LOCK_RELATIVE_PATH)
     declared_images = json.loads((preparation_run / 'inputs/declaration.json').read_text())
 
-    if not (declared_images['services']['reference-node']['image'] == source_lock['node_image']):
-        raise ValueError('Cannot prepare frontend reference: declared Node image differs from the scientific source lock')
+    node_context = declared_images['services']['frontend-reference']['build']['additional_contexts']['node']
+
+    if not (node_context == f"docker-image://{source_lock['node_image']}"):
+        message = 'Cannot prepare frontend reference: declared Node image differs from the scientific source lock'
+
+        raise ValueError(message)
 
     prepared_facts = {
-        'node_image_id': (preparation_run / 'inputs/node.id').read_text().strip(),
         'reference_build_id': producer_id(captured_repository, 'frontend'),
         'reference_lock_id': lock_id(lock_contents),
         'input_reference_build_id': producer_id(captured_repository, 'input'),

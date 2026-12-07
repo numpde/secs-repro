@@ -88,26 +88,34 @@ class FrontendReferenceLockTest(unittest.TestCase):
                     json.dumps(VALID_LOCK) if relative_path.suffix == ".json" else relative_path.as_posix()
                 )
 
-            node_image_id = "sha256:" + "4" * 64
-
-            (preparation_run / "inputs/node.id").write_text(node_image_id + "\n")
             declaration_path = preparation_run / "inputs/declaration.json"
 
-            declaration_path.write_text(json.dumps({"services": {"reference-node": {"image": "different-node"}}}))
+            declaration = {
+                "services": {
+                    "frontend-reference": {
+                        "build": {
+                            "additional_contexts": {"node": "docker-image://different-node"},
+                        }
+                    }
+                }
+            }
+
+            declaration_path.write_text(json.dumps(declaration))
 
             with self.assertRaisesRegex(ValueError, "Node image differs"):
                 preparation_facts(captured_repository=captured_repository, preparation_run=preparation_run)
 
             self.assertFalse((preparation_run / "frontend.json").exists())
 
-            declaration_path.write_text(
-                json.dumps({"services": {"reference-node": {"image": VALID_LOCK["node_image"]}}})
+            declaration['services']['frontend-reference']['build']['additional_contexts']['node'] = (
+                f"docker-image://{VALID_LOCK['node_image']}"
             )
+
+            declaration_path.write_text(json.dumps(declaration))
 
             preparation_facts(captured_repository=captured_repository, preparation_run=preparation_run)
             prepared_facts = json.loads((preparation_run / "frontend.json").read_text())
 
-            self.assertEqual(node_image_id, prepared_facts["node_image_id"])
             self.assertEqual(producer_id(captured_repository, "frontend"), prepared_facts["reference_build_id"])
             self.assertEqual(producer_id(captured_repository, "input"), prepared_facts["input_reference_build_id"])
 

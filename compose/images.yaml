@@ -72,7 +72,6 @@ x-build-targets: &build-targets
         profile: reference
         path: outputs/source
         args:
-          NODE_IMAGE: node_image_id
           REFERENCE_BUILD_ID: reference_build_id
           REFERENCE_LOCK_ID: reference_lock_id
           INPUT_REFERENCE_BUILD_ID: input_reference_build_id
@@ -83,6 +82,8 @@ x-build-targets: &build-targets
     build:
       <<: *build
       dockerfile: containers/frontend-reference/Dockerfile
+      additional_contexts:
+        node: docker-image://docker.io/library/node:24-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf
 
 # Compose validates this same target map; the extension retains metadata in JSON.
 services: *build-targets
