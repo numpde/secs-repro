@@ -8,7 +8,7 @@ network setup and bootstrap regeneration remain explicit commands.
 
 import argparse
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 import ctypes
 import hashlib
@@ -22,7 +22,8 @@ import shutil
 import stat
 import sys
 import tarfile
-from typing import NoReturn, TypedDict
+import tempfile
+from typing import Any, Literal, NoReturn, TypedDict
 
 if __name__ == "__main__":
     # Issued bundles keep the helper at their root
@@ -534,17 +535,6 @@ def _exchange_directories(source_directory, replacement_directory):
         raise OSError(number, os.strerror(number), os.fspath(source_directory), None, os.fspath(replacement_directory))
 
 
-def _replace_bootstrap(destination: pathlib.Path, staged: pathlib.Path) -> None:
-    """Exchange the complete tree before removing the previous snapshot."""
-    _exchange_directories(destination, staged)
-
-    try:
-        shutil.rmtree(staged)
-    except BaseException as error:
-        error.add_note("New bootstrap is published; cleanup of the previous snapshot failed.")
-        raise
-
-
 def admit_destination(source: pathlib.Path) -> bool:
     """Admit an existing verified tree or an absent leaf in a canonical parent.
 
@@ -694,24 +684,92 @@ def begin_setup(root: pathlib.Path, archive: pathlib.Path | None = None) -> path
     return run
 
 
-def _setup_run(run: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, ReleasePin]:
-    """Read the frozen inputs of this host owner's unfinished setup."""
-    store = host_directory()
+def _maintenance_run(run: pathlib.Path, operation: str) -> tuple[pathlib.Path, pathlib.Path, dict[str, Any]]:
+    """Admit a retained host request before installation or source publication."""
     run = run.absolute()
+    root = host_directory() if operation == "setup" else run.parent.parent
 
     if (
-        (run.parent != (store / "tmp")) or
-        not run.name.endswith("_setup.in-progress") or
+        (run.parent != (root / "tmp")) or
+        not run.name.endswith(f"_{operation}.in-progress") or
         (run.resolve(strict=True) != run)
     ):
-        raise ValueError(f"Cannot use setup run {run}: require this host's unfinished setup record.")
+        raise ValueError(f"Cannot use {operation} run {run}: require a canonical unfinished record under {root / 'tmp'}.")
 
     request = read_record(run / "inputs/request.json")
 
-    if (request["operation"] != "setup") or (request["engine"] != "host"):
-        raise ValueError(f"Cannot use setup run {run}: it belongs to another operation.")
+    if (request["operation"] != operation) or (request["engine"] != "host"):
+        raise ValueError(f"Cannot use {operation} run {run}: it belongs to another operation.")
+
+    if (operation == "update") and (not (request["checkout"] == str(root))):
+        raise ValueError(f"Cannot use update run {run}: its checkout differs from its owning directory.")
+
+    return (root, run, request)
+
+
+def _setup_run(run: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, ReleasePin]:
+    """Read the frozen pin of this host owner's unfinished setup."""
+    (store, run, _request) = _maintenance_run(run, "setup")
 
     return (store, run, read_pin(run / "inputs/release.json"))
+
+
+def _update_selector(root: pathlib.Path, kind: str) -> pathlib.Path:
+    """Each release kind owns one existing declaration, not another index."""
+
+    if kind == "hub":
+        return root / "hub/release.json"
+
+    if kind == "tool":
+        return root / "builds/wheelhouse-release.json"
+
+    raise ValueError(f"Cannot update release kind {kind!r}: select hub or tool.")
+
+
+def begin_update(root: pathlib.Path, version: str, *, kind: Literal["hub", "tool"] = "hub") -> pathlib.Path:
+    """Freeze explicit release intent and the selector bytes an update may replace."""
+
+    if not _version(version):
+        raise ValueError(f"Cannot select release {version!r}: supply VERSION=X.Y.Z without a tag prefix.")
+
+    root = root.resolve(strict=True)
+    selector = _update_selector(root, kind)
+    owner = pathlib.Path(__file__).resolve().parents[1]
+    (owner_manifest, _manifest_bytes) = _source_manifest(owner, expected_manifest_sha256=None)
+
+    run = allocate_run(
+        root,
+        "update",
+        {
+            "checkout": str(root),
+            "profile": kind,
+            "version": version,
+            "engine": "host",
+            "revision": owner_manifest["source_revision"],
+            "dependencies": [],
+        },
+        "result.json",
+    )
+
+    try:
+        try:
+            (previous_bytes, _metadata) = _regular_bytes(selector)
+        except FileNotFoundError:
+            pass
+        else:
+            (run / "inputs/previous-selector.json").write_bytes(previous_bytes)
+    except BaseException as primary:
+        try:
+            complete_run(root, run, {"phase": "selector capture", "exit_status": 1}, "failure")
+        except BaseException as publication:
+            raise BaseExceptionGroup(
+                "Release selector capture and failure publication both failed",
+                [primary, publication]
+            )
+
+        raise
+
+    return run
 
 
 def _publish_setup(*, store: pathlib.Path, run: pathlib.Path, pin: ReleasePin, stage: pathlib.Path | None) -> bool:
@@ -745,6 +803,12 @@ def reuse_setup(run: pathlib.Path) -> bool:
 def install_setup(run: pathlib.Path) -> AcquisitionManifest:
     """Admit frozen archive bytes, then publish or reuse one complete release."""
     (store, run, pin) = _setup_run(run)
+
+    return _install_release(store=store, run=run, pin=pin)
+
+
+def _install_release(*, store: pathlib.Path, run: pathlib.Path, pin: ReleasePin) -> AcquisitionManifest:
+    """Share archive admission and content-addressed installation with adoption."""
     archive = run / "inputs/release.tar.gz"
     (archive_bytes, _metadata) = _regular_bytes(archive)
 
@@ -791,6 +855,115 @@ def finish_setup(run: pathlib.Path, status: int) -> pathlib.Path:
     return complete_run(store, run, facts, outcome)
 
 
+def _optional_regular_bytes(path: pathlib.Path) -> bytes | None:
+    """Preserve absence while rejecting links, special files and read failures."""
+
+    try:
+        return _regular_bytes(path)[0]
+    except FileNotFoundError:
+        return None
+
+
+def _check_selector(selector: pathlib.Path, expected_bytes: bytes | None) -> None:
+    """Refuse edits made since capture before the leased publication."""
+
+    current_bytes = _optional_regular_bytes(selector)
+
+    if not (current_bytes == expected_bytes):
+        raise RuntimeError(f"Cannot update {selector}: it changed during release acquisition; rerun the update.")
+
+
+def _replace_selector(*, root: pathlib.Path, run: pathlib.Path, kind: str, selection: Mapping[str, object]) -> bool:
+    """Publish one generated file after the caller acquires the checkout lease."""
+    selector = _update_selector(root, kind)
+    expected_bytes = _optional_regular_bytes(run / "inputs/previous-selector.json")
+    candidate_bytes = (json.dumps(dict(selection), indent=2) + "\n").encode()
+
+    if _optional_regular_bytes(selector) == candidate_bytes:
+        return not (expected_bytes == candidate_bytes)
+
+    _check_selector(selector, expected_bytes)
+
+    selector.parent.mkdir(mode=0o755, exist_ok=True)
+
+    if not (selector.parent.resolve(strict=True) == selector.parent):
+        raise ValueError(f"Cannot update {selector}: its parent must be a canonical directory.")
+
+    # The temporary file shares the destination filesystem, including when
+    # the host's content-addressed store lives on a different disk.
+    (descriptor, temporary_name) = tempfile.mkstemp(prefix=f".{selector.name}.", dir=selector.parent)
+
+    temporary = pathlib.Path(temporary_name)
+
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            os.fchmod(output.fileno(), 0o644)
+            output.write(candidate_bytes)
+            output.flush()
+            os.fsync(output.fileno())
+
+        temporary.replace(selector)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+    return True
+
+
+def finish_update(run: pathlib.Path, status: int) -> pathlib.Path:
+    """Commit only after the shell joins acquisition; never overwrite a new edit."""
+    (root, run, request) = _maintenance_run(run, "update")
+    facts = read_record(run / "result.json") if (run / "result.json").exists() else {}
+    facts["exit_status"] = status
+
+    if status != 0:
+        return complete_run(root, run, facts, "failure")
+
+    try:
+        if request["profile"] == "hub":
+            pin = read_pin(run / "inputs/selector.json")
+            source = _installed_path(pin)
+
+            if source is None:
+                raise FileNotFoundError(f"Cannot adopt hub {pin['version']}: its installation disappeared; rerun the update.")
+
+            # Borrow the verified candidate before selecting it. Removal cannot
+            # retire this inode between admission, pin publication and generation.
+            with directory_lease(source, exclusive=False), directory_lease(root, exclusive=True):
+                facts["selector_changed"] = _publish_hub(root=root, run=run, source=source, pin=pin)
+
+                facts["bootstrap"] = str(root / "hub/bootstrap")
+        else:
+            selection = read_record(run / "inputs/selector.json")
+
+            with directory_lease(root, exclusive=True):
+                facts["selector_changed"] = _replace_selector(
+                    root=root,
+                    run=run,
+                    kind=request["profile"],
+                    selection=selection
+                )
+
+    except BaseException as primary:
+        facts["exit_status"] = 1
+
+        primary.add_note(
+            f"Release update inputs and logs: {run}; selector changed: {facts.get('selector_changed', False)}."
+        )
+
+        try:
+            failed_run = complete_run(root, run, facts, "failure")
+        except BaseException as publication:
+            raise BaseExceptionGroup("Release adoption and failure publication both failed", [primary, publication])
+
+        primary.add_note(f"Release update record: {failed_run}.")
+
+        raise
+
+    # The run owner reports whether publication itself failed or completed
+    # before retention failed. Do not reinterpret that outcome and publish twice.
+    return complete_run(root, run, facts, "success")
+
+
 def remove_release(digest: str) -> None:
     """Remove one explicit release only while no command borrows its inode."""
 
@@ -806,76 +979,123 @@ def remove_release(digest: str) -> None:
             shutil.rmtree(source)
 
 
+def _publish_hub(*, root: pathlib.Path, run: pathlib.Path, source: pathlib.Path, pin: ReleasePin) -> bool:
+    """Publish the pin and its bootstrap together under the caller's leases.
+
+    Stage beside the checkout so its existing directory-exchange primitive
+    changes one path atomically. Keep the previous pair inside this dated run;
+    ordinary retention owns it after the caller publishes the run's outcome.
+    """
+    manifest = verify(source, expected_manifest_sha256=pin["manifest_sha256"])
+    names = json.loads(_regular_bytes(source / "bootstrap-files.json")[0])
+    entries = {name: manifest["payload_files"][name] for name in names}
+    cold_manifest = manifest | {"payload_files": entries, "dependency_inputs": {}}
+    cold_bytes = (json.dumps(cold_manifest, indent=2, sort_keys=True) + "\n").encode()
+
+    stage = run / "inputs/hub"
+    destination = root / "hub"
+    selection_bytes = _regular_bytes(run / "inputs/selector.json")[0]
+    previous_bytes = _optional_regular_bytes(run / "inputs/previous-selector.json")
+    selector_changed = not (selection_bytes == previous_bytes)
+    replace_existing = destination.exists() or destination.is_symlink()
+
+    if replace_existing:
+        if not (destination.is_dir() and (destination.resolve(strict=True) == destination)):
+            raise ValueError(f"Cannot update {destination}: require a canonical directory.")
+
+        unrelated_entries = {entry.name for entry in destination.iterdir()} - {"release.json", "bootstrap"}
+
+        if unrelated_entries:
+            raise ValueError(f"Cannot update {destination}: unrelated entries {sorted(unrelated_entries)!r} would be displaced.")
+
+        admit_destination(destination / "bootstrap")
+
+        # A previous invocation may have published the pair before run-record
+        # publication failed. The admitted bytes establish the desired state;
+        # another exchange would swap its retained previous tree back into use.
+        if (
+            (_optional_regular_bytes(destination / "release.json") == selection_bytes) and
+            (
+                _optional_regular_bytes(destination / "bootstrap/acquisition-manifest.json") == cold_bytes
+            )
+        ):
+            return selector_changed
+
+    stage.mkdir(mode=0o755)
+    (stage / "bootstrap").mkdir(mode=0o755)
+    staged_pin = stage / "release.json"
+
+    staged_pin.write_bytes(selection_bytes)
+    staged_pin.chmod(0o644)
+
+    _write_payload(
+        stage / "bootstrap",
+        cold_bytes,
+        (
+            (name, _regular_bytes(source / name)[0], entry["mode"])
+            for (name, entry) in entries.items()
+        ),
+    )
+
+    verify(stage / "bootstrap", expected_manifest_sha256=hashlib.sha256(cold_bytes).hexdigest())
+
+    # Replacing the parent must preserve the checkout's access policy, including
+    # group ownership and ACLs. Apply it after populating a possibly read-only tree.
+    if replace_existing:
+        directory_metadata = destination.stat(follow_symlinks=False)
+
+        os.chown(stage, directory_metadata.st_uid, directory_metadata.st_gid)
+        shutil.copystat(destination, stage, follow_symlinks=False)
+    else:
+        stage.chmod(0o755)
+
+    _check_selector(destination / "release.json", previous_bytes)
+
+    if replace_existing:
+        _exchange_directories(destination, stage)
+    else:
+        from acquisition_tool.context import publish_directory
+
+        publish_directory(stage, destination)
+
+    return selector_changed
+
+
 def refresh_bootstrap(root: pathlib.Path) -> pathlib.Path:
     """Derive the checked-in cold files from the authenticated installed inventory."""
     root = root.resolve(strict=True)
 
     with installed_release(root) as (source, pin, _descriptor), directory_lease(root, exclusive=True):
-        manifest = verify(source, expected_manifest_sha256=pin["manifest_sha256"])
-        names = json.loads(_regular_bytes(source / "bootstrap-files.json")[0])
-        entries = {name: manifest["payload_files"][name] for name in names}
-        cold_manifest = manifest | {"payload_files": entries, "dependency_inputs": {}}
-        cold_bytes = (json.dumps(cold_manifest, indent=2, sort_keys=True) + "\n").encode()
+        source_revision = json.loads(_regular_bytes(source / "acquisition-manifest.json")[0])["source_revision"]
 
         run = allocate_run(
             root,
             "bootstrap",
-            {
-                "engine": "host",
-                "profile": pin["version"],
-                "revision": manifest["source_revision"],
-                "dependencies": [],
-                "hub": pin,
-            },
+            {"engine": "host", "profile": "hub", "revision": source_revision, "dependencies": [], "hub": pin},
             "result.json",
         )
 
-        stage = run / "inputs/bootstrap"
-        destination = root / "hub/bootstrap"
-
         try:
-            replace_existing = admit_destination(destination)
+            pin_bytes = _regular_bytes(root / "hub/release.json")[0]
 
-            stage.mkdir(mode=0o755)
-
-            _write_payload(
-                stage,
-                cold_bytes,
-                (
-                    (name, _regular_bytes(source / name)[0], entry["mode"])
-                    for (name, entry) in entries.items()
-                ),
-            )
-
-            verify(stage, expected_manifest_sha256=hashlib.sha256(cold_bytes).hexdigest())
-
-            if read_pin(root / "hub/release.json") != pin:
-                raise RuntimeError(f"Cannot update bootstrap for {root}: its release pin changed during capture.")
-
-            if replace_existing:
-                _replace_bootstrap(destination, stage)
-            else:
-                from acquisition_tool.context import publish_directory
-
-                publish_directory(stage, destination)
-
+            (run / "inputs/previous-selector.json").write_bytes(pin_bytes)
+            (run / "inputs/selector.json").write_bytes(pin_bytes)
+            _publish_hub(root=root, run=run, source=source, pin=pin)
         except BaseException as primary:
             try:
-                failed_run = complete_run(root, run, {"hub": pin, "exit_status": 1}, "failure")
+                failed = complete_run(root, run, {"hub": pin, "exit_status": 1}, "failure")
             except BaseException as publication:
-                raise BaseExceptionGroup("Bootstrap update and failure publication both failed", [primary, publication])
+                raise BaseExceptionGroup(
+                    "Bootstrap generation and failure publication both failed",
+                    [primary, publication]
+                )
 
-            # Completion renames the run, so only this owner knows the retained paths.
-            primary.add_note(
-                f"Inspect bootstrap {destination} and retained snapshot {failed_run / 'inputs/bootstrap'}; "
-                f"update record: {failed_run}."
-            )
-
+            primary.add_note(f"Bootstrap generation failed; retained record: {failed}.")
             raise
 
-        complete_run(root, run, {"hub": pin, "bootstrap": str(destination)}, "success")
+        complete_run(root, run, {"hub": pin, "bootstrap": str(root / "hub/bootstrap")}, "success")
 
-    return destination
+    return root / "hub/bootstrap"
 
 
 def main() -> None:
@@ -907,6 +1127,15 @@ def main() -> None:
 
     finish.add_argument("--run", type=pathlib.Path, required=True)
     finish.add_argument("--status", type=int, required=True)
+    update = commands.add_parser("begin-update")
+
+    update.add_argument("--root", type=pathlib.Path, required=True)
+    update.add_argument("--version", required=True)
+    update.add_argument("--kind", choices=("hub", "tool"), default="hub")
+    finish_update_parser = commands.add_parser("finish-update")
+
+    finish_update_parser.add_argument("--run", type=pathlib.Path, required=True)
+    finish_update_parser.add_argument("--status", type=int, required=True)
     bootstrap = commands.add_parser("bootstrap-update")
 
     bootstrap.add_argument("--root", type=pathlib.Path, required=True)
@@ -936,6 +1165,10 @@ def main() -> None:
         install_setup(args.run)
     elif args.operation == "finish-setup":
         print(finish_setup(args.run, args.status))
+    elif args.operation == "begin-update":
+        print(begin_update(args.root, args.version, kind=args.kind))
+    elif args.operation == "finish-update":
+        print(finish_update(args.run, args.status))
     elif args.operation == "bootstrap-update":
         print(refresh_bootstrap(args.root))
     elif args.operation == "remove":

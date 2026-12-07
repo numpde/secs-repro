@@ -16,8 +16,9 @@ from urllib.parse import urlsplit
 
 from acquisition_tool import source_update
 from acquisition_tool.context import materialize_git
-from acquisition_tool.adapters.public_release import download_asset
+from acquisition_tool.adapters.public_release import download_asset, resolve_wheelhouse_release
 from acquisition_tool.dns import capture_dns_servers
+from hub.work import read_record, write_record
 from provider_core.bound_http_proxy import bound_proxy
 
 
@@ -266,8 +267,90 @@ def setup(*, run: pathlib.Path, network_interface: str) -> None:
     source_update.install_setup(run)
 
 
+def update(run: pathlib.Path, network_interface: str) -> None:
+    """Resolve explicit version intent without changing the checkout selector.
+
+    A new version trusts its publisher's HTTPS release metadata. Committed
+    digest pins continue to authenticate every subsequent ordinary acquisition.
+    """
+    (_root, run, request) = source_update._maintenance_run(run, "update")
+    version = request["version"]
+
+    if not network_interface:
+        raise ValueError("Cannot update a release: supply NETWORK_INTERFACE on the make command line.")
+
+    with bound_proxy(network_interface, dns_servers=capture_dns_servers(network_interface)) as proxy_port:
+        if request["profile"] == "tool":
+            descriptor = resolve_wheelhouse_release(version, run / "inputs", timeout_seconds=60, proxy_port=proxy_port)
+
+            write_record(run / "inputs/selector.json", descriptor)
+            write_record(run / "result.json", {"tool": descriptor})
+
+            return
+
+        if request["profile"] != "hub":
+            raise ValueError(f"Cannot update release kind {request['profile']!r}: select hub or tool.")
+
+        store = source_update.host_directory(create=True)
+        archive_name = f"acquisition-owner-{version}.tar.gz"
+        metadata_path = run / "inputs/published-release.json"
+
+        download_asset(
+            "numpde/nmr-provider-tools",
+            f"v{version}",
+            f"provider_core-{version}-release.json",
+            metadata_path,
+            timeout_seconds=60,
+            proxy_port=proxy_port,
+        )
+
+        release_record = read_record(metadata_path)
+
+        pin = {
+            "version": version,
+            "archive_sha256": release_record["files"][archive_name],
+            "manifest_sha256": release_record["acquisition_source_files"]["acquisition-manifest.json"]["sha256"],
+        }
+
+        write_record(run / "inputs/release.json", pin)
+        pin = source_update.read_pin(run / "inputs/release.json")
+
+        if not source_update._publish_setup(store=store, run=run, pin=pin, stage=None):
+            download_asset(
+                "numpde/nmr-provider-tools",
+                f"v{version}",
+                archive_name,
+                run / "inputs/release.tar.gz",
+                timeout_seconds=60,
+                proxy_port=proxy_port,
+            )
+
+            manifest = source_update._install_release(store=store, run=run, pin=pin)
+        else:
+            manifest = source_update.verify(
+                store / "releases" / pin["archive_sha256"],
+                expected_manifest_sha256=pin["manifest_sha256"]
+            )
+
+        if not (manifest["release_version"] == version):
+            raise ValueError(f"Cannot select hub {version}: the authenticated archive declares {manifest['release_version']}.")
+
+        write_record(run / "inputs/selector.json", pin)
+
+
 def main() -> None:
     """Acquire declared public inputs through one explicitly selected interface."""
+
+    if sys.argv[1:2] == ['update']:
+        update_parser = argparse.ArgumentParser(description=update.__doc__)
+
+        update_parser.add_argument('--run', type=pathlib.Path, required=True)
+        update_parser.add_argument('--interface', required=True)
+        update_arguments = update_parser.parse_args(sys.argv[2:])
+
+        update(update_arguments.run, update_arguments.interface)
+
+        return
 
     if sys.argv[1:2] == ['setup']:
         setup_parser = argparse.ArgumentParser(description=setup.__doc__)

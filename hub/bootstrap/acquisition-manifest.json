@@ -13,8 +13,8 @@
     },
     "acquisition_tool/adapters/public_release.py": {
       "mode": 420,
-      "sha256": "8bb9aac8c3c8d454882aaf8314f1fd88a9388d761f68a3d49bf57dc515121e64",
-      "size": 15669
+      "sha256": "cc3ad0c1da940c192639734b3383c352fa9992f551e0265255c59425e26f7a72",
+      "size": 17794
     },
     "acquisition_tool/context.py": {
       "mode": 420,
@@ -28,18 +28,18 @@
     },
     "acquisition_tool/maintain_source.sh": {
       "mode": 420,
-      "sha256": "2057ee0b2aa5e0ccdb55a21fa437fb99386ce58645c9d49f99dcbc7f1c1716fe",
-      "size": 4586
+      "sha256": "2256b9ecdd0937b370bd1da5621436bad66dc6f910a50e188cc36b9d56f8937b",
+      "size": 6288
     },
     "acquisition_tool/source_download.py": {
       "mode": 420,
-      "sha256": "e9ddd65eb3ecbeff142038a108851538d6a674fe717916fa3e184252f63dc902",
-      "size": 11976
+      "sha256": "ce692baa8f7b2d64cbba1a3453f7a144b24a84744a73025f2d92c3fd8c188ae8",
+      "size": 15310
     },
     "acquisition_tool/source_update.py": {
       "mode": 420,
-      "sha256": "871118f241e638a536a5759e0fcc635a9ac4250bce6b446b8aaea4064005c807",
-      "size": 35395
+      "sha256": "7c85d2eaa3c5515b77898155863925de6a28ed98f2ca7cea1d72050cc9ca8504",
+      "size": 44972
     },
     "hub/__init__.py": {
       "mode": 420,
@@ -123,8 +123,8 @@
     },
     "tools/hub.mk": {
       "mode": 420,
-      "sha256": "390eb1754c180bb64f9ddd6c087ed562f0a8452fc6acd5b1f135e59a0712df5e",
-      "size": 9711
+      "sha256": "ba1fe9826c582dd1e2665a1013095a0651562f80a9e1312625bd98ca2fda932b",
+      "size": 10660
     },
     "tools/inference_native.sh": {
       "mode": 420,
@@ -142,6 +142,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.17.6",
-  "source_revision": "68e195605e852aff6a75788e0a9985a25ab556e8"
+  "release_version": "0.17.8",
+  "source_revision": "f2bbb7b935d6afe2c05a8c43c55c2ef178fd3b12"
 }

@@ -108,6 +108,69 @@ def download_asset(
         shutil.copyfileobj(asset_response, archive)
 
 
+def resolve_wheelhouse_release(
+    version: str,
+    retained_inputs: pathlib.Path,
+    *,
+    timeout_seconds: float,
+    proxy_port: int,
+) -> dict[str, str]:
+    """Resolve explicit Tool intent from the publisher's retained, verified bytes.
+
+    The caller owns a fresh input directory and the proxy lifetime. Retaining
+    both downloads preserves the evidence even when metadata or bytes refuse;
+    checkout descriptor publication remains the caller's responsibility.
+    """
+
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
+        raise ValueError("Cannot resolve Wheelhouse release: select a canonical X.Y.Z version")
+
+    tag = f"v{version}"
+    checksum_path = retained_inputs / "SHA256SUMS"
+    bundle_path = retained_inputs / "wheelhouse.pyz"
+
+    download_asset(
+        "numpde/wheelhouse",
+        tag,
+        "SHA256SUMS",
+        checksum_path,
+        timeout_seconds=timeout_seconds,
+        proxy_port=proxy_port,
+    )
+
+    bundle_digests = []
+
+    for checksum_line in checksum_path.read_text(encoding="ascii").splitlines():
+        checksum_entry = re.fullmatch(r"([0-9a-f]{64}) [ *](.+)", checksum_line)
+
+        if checksum_entry is None:
+            raise ValueError("Cannot resolve Wheelhouse release: SHA256SUMS contains a malformed entry")
+
+        if checksum_entry[2] == "wheelhouse.pyz":
+            bundle_digests.append(checksum_entry[1])
+
+    if len(bundle_digests) != 1:
+        raise ValueError("Cannot resolve Wheelhouse release: SHA256SUMS must name wheelhouse.pyz exactly once")
+
+    download_asset(
+        "numpde/wheelhouse",
+        tag,
+        "wheelhouse.pyz",
+        bundle_path,
+        timeout_seconds=timeout_seconds,
+        proxy_port=proxy_port,
+    )
+
+    if _artifact_digest(bundle_path) != bundle_digests[0]:
+        raise ValueError("Cannot resolve Wheelhouse release: wheelhouse.pyz differs from its published SHA256SUMS")
+
+    return {
+        "name": f"wheelhouse-{version}.pyz",
+        "url": f"https://github.com/numpde/wheelhouse/releases/download/{tag}/wheelhouse.pyz",
+        "sha256": bundle_digests[0],
+    }
+
+
 def _artifact_digest(path: pathlib.Path) -> str:
     """Hash a bounded regular artifact without following links or opening FIFOs."""
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)

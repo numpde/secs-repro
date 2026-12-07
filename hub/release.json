@@ -1,5 +1,1 @@
-{
-  "version": "0.17.6",
-  "archive_sha256": "9eb56c5e78115fcae96ff663fcf4e5d1a03efec0d138adf67dcd7519fa5f1a6c",
-  "manifest_sha256": "34f41a00ceeb5423b414584493634241c448a052111b3ca35ad7b840466b9387"
-}
+{"archive_sha256": "ddff5df221aa5fc8441a7db22f90e1c27df8534a613e6e758c9142df9c652427", "manifest_sha256": "53e072927c477529effffe8a45f1d18c9a4ff3e4be4245245ab9880955717fda", "version": "0.17.8"}

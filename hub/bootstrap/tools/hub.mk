@@ -13,6 +13,7 @@ override export HUB_CHECKOUT_ROOT := $(REPOSITORY_ROOT)
 override export HUB_RELEASE_PIN := $(file <$(REPOSITORY_ROOT)/hub/release.json)
 override export HUB_ARCHIVE_INPUT := $(if $(filter command line,$(origin ARCHIVE)),$(value ARCHIVE))
 override export HUB_REMOVE_INPUT := $(if $(filter command line,$(origin RELEASE_SHA)),$(value RELEASE_SHA))
+override export HUB_VERSION_INPUT := $(if $(filter command line,$(origin VERSION)),$(value VERSION))
 override export REPRO_EXPLICIT_INPUTS := $(foreach name,PROFILE WHEELHOUSE DEPLOYMENT STAGE UPGRADE_PACKAGE TEST_SUITE,$(if $(filter command line,$(origin $(name))),$(name)))
 override export REPRO_PROFILE := $(value PROFILE)
 override export REPRO_WHEELHOUSE := $(value WHEELHOUSE)
@@ -26,15 +27,21 @@ override export DOCKER_CONTEXT_INPUT := $(value DOCKER_CONTEXT)
 override export DOCKER_CONTEXT_INPUT_ORIGIN := $(origin DOCKER_CONTEXT)
 override export NETWORK_INTERFACE_INPUT := $(if $(filter command line,$(origin NETWORK_INTERFACE)),$(value NETWORK_INTERFACE))
 override export NETWORK_INTERFACE_INPUT_ORIGIN := $(origin NETWORK_INTERFACE)
-unexport PROFILE WHEELHOUSE DEPLOYMENT STAGE UPGRADE_PACKAGE TEST_SUITE TEST_PATTERN TEST_WORKERS DOCKER_CONTEXT NETWORK_INTERFACE NMR_SELECTED_DOCKER_ENDPOINT ARCHIVE RELEASE_SHA
+unexport PROFILE WHEELHOUSE DEPLOYMENT STAGE UPGRADE_PACKAGE TEST_SUITE TEST_PATTERN TEST_WORKERS DOCKER_CONTEXT NETWORK_INTERFACE NMR_SELECTED_DOCKER_ENDPOINT ARCHIVE RELEASE_SHA VERSION
 
 # Cold commands use only the checked-in bootstrap. Every other recipe, including
 # Make's shell-based discovery, authenticates and leases its pinned host release.
-.PHONY: hub/setup hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean
-help hub/setup hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean: override SHELL := /bin/bash
-help hub/setup hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean: override .SHELLFLAGS := -eu -o pipefail -c
+.PHONY: hub/setup hub/update packages/tool/update hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean
+help hub/setup hub/update packages/tool/update hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean: override SHELL := /bin/bash
+help hub/setup hub/update packages/tool/update hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean: override .SHELLFLAGS := -eu -o pipefail -c
 hub/setup: ## Download and install the pinned shared tools using this host's network settings.
 	@exec bash "$(hub_bootstrap)/acquisition_tool/maintain_source.sh" setup --root "$(REPOSITORY_ROOT)"
+hub/update: ## Adopt VERSION from verified public metadata, including its generated bootstrap.
+	@[[ -n $$HUB_VERSION_INPUT ]] || { printf '%s\n' 'Supply VERSION=X.Y.Z on the make command line.' >&2; exit 2; }; \
+	exec bash "$(hub_bootstrap)/acquisition_tool/maintain_source.sh" update --root "$(REPOSITORY_ROOT)" --version "$$HUB_VERSION_INPUT" --kind hub
+packages/tool/update: ## Generate the Tool descriptor from published VERSION checksums; no build profile or engine is needed.
+	@[[ -n $$HUB_VERSION_INPUT ]] || { printf '%s\n' 'Supply VERSION=X.Y.Z on the make command line.' >&2; exit 2; }; \
+	exec bash "$(hub_bootstrap)/acquisition_tool/maintain_source.sh" update --root "$(REPOSITORY_ROOT)" --version "$$HUB_VERSION_INPUT" --kind tool
 hub/import: ## Install the pinned shared tools from an explicit offline ARCHIVE.
 	@[[ -n $$HUB_ARCHIVE_INPUT ]] || { printf '%s\n' 'Supply ARCHIVE on the make command line.' >&2; exit 2; }; \
 	exec bash "$(hub_bootstrap)/acquisition_tool/maintain_source.sh" setup-import --root "$(REPOSITORY_ROOT)" --archive "$$HUB_ARCHIVE_INPUT"
