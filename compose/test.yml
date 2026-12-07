@@ -37,7 +37,7 @@ x-test-suites: &test-suites
     - "/run/config/worker:rw,nosuid,nodev,noexec,size=64k,uid=${TEST_UID},gid=${TEST_GID},mode=0700"
     volumes:
     - {type: bind, source: "${TEST_CHECKOUT}", target: /workspace, read_only: true}
-    - {type: bind, source: "${TEST_CHECKOUT}/builds/provider/wheelhouse.lock", target: /workspace/wheelhouse.lock, read_only: true}
+    - {type: bind, source: "${TEST_CHECKOUT}/builds/provider/wheelhouse.lock", target: /input/wheelhouse.lock, read_only: true}
     command: [/shared-test-suite.py, /workspace/tests/provider, --top-level, /workspace/tests/provider, --pattern, "${TEST_PATTERN:-test*.py}", --workers, "${TEST_WORKERS:-4}"]
   deployment:
     <<: *worker
