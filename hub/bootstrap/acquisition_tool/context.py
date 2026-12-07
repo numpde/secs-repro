@@ -290,13 +290,22 @@ def read_regular_file(input_file: pathlib.Path) -> tuple[bytes, int]:
         return (input_stream.read(), os.fstat(input_stream.fileno()).st_mode)
 
 
-def _selected_source_objects(
+def _committed_source_objects(
     *,
     repository_root: pathlib.Path,
     source_revision: str,
     source_selectors: Sequence[str],
 ) -> tuple[list[tuple[PurePosixPath, str, bytes]], list[tuple[PurePosixPath, str]]]:
-    """Read selected Git objects and compare live bytes/modes before materialization."""
+    """Read admitted regular Git objects from the explicitly selected revision."""
+
+    if not re.fullmatch(r'[0-9a-f]{40}', source_revision):
+        raise ValueError('Source revision must be a full commit ID')
+
+    source_selectors = tuple(str(_source_relative(git_path_text)) for git_path_text in source_selectors)
+
+    if not source_selectors:
+        raise ValueError('Source selectors are empty')
+
     tree_listing = source_git(repository_root, 'ls-tree', '-r', '-z', source_revision, '--', *source_selectors)
     source_blobs = []
     source_gitlinks = []
@@ -317,39 +326,8 @@ def _selected_source_objects(
             raise ValueError(f'Caller must admit nonregular source explicitly: {relative_path} ({git_mode})')
 
         blob_bytes = source_git(repository_root, 'cat-file', 'blob', object_sha)
-        (checkout_bytes, checkout_mode) = read_regular_file(repository_root / relative_path)
-
-        if not ((checkout_bytes == blob_bytes) and (bool(checkout_mode & 0o111) == (git_mode == '100755'))):
-            raise ValueError(f'Selected source differs from commit: {relative_path}')
 
         source_blobs.append((relative_path, git_mode, blob_bytes))
-
-    return (source_blobs, source_gitlinks)
-
-
-def materialize_git(
-    *,
-    repository_root: pathlib.Path,
-    source_revision: str,
-    capture_directory: pathlib.Path,
-    source_selectors: Sequence[str],
-) -> list[dict[str, str]]:
-    """Copy selected committed blobs; leave Gitlinks empty as git archive does."""
-    (repository_root, capture_directory) = (pathlib.Path(repository_root), pathlib.Path(capture_directory))
-
-    if not re.fullmatch(r'[0-9a-f]{40}', source_revision):
-        raise ValueError('Source revision must be a full commit ID')
-
-    source_selectors = tuple(str(_source_relative(git_path_text)) for git_path_text in source_selectors)
-
-    if not source_selectors:
-        raise ValueError('Source selectors are empty')
-
-    (source_blobs, source_gitlinks) = _selected_source_objects(
-        repository_root=repository_root,
-        source_revision=source_revision,
-        source_selectors=source_selectors
-    )
 
     selected_paths = [str(relative_path) for (relative_path, *_) in (*source_blobs, *source_gitlinks)]
 
@@ -364,6 +342,15 @@ def materialize_git(
         ):
             raise ValueError(f'Source selector matches no blobs: {source_selector}')
 
+    return (source_blobs, source_gitlinks)
+
+
+def _materialize_git_objects(
+    capture_directory: pathlib.Path,
+    source_blobs: list[tuple[PurePosixPath, str, bytes]],
+    source_gitlinks: list[tuple[PurePosixPath, str]],
+) -> list[dict[str, str]]:
+    """Write the same admitted objects for checkout and parent-pinned capture."""
     capture_directory.mkdir(mode=0o755)
     capture_directory.chmod(0o755)
     source_inventory = []
@@ -393,6 +380,57 @@ def materialize_git(
         source_inventory.append({'path': str(relative_path), 'mode': '160000', 'revision': object_sha})
 
     return source_inventory
+
+
+def materialize_git(
+    *,
+    repository_root: pathlib.Path,
+    source_revision: str,
+    capture_directory: pathlib.Path,
+    source_selectors: Sequence[str],
+) -> list[dict[str, str]]:
+    """Copy committed blobs only when selected checkout bytes and modes agree."""
+    repository_root = pathlib.Path(repository_root)
+
+    (source_blobs, source_gitlinks) = _committed_source_objects(
+        repository_root=repository_root,
+        source_revision=source_revision,
+        source_selectors=source_selectors,
+    )
+
+    for (relative_path, git_mode, blob_bytes) in source_blobs:
+        (checkout_bytes, checkout_mode) = read_regular_file(repository_root / relative_path)
+
+        if not ((checkout_bytes == blob_bytes) and (bool(checkout_mode & 0o111) == (git_mode == '100755'))):
+            raise ValueError(f'Selected source differs from commit: {relative_path}')
+
+    return _materialize_git_objects(pathlib.Path(capture_directory), source_blobs, source_gitlinks)
+
+
+def materialize_gitlink(
+    *,
+    repository_root: pathlib.Path,
+    source_revision: str,
+    capture_directory: pathlib.Path,
+) -> list[dict[str, str]]:
+    """Export a parent-pinned Gitlink without reading or changing its worktree."""
+    repository_root = pathlib.Path(repository_root).absolute()
+
+    if repository_root != repository_root.resolve(strict=True):
+        raise ValueError(f'Cannot capture Gitlink {repository_root}: its path traverses a link')
+
+    selected_checkout = pathlib.Path(source_git(repository_root, 'rev-parse', '--show-toplevel').decode().strip())
+
+    if selected_checkout != repository_root:
+        raise ValueError(f'Cannot capture Gitlink {repository_root}: Git selected checkout {selected_checkout}')
+
+    (source_blobs, source_gitlinks) = _committed_source_objects(
+        repository_root=repository_root,
+        source_revision=source_revision,
+        source_selectors=['.'],
+    )
+
+    return _materialize_git_objects(pathlib.Path(capture_directory), source_blobs, source_gitlinks)
 
 
 def materialize_checkout(*, repository_root: pathlib.Path, capture_directory: pathlib.Path) -> str:

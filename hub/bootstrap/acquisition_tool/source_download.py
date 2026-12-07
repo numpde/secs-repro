@@ -152,11 +152,22 @@ def acquire_images(*, network_interface: str, output_directory: pathlib.Path, im
             if not re.fullmatch(r'[^\s@]+@sha256:[0-9a-f]{64}', image_reference):
                 raise ValueError(f'Cannot acquire image {image_reference!r}: supply its published registry SHA-256 reference')
 
-            subprocess.run(
-                ['podman', '--remote=false', 'pull', '--authfile', str(authentication_path), image_reference],
+            # Digest-pinned content needs no repeated registry contact. Podman
+            # owns cache lookup; inspection below still verifies the digest.
+            image_lookup = subprocess.run(
+                ['podman', '--remote=false', 'image', 'exists', image_reference],
                 env=command_environment,
-                check=True,
+                check=False,
             )
+
+            if image_lookup.returncode == 1:
+                subprocess.run(
+                    ['podman', '--remote=false', 'pull', '--authfile', str(authentication_path), image_reference],
+                    env=command_environment,
+                    check=True,
+                )
+            else:
+                image_lookup.check_returncode()
 
             image_metadata = json.loads(
                 subprocess.run(
