@@ -6,8 +6,8 @@ services:
     depends_on: {worker: {condition: service_started}}
     volumes:
     - type: bind
-      source: deployments/nmr-dapp32-com/config
-      target: /run/config/provider
+      source: deployments/nmr-dapp32-com/config/provider.toml
+      target: /run/config/provider/provider.toml
       read_only: true
       bind: {create_host_path: false}
     - type: volume
