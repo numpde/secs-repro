@@ -1,6 +1,6 @@
 {
   "inputs": {
-    "builds/packages-gpu/pyproject.toml": "0864df091c293360343d09bd796f15dc3a2f5ab735c55e31f60c02a2a0b22333"
+    "builds/packages-gpu/pyproject.toml": "de3fbbff42378dd2b301a40a3bf015b204a3860a606fd3a8e374243bf20bbd59"
   },
   "metadata": {
     "053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e": "09247ef1da8bc696728d47130e702e4307f6f7d101d6c485bff9f3a71ce7008d",
@@ -12,7 +12,6 @@
     "1aee33a5da6e1db083fe2b90082def8915f30f3248d5896bcec36a579d941bfc": "0a7d6e8b87aa972f3f2bc454f12fee898e8ef5d1a09d92b418acd38e8582076d",
     "1d4df07be7338bbcc4d54085adee21363c91314702b9bd4d78ef72ffac9465ba": "f1e9245037c999a2ff46ba37e329cff31dcb3678d400f656bdc61fa906e6e3e6",
     "1fa62fc1c88fba77a68b28291b5aabdd69e5f38b34e59721a064ae3169b59bb5": "6f31cda78cfdc2da2163360655a44073652a7173889c487333e01a4fd8bf8563",
-    "1fdf86b6242f02afe310c1e092c9a480c60f594efeddf76c0f527eaa88e33e1d": "310db35f4193785b90ffd89bdce15378ce62abf237fb65512926d5f7eb28cb0d",
     "22e58ca3b1ae3b98993b762d7338367ae64fe50252bf78d59da3bfebcdf1cedd": "3537e7b9982e7c24c535067af50a7d7ecb2ca4abba8aac40616793f2956d6482",
     "290f0a2ee94c9f3687a02502f3b9299a9f9fe826e6d0287ee18482e78d495b80": "825ae32b105cfd50f7b375b9132e551f24dc32896c67c425349f6565d3b3fe46",
     "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0": "8c384ba3e979480faae2859d3c5e6c1276dd2c3616e322e124d52c8cfc556f27",
@@ -53,6 +52,7 @@
     "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c": "44b66ea444b9c0d19ae94815d356bf047ae6b680c19268b5c265687cd6a81406",
     "ab88ee287c25a119213153d033f7dd64c3ccec466ace267395872f554b648cd7": "14416d48c048eb9f59b1cd55d9c3e78cc6e0a6bc509cbe2a9d4ca12d55046b17",
     "ad9b6d2ead2435f11cbb6868809d2adeeee302e9bb94bcf0539c7a40d80e8575": "27505676fa8577b448021d935306228d06c6236b2bf5247c148425e5130ad4c8",
+    "b0dcad5548c581d03a91fee474f5357aa9326b4984edb9a0cf0dbd0a66609c36": "cffe3cea6d5bdab8fb146b396f16bae476c4d4c4da438b1ab98da400523cd175",
     "b57ddbafedfaef7018c1ecab32aa200a9d7ca26b77965f64e48b70061249d279": "88b1657585de14e3bb82aa5278aa9595b30aa4ca74ead073d8950615c808099d",
     "b8fb792ecc5f22f5324192a6ba30bacaeaa4ebdffbc27e777914ae3fe23035be": "d67769c6119c766605659f67ee3c74bff8c7c01cc2dfc8f1a7a3fc46caa14249",
     "bc1b2e9846da42caa563178845f9087c210a644d2db66417eb81024c28283002": "6a1a7d4e9a623398035e6394a336ddfa10bde473b8137cd2951e0d8407508a54",
@@ -847,16 +847,16 @@
         ]
       },
       {
-        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/caf2b4e238ce16f2335d958aefb9307bba5329f7/simple/provider-core.html",
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/31d64396d9608d822a92c6972daaecd6d2fe7dff/simple/provider-core.html",
         "name": "provider-core",
-        "version": "0.17.8",
+        "version": "0.17.9",
         "wheels": [
           {
             "hashes": {
-              "sha256": "1fdf86b6242f02afe310c1e092c9a480c60f594efeddf76c0f527eaa88e33e1d"
+              "sha256": "b0dcad5548c581d03a91fee474f5357aa9326b4984edb9a0cf0dbd0a66609c36"
             },
-            "name": "provider_core-0.17.8-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.17.8/provider_core-0.17.8-py3-none-any.whl"
+            "name": "provider_core-0.17.9-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.17.9/provider_core-0.17.9-py3-none-any.whl"
           }
         ]
       },

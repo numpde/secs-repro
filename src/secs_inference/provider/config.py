@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import tomllib
 
+from provider_core.configuration import ConfigurationSnapshot
+from provider_core.service_admission import ServiceAdmissionSettings
 from provider_core.diagnostic_reporting import ReportingSettings
 
 from secs_inference.provider.configuration_error import ConfigurationError
@@ -104,6 +106,7 @@ class ProviderConfig:
     reporting: ReportingSettings
     execution: ExecutionConfig | None = None
     interpretation_seconds: float | None = None
+    admission: ServiceAdmissionSettings | None = None
 
 
 def decode_provider_config(raw: bytes) -> ProviderConfig:
@@ -113,15 +116,29 @@ def decode_provider_config(raw: bytes) -> ProviderConfig:
         raise ConfigurationError("Cannot load provider configuration: supply a TOML file of at most 65536 bytes")
 
     try:
-        document = tomllib.loads(raw.decode("utf-8"))
+        captured = ConfigurationSnapshot.from_toml(raw)
     except (UnicodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigurationError("Provider config is not valid TOML") from error
 
+    return provider_config_from_document(captured.document)
+
+
+def load_provider_config(source) -> ProviderConfig:
+    """Acquire the deployment once before constructing SECS resources."""
+    try:
+        captured = ConfigurationSnapshot.load(source)
+    except (UnicodeError, tomllib.TOMLDecodeError) as error:
+        raise ConfigurationError("Provider config is not valid TOML") from error
+
+    return provider_config_from_document(captured.document)
+
+
+def provider_config_from_document(document) -> ProviderConfig:
     _require_fields(
         "top level",
         document,
         {"shared", "api", "delivery", "hello", "schema_id", "logging", "diagnostics"},
-        {"execution", "interpreter"},
+        {"execution", "interpreter", "service"},
     )
 
     if document["schema_id"] != SCHEMA_ID:
@@ -184,8 +201,15 @@ def decode_provider_config(raw: bytes) -> ProviderConfig:
 
     execution = None
     interpretation_seconds = None
+    admission = None
 
     if "execution" in document:
+        if "service" not in document:
+            raise ConfigurationError("Cannot enable SECS execution without [service] admission settings")
+
+        admission = ServiceAdmissionSettings.from_config(
+            _require_table(document, "service", {"maximum_preparations", "limits"})
+        )
         required = {"upload_store_origin"}
         table = _require_table(document, "execution", required, set(ExecutionConfig.__dataclass_fields__) - required)
         execution = ExecutionConfig(**table)
@@ -197,8 +221,8 @@ def decode_provider_config(raw: bytes) -> ProviderConfig:
         interpretation_seconds = interpreter["timeout_seconds"]
 
         _require_positive_seconds(interpretation_seconds, "interpreter timeout_seconds")
-    elif "interpreter" in document:
-        raise ConfigurationError("Interpreter configuration requires execution to be enabled")
+    elif ("interpreter" in document) or ("service" in document):
+        raise ConfigurationError("Interpreter and service admission settings require execution to be enabled")
 
     return ProviderConfig(
         shared_project=shared_project,
@@ -211,6 +235,7 @@ def decode_provider_config(raw: bytes) -> ProviderConfig:
         reporting=reporting,
         interpretation_seconds=interpretation_seconds,
         execution=execution,
+        admission=admission,
     )
 
 

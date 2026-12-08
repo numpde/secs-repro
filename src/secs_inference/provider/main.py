@@ -23,7 +23,6 @@ from provider_core.hello_publisher import HelloPublisher, HelloService
 from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, JobServicePolicy, serve_provider
 from provider_core.lifetime import ProviderLifetime
-from provider_core.ownership import LiveAttemptLimits
 from provider_core.provider_clients import ProviderClients
 from provider_core.runner_session import RunnerSession
 from provider_core.shared_grants import SharedGrants
@@ -32,7 +31,7 @@ from provider_core.uploads import require_store_origin
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF, analysis_offering_description
-from secs_inference.provider.config import CONFIG_PATH, ProviderConfig, decode_provider_config, mock_flags
+from secs_inference.provider.config import CONFIG_PATH, ProviderConfig, load_provider_config, mock_flags
 from secs_inference.provider.configuration_error import ConfigurationError
 from secs_inference.provider.interpreter_config import INTERPRETER_DIRECTORY, interpreter_policy
 from secs_inference.provider.mock_runner_session import MockRunnerSession
@@ -139,7 +138,7 @@ class Startup:
 
 def capture_startup(config_path):
     """Read strict startup files without entering API, worker or lifetime scopes."""
-    config = decode_provider_config(read_startup_file(config_path, maximum_bytes=65536))
+    config = load_provider_config(config_path)
     (mock_index, mock_runner) = mock_flags(os.environ)
 
     if mock_runner:
@@ -397,12 +396,8 @@ async def run_provider(startup: Startup, *, load_reporting: Callable[[], Reporti
                 ),
             ),
             host_failure_policy=HostFailurePolicy.STOP,
-            limits=LiveAttemptLimits(
-                maximum_attempts=1,
-                maximum_control_bytes=131072,
-                maximum_pending_terminal_bytes=2097152
-            ),
-            maximum_preparations=1,
+            limits=config.admission.limits,
+            maximum_preparations=config.admission.maximum_preparations,
             display_name=config.hello.display_name,
             description=config.hello.provider_description,
             policy=JobServicePolicy(

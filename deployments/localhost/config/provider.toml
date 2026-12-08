@@ -49,3 +49,12 @@ upload_store_use_private_ca = true
 
 [interpreter]
 timeout_seconds = 120
+
+[service]
+maximum_preparations = 1
+
+[service.limits]
+maximum_attempts = 1
+maximum_control_bytes = 131072
+maximum_pending_terminal_bytes = 2097152
+maximum_input_bytes = 16777216

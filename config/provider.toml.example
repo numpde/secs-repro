@@ -34,7 +34,7 @@ provider_description = "Ranks and refines molecular-structure candidates from a 
 publication_interval_seconds = 3600
 retry_initial_seconds = 5
 
-# Omit both [execution] and [interpreter] to publish hello without accepting Jobs.
+# Omit [execution], [interpreter] and [service] to publish hello without accepting Jobs.
 [execution]
 # Configure ordered model endpoints in interpreter.d.
 upload_store_origin = "https://uploads.example.test"
@@ -46,3 +46,12 @@ max_total_bytes = 268435456
 
 [interpreter]
 timeout_seconds = 120
+
+[service]
+maximum_preparations = 1
+
+[service.limits]
+maximum_attempts = 1
+maximum_control_bytes = 131072
+maximum_pending_terminal_bytes = 2097152
+maximum_input_bytes = 16777216

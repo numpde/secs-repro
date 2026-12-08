@@ -19,6 +19,7 @@ from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from provider_core.api_config import ApiSettings, HttpsSettings
 
 from nmr_diagnostics import Sensitivity, render
+from provider_core.configuration import ConfigurationSnapshot
 from provider_core.diagnostic_reporting import admit_diagnostic
 from provider_core.process_wire import frame, receive
 from provider_core.startup_file import StartupFileRejected
@@ -229,11 +230,11 @@ class WorkerConfigAdmissionTests(unittest.TestCase):
         with (
             patch.object(main, 'api_settings_with_material', return_value=(settings, 'provider:fixture', object())),
             patch.dict(main.os.environ, {'SECS_MOCK_INDEX': '0', 'SECS_MOCK_RUNNER': '0'}),
-            patch.object(main, 'read_startup_file', wraps=main.read_startup_file) as read,
+            patch.object(ConfigurationSnapshot, 'load', wraps=ConfigurationSnapshot.load) as read,
         ):
             startup = main.capture_startup(configuration)
 
-        read.assert_called_once_with(configuration, maximum_bytes=65536)
+        read.assert_called_once_with(configuration)
         admitted = startup.config.reporting
 
         configuration.write_text(configuration.read_text().replace('level = "INFO"', 'level = "DEBUG"'))
