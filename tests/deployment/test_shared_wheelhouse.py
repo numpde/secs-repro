@@ -17,7 +17,7 @@ class CompleteEnvironmentTests(unittest.TestCase):
 
                 environment_requirements = environment_project['project']['dependencies']
 
-                self.assertIn('provider-core==0.15.10', environment_requirements)
+                self.assertIn('provider-core==0.17.8', environment_requirements)
                 self.assertIn('nmr-input[scientific]==0.2.6', environment_requirements)
                 self.assertEqual('==3.14.10', environment_project['project']['requires-python'])
                 self.assertIn('provider-core', environment_project['tool']['wheelhouse']['sources'])
@@ -27,4 +27,4 @@ class CompleteEnvironmentTests(unittest.TestCase):
         repository_root = Path(__file__).resolve().parents[2]
         environment_project = tomllib.loads((repository_root / 'builds/packages-cpu/pyproject.toml').read_text())
 
-        self.assertEqual(['provider-core[api]==0.15.10'], environment_project['dependency-groups']['input-test'])
+        self.assertEqual(['provider-core[api]==0.17.8'], environment_project['dependency-groups']['input-test'])
