@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 RUN_NAME = re.compile(r'[0-9]{8}-[0-9]{6}-[0-9]{6}_[a-z][a-z0-9-]*(\.in-progress|\.failed)?')
 MAXIMUM_IID_RECEIPT_BYTES = 80
+MAXIMUM_RECOVERY_OUTPUT_BYTES = 1048576
 
 
 class NoRetainedOutput(LookupError):  # ruffer: ignore[ruff-N818] -- Published lookup signal.
@@ -354,6 +355,114 @@ def complete_run(
     return terminal_directory
 
 
+def _preserve_abandoned_output(run_directory: Path, output_name: str) -> str | None:
+    """Keep an exact partial output before replacing it with wrapper facts."""
+    output_path = run_directory / output_name
+
+    try:
+        output_descriptor = os.open(output_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+
+    with os.fdopen(output_descriptor, 'rb') as output_stream:
+        output_metadata = os.fstat(output_stream.fileno())
+
+        if not (
+            stat.S_ISREG(output_metadata.st_mode) and
+            (output_metadata.st_uid == os.getuid()) and
+            (output_metadata.st_size <= MAXIMUM_RECOVERY_OUTPUT_BYTES)
+        ):
+            raise ValueError(f'Cannot reconcile {run_directory}: its partial output must be an operator-owned regular file of at most 1 MiB')
+
+        original_bytes = output_stream.read(MAXIMUM_RECOVERY_OUTPUT_BYTES + 1)
+
+    if not (len(original_bytes) <= MAXIMUM_RECOVERY_OUTPUT_BYTES):
+        raise ValueError(f'Cannot reconcile {run_directory}: its partial output exceeded 1 MiB while being read')
+
+    if _completed_result(run_directory, output_name) is not None:
+        raise ValueError(f'Cannot abandon {run_directory}: it already has a terminal result; let ordinary run selection finish its publication')
+
+    preserved_path = run_directory / 'inputs/abandoned-output.json'
+
+    try:
+        os.link(output_path, preserved_path, follow_symlinks=False)
+    except FileExistsError as archive_conflict:
+        preserved_descriptor = os.open(preserved_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+        with os.fdopen(preserved_descriptor, 'rb') as preserved_stream:
+            preserved_metadata = os.fstat(preserved_stream.fileno())
+
+            if not (
+                stat.S_ISREG(preserved_metadata.st_mode) and
+                (preserved_metadata.st_uid == os.getuid()) and
+                (preserved_stream.read(MAXIMUM_RECOVERY_OUTPUT_BYTES + 1) == original_bytes)
+            ):
+                raise ValueError(
+                    f'Cannot reconcile {run_directory}: the existing preserved output differs from its original bytes'
+                ) from archive_conflict
+
+    return 'inputs/abandoned-output.json'
+
+
+def abandon_run(
+    checkout_root: Path,
+    run_directory: Path,
+    *,
+    engine_endpoint: str,
+    recovery_run: Path,
+) -> Path:
+    """Publish abandoned wrapper state after the recovery owner checks borrowers.
+
+    The caller holds the checkout's exclusive image lease and has joined its
+    selected-engine probes. Original command status and effect outcome stay unknown.
+    """
+
+    with run_lock(checkout_root) as run_parent:
+        (_requests_by_name, referenced_run_names) = _admit_snapshot_requests(run_parent)
+        request_facts = _read_run_request(run_parent=run_parent, run_directory=run_directory)
+        recovery_request = _read_run_request(run_parent=run_parent, run_directory=recovery_run)
+
+        if not (
+            run_directory.name.endswith('.in-progress') and
+            (run_directory != recovery_run) and
+            (request_facts['operation'] in ('build', 'deployment')) and
+            (request_facts['engine'] == engine_endpoint) and
+            (recovery_request['operation'] == 'reconcile') and
+            (recovery_request['engine'] == engine_endpoint) and
+            recovery_run.name.endswith('.in-progress')
+        ):
+            raise ValueError('Cannot reconcile this run: select an unfinished build or deployment on the recovery operation\'s exact engine')
+
+        if run_directory.name in referenced_run_names:
+            raise RuntimeError(f'Cannot reconcile {run_directory}: another retained run still depends on it')
+
+        if not (request_facts['dependencies'] == []):
+            raise RuntimeError(f'Cannot reconcile {run_directory}: it still borrows another retained run; preserve its dependency protection')
+
+        terminal_directory = _terminal_directory(
+            run_parent=run_parent,
+            run_directory=run_directory,
+            completion_outcome='failure',
+        )
+
+        preserved_output = _preserve_abandoned_output(run_directory, request_facts['output'])
+
+        wrapper_facts = {
+            'outcome': 'failure',
+            'completed_at': datetime.now(UTC).isoformat(),
+            'wrapper_state': 'abandoned',
+            'original_exit_status': None,
+            'original_effect_outcome': 'unknown',
+            'recovery_run': recovery_run.name,
+            'original_output': preserved_output,
+        }
+
+        write_record(run_directory / request_facts['output'], wrapper_facts)
+        run_directory.rename(terminal_directory)
+
+    return terminal_directory
+
+
 def read_image_id(receipt_path: Path) -> str:
     """Admit one exact builder IID for publication and image-retirement protection."""
     receipt_descriptor = os.open(receipt_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -572,12 +681,182 @@ def latest_output(
         return selected_result
 
 
+def _release_run_inputs(retained_run: RetainedRun) -> None:
+    """Publish the source-selection boundary before deleting captured inputs."""
+
+    if (retained_run.request_facts['operation'] == 'build') and (retained_run.output_facts is not None):
+        output_path = retained_run.run_directory / retained_run.request_facts['output']
+        output_facts = retained_run.output_facts
+
+        if output_facts.get('inputs_released') is not True:
+            write_record(output_path, output_facts | {'inputs_released': True})
+
+    for input_path in (retained_run.run_directory / 'inputs').iterdir():
+        if input_path.name != 'request.json':
+            if input_path.is_dir() and not input_path.is_symlink():
+                shutil.rmtree(input_path)
+            else:
+                input_path.unlink()
+
+
+def _remove_run_logs(run_directory: Path) -> None:
+    """Retain the required logs directory while dropping expired log payloads."""
+
+    for log_path in (run_directory / 'logs').iterdir():
+        if log_path.is_dir() and not log_path.is_symlink():
+            shutil.rmtree(log_path)
+        else:
+            log_path.unlink()
+
+
+def unretired_image_facts(retained_run: RetainedRun) -> set[tuple[str | None, str, str | None]]:
+    """Return exact admitted image ownership facts not yet confirmed absent."""
+    output_facts = retained_run.output_facts
+
+    if (output_facts is None) or (output_facts.get('images_retired') is True):
+        return set()
+
+    request_facts = retained_run.request_facts
+    operation = request_facts['operation']
+
+    if operation == 'build':
+        if output_facts['outcome'] != 'success':
+            return set()
+
+        image_outputs = output_facts.get('images')
+
+        if not (isinstance(image_outputs, list) and image_outputs):
+            raise ValueError(f'Cannot clean runs: successful build {retained_run.run_directory} has no image ownership facts')
+    else:
+        image_outputs = request_facts.get('temporary_images', [])
+
+        if not (
+            isinstance(image_outputs, list) and
+            all(
+                isinstance(image_output, dict)
+                for image_output in image_outputs
+            )
+        ):
+            raise ValueError(f'Cannot clean runs: {retained_run.run_directory} has malformed temporary image facts')
+
+        if not image_outputs:
+            return set()
+
+    engine_endpoint = request_facts['engine']
+
+    if not ((engine_endpoint is None) or (isinstance(engine_endpoint, str) and engine_endpoint)):
+        raise ValueError(f'Cannot clean runs: {retained_run.run_directory} has an invalid engine identity')
+
+    image_facts: set[tuple[str | None, str, str | None]] = set()
+
+    for image_output in image_outputs:
+        image_id = image_output.get('id')
+        image_tag = image_output.get('tag')
+
+        if not (
+            isinstance(image_id, str) and
+            re.fullmatch(r'sha256:[0-9a-f]{64}', image_id) and
+            ((image_tag is None) or (isinstance(image_tag, str) and image_tag))
+        ):
+            raise ValueError(f'Cannot clean runs: {retained_run.run_directory} has malformed image ownership facts')
+
+        image_facts.add((engine_endpoint, image_id, image_tag))
+
+    return image_facts
+
+
+def _image_owner_runs(
+    runs_by_name: dict[str, RetainedRun],
+    retained_run_names: set[str],
+) -> set[str]:
+    """Keep only unprotected runs adding image/tag facts not owned by newer runs."""
+
+    covered_facts: set[tuple[str | None, str, str | None]] = set()
+
+    for run_name in retained_run_names:
+        covered_facts.update(unretired_image_facts(runs_by_name[run_name]))
+
+    ownership_candidates = sorted(
+        (
+            retained_run
+            for (run_name, retained_run) in runs_by_name.items()
+            if run_name not in retained_run_names
+        ),
+        key=lambda retained_run: (retained_run.completed_at, retained_run.run_directory.name),
+        reverse=True,
+    )
+
+    owner_runs: set[str] = set()
+
+    for retained_run in ownership_candidates:
+        image_facts = unretired_image_facts(retained_run)
+
+        if image_facts and not image_facts.issubset(covered_facts):
+            owner_runs.add(retained_run.run_directory.name)
+            covered_facts.update(image_facts)
+
+    return owner_runs
+
+
+def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool) -> None:
+    """Keep selection facts after a successful build or test retires its workers."""
+    run_directory = retained_run.run_directory
+    output_facts = retained_run.output_facts
+    operation_name = retained_run.request_facts['operation']
+
+    if not (
+        (not run_directory.name.endswith('.in-progress')) and
+        (output_facts is not None) and
+        (output_facts['outcome'] == 'success') and
+        (operation_name in ('build', 'test'))
+    ):
+        return
+
+    captured_inputs = run_directory / 'inputs'
+    kept_names = {'request.json'}
+
+    if operation_name == 'build':
+        if output_facts.get('images_retired') is True:
+            if not inputs_borrowed:
+                _release_run_inputs(retained_run)
+
+            return
+
+        selector_names = {'compose.json', 'sources.json', 'target.json', 'bake.json', 'package.json'}
+
+        if not all(
+            ((captured_inputs / selector_name).is_file() and (not (captured_inputs / selector_name).is_symlink()))
+            for selector_name in selector_names
+        ):
+            return
+
+        package_inputs = read_record(captured_inputs / 'package.json')
+
+        if (package_inputs is not None) and ('os-packages' in package_inputs):
+            os_lock = captured_inputs / 'os-packages.lock'
+
+            if not (os_lock.is_file() and (not os_lock.is_symlink())):
+                return
+
+        kept_names.update(selector_names)
+        kept_names.update(('os-packages.lock', 'image.id', 'image-tags.json'))
+
+    for input_path in captured_inputs.iterdir():
+        if input_path.name in kept_names:
+            continue
+
+        if input_path.is_dir() and (not input_path.is_symlink()):
+            shutil.rmtree(input_path)
+        else:
+            input_path.unlink()
+
+
 def clean_runs(
     checkout_root: Path,
     *,
     now: datetime | None = None,  # ruffer: ignore[generic-variable] -- Published now= keyword.
 ) -> None:
-    """Bound completed payloads; preserve current, unfinished and required runs."""
+    """Bound run payloads while preserving unretired image ownership records."""
     now = datetime.now(UTC) if now is None else now
 
     if not (now.utcoffset() == timedelta(0)):
@@ -585,29 +864,40 @@ def clean_runs(
 
     with run_lock(checkout_root) as run_parent:
         (runs_by_name, retained_run_names) = run_snapshot(run_parent)
+        image_owner_runs = _image_owner_runs(runs_by_name, retained_run_names)
+
+        borrowed_run_names = {
+            dependency_name
+            for retained_run in runs_by_name.values()
+            for dependency_name in retained_run.request_facts['dependencies']
+        }
 
         for (run_name, retained_run) in runs_by_name.items():
+            _compact_success_inputs(retained_run, inputs_borrowed=(run_name in borrowed_run_names))
+
             if run_name in retained_run_names:
                 continue
 
             retention_age = now - retained_run.completed_at
 
             if retention_age >= timedelta(days=30):
-                shutil.rmtree(retained_run.run_directory)
+                if run_name in image_owner_runs:
+                    _release_run_inputs(retained_run)
+                    _remove_run_logs(retained_run.run_directory)
+                else:
+                    shutil.rmtree(retained_run.run_directory)
             elif retention_age >= timedelta(days=7):
-                for input_path in (retained_run.run_directory / 'inputs').iterdir():
-                    if input_path.name != 'request.json':
-                        if input_path.is_dir() and not input_path.is_symlink():
-                            shutil.rmtree(input_path)
-                        else:
-                            input_path.unlink()
+                _release_run_inputs(retained_run)
 
 
-def timer_units(repository_root: Path) -> dict[str, str]:
-    """Bind the daily filesystem owner to this exact checkout, without an engine."""
+def timer_units(repository_root: Path, *, engine_endpoint: str | None = None) -> dict[str, str]:
+    """Bind daily cleanup to this checkout and its explicitly granted engine."""
     checkout_root = repository_root.resolve()
     checkout_identity = hashlib.sha256(str(checkout_root).encode()).hexdigest()[:20]
     unit_stem = 'provider-tmp-' + checkout_identity
+
+    if not ((engine_endpoint is None) or engine_endpoint.startswith('unix:///')):
+        raise ValueError('Cannot schedule image cleanup: select a local Unix-socket Docker engine.')
 
     def quote_systemd_argument(unit_argument: str) -> str:
         if not all((ord(unit_character) >= ord(' ')) for unit_character in unit_argument):
@@ -618,6 +908,14 @@ def timer_units(repository_root: Path) -> dict[str, str]:
     # The job follows the checkout's pin, rather than keeping an old installed
     # path alive forever. Bind the user's actual data home as part of this job's
     # context, even when the service manager has a different login environment.
+    cleanup_command = 'exec python3 -I -S -B "$HUB_RELEASE_ROOT/hub/work.py" --root "$HUB_CHECKOUT_ROOT" clean'
+
+    cleanup_arguments = ()
+
+    if engine_endpoint is not None:
+        cleanup_command = 'exec bash "$HUB_RELEASE_ROOT/tools/image_retirement.sh" "$HUB_CHECKOUT_ROOT" "$1" true'
+        cleanup_arguments = ('provider-cleanup', engine_endpoint)
+
     command_arguments = (
         '/usr/bin/env',
         'XDG_DATA_HOME=' + (os.environ.get('XDG_DATA_HOME') or str(Path.home() / '.local/share')),
@@ -632,14 +930,21 @@ def timer_units(repository_root: Path) -> dict[str, str]:
         '-o',
         'pipefail',
         '-c',
-        'exec python3 -I -S -B "$HUB_RELEASE_ROOT/hub/work.py" --root "$HUB_CHECKOUT_ROOT" clean',
+        cleanup_command,
+        *cleanup_arguments,
     )
 
     command_line = ' '.join(quote_systemd_argument(unit_argument) for unit_argument in command_arguments)
 
+    service_description = (
+        'Clean completed provider runs'
+        if engine_endpoint is None
+        else 'Clean obsolete provider images and completed runs'
+    )
+
     service_unit = (
         ('[Unit]\n'
-            'Description=Clean completed provider runs\n'
+            'Description=' + service_description + '\n'
             '[Service]\n'
             'Type=oneshot\n'
             'ExecStart=') + command_line + '\n'
@@ -667,8 +972,8 @@ GROUP_OTHER_WRITE_BITS = 0o022
 MAXIMUM_PROCESS_EXIT_STATUS = 255
 
 
-def install_timer(repository_root: Path) -> None:
-    """Install this checkout's daily cleanup timer without replacing other units."""
+def install_timer(repository_root: Path, *, engine_endpoint: str | None = None) -> None:
+    """Install or explicitly upgrade this checkout's reviewed cleanup grant."""
     user_unit_directory = Path.home()
 
     for directory_name in ('.config', 'systemd', 'user'):
@@ -684,29 +989,40 @@ def install_timer(repository_root: Path) -> None:
         ):
             raise ValueError(f'Cannot install cleanup timer: {user_unit_directory=} must be a real operator-owned directory')
 
-    unit_contents = timer_units(repository_root)
+    unit_contents = timer_units(repository_root, engine_endpoint=engine_endpoint)
+    prior_units = timer_units(repository_root) if engine_endpoint is not None else {}
 
-    for (unit_name, expected_contents) in unit_contents.items():
-        unit_path = user_unit_directory / unit_name
+    with directory_lease(user_unit_directory, exclusive=True, blocking=True):
+        for (unit_name, expected_contents) in unit_contents.items():
+            unit_path = user_unit_directory / unit_name
 
-        if unit_path.exists() or unit_path.is_symlink():
-            unit_metadata = unit_path.lstat()
+            if unit_path.exists() or unit_path.is_symlink():
+                unit_metadata = unit_path.lstat()
 
-            if not (
-                stat.S_ISREG(unit_metadata.st_mode) and
-                (unit_metadata.st_uid == os.getuid()) and
-                (not (unit_metadata.st_mode & GROUP_OTHER_WRITE_BITS)) and
-                (unit_path.read_text() == expected_contents)
-            ):
-                raise FileExistsError(f'Cannot install cleanup timer: {unit_path=} is not an operator-controlled copy of the reviewed unit')
+                if not (
+                    stat.S_ISREG(unit_metadata.st_mode) and
+                    (unit_metadata.st_uid == os.getuid()) and
+                    (not (unit_metadata.st_mode & GROUP_OTHER_WRITE_BITS)) and
+                    (unit_path.read_text() in (expected_contents, prior_units.get(unit_name)))
+                ):
+                    raise FileExistsError(f'Cannot install cleanup timer: {unit_path=} is not an operator-controlled copy of the reviewed unit')
 
-    for (unit_name, expected_contents) in unit_contents.items():
-        unit_path = user_unit_directory / unit_name
+        with tempfile.TemporaryDirectory(prefix='.provider-timer-', dir=user_unit_directory) as staged_directory:
+            for (unit_name, expected_contents) in unit_contents.items():
+                unit_path = user_unit_directory / unit_name
 
-        if not unit_path.exists():
-            with unit_path.open('x') as unit_file:
-                os.fchmod(unit_file.fileno(), PRIVATE_FILE_MODE)
-                unit_file.write(expected_contents)
+                if unit_path.exists() and (unit_path.read_text() == expected_contents):
+                    continue
+
+                staged_unit = Path(staged_directory) / unit_name
+
+                with staged_unit.open('x') as unit_file:
+                    os.fchmod(unit_file.fileno(), PRIVATE_FILE_MODE)
+                    unit_file.write(expected_contents)
+                    unit_file.flush()
+                    os.fsync(unit_file.fileno())
+
+                staged_unit.replace(unit_path)
 
     subprocess.run(
         ['systemctl', '--user', 'daemon-reload'],  # ruffer: ignore[ruff-S607] -- Operator PATH.
@@ -850,8 +1166,12 @@ def _parse_cli_arguments() -> argparse.Namespace:
     argument_parser.add_argument('--root', type=Path, required=True)
     action_parsers = argument_parser.add_subparsers(dest='action', required=True)
 
-    for action_name in ('profiles', 'wheelhouses', 'clean', 'timer-install'):
+    for action_name in ('profiles', 'wheelhouses', 'clean'):
         action_parsers.add_parser(action_name)
+
+    timer_parser = action_parsers.add_parser('timer-install')
+
+    timer_parser.add_argument('--engine')
 
     begin_parser = action_parsers.add_parser('begin')
 
@@ -939,7 +1259,7 @@ def _dispatch_cli_action(command_options: argparse.Namespace) -> None:
         case 'clean':
             clean_runs(repository_root)
         case 'timer-install':
-            install_timer(repository_root)
+            install_timer(repository_root, engine_endpoint=command_options.engine)
         case 'begin':
             _begin_run_from_arguments(repository_root, command_options)
         case 'output':
