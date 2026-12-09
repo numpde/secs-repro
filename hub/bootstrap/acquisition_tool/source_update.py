@@ -7,22 +7,22 @@ network setup and bootstrap regeneration remain explicit commands.
 """
 
 import argparse
-from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
-from contextlib import contextmanager
 import ctypes
 import hashlib
 import io
 import json
 import os
 import pathlib
-from pathlib import PurePosixPath
 import re
 import shutil
 import stat
 import sys
 import tarfile
 import tempfile
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import PurePosixPath
 from typing import Any, Literal, NoReturn, TypedDict
 
 if __name__ == "__main__":
@@ -30,8 +30,9 @@ if __name__ == "__main__":
     # Direct isolated execution must expose that root before importing it
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from type_requirements import require_type
+from acquisition_tool.context import publish_directory
 from hub.work import allocate_run, clean_runs, complete_run, directory_lease, read_record, write_record
+from type_requirements import require_type
 
 
 class PayloadFileMetadata(TypedDict):
@@ -102,7 +103,7 @@ def read_pin(release_pin_path: pathlib.Path) -> ReleasePin:
     return release_pin
 
 
-def _relative_name(acquisition_path):
+def _relative_name(acquisition_path: object) -> str:
     require_type(acquisition_path, str)
 
     if (not acquisition_path) or ("\0" in acquisition_path):
@@ -242,7 +243,7 @@ def read_manifest(
     return manifest
 
 
-def _regular_bytes(acquisition_input_path):
+def _regular_bytes(acquisition_input_path: os.PathLike[str] | str) -> tuple[bytes, os.stat_result]:
     """Read one opened regular file, without following links or blocking on a FIFO."""
     descriptor = os.open(acquisition_input_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 
@@ -258,7 +259,7 @@ def _regular_bytes(acquisition_input_path):
         os.close(descriptor)
 
 
-def _check_bytes(acquisition_rel_path, content, entry):
+def _check_bytes(acquisition_rel_path: str, content: bytes, entry: PayloadFileMetadata) -> None:
     actual_size = len(content)
     release_size = entry["size"]
 
@@ -521,7 +522,7 @@ def _admit_archive(
     return (payload, manifest)
 
 
-def _exchange_directories(source_directory, replacement_directory):
+def _exchange_directories(source_directory: pathlib.Path, replacement_directory: pathlib.Path) -> None:
     """Use the existing Linux directory-exchange primitive from SECS bootstrap."""
     libc = ctypes.CDLL(None, use_errno=True)
     exchange = libc.renameat2
@@ -673,11 +674,11 @@ def begin_setup(root: pathlib.Path, archive: pathlib.Path | None = None) -> path
     except BaseException as primary:
         try:
             complete_run(store, run, {"phase": "input capture", "exit_status": 1}, "failure")
-        except BaseException as publication:
+        except BaseException as publication:  # ruffer: ignore[ruff-BLE001] -- Keep the original operation and failure-publication errors together.
             raise BaseExceptionGroup(
                 "Host setup input capture and failure publication both failed",
                 [primary, publication]
-            )
+            ) from None
 
         raise
 
@@ -761,11 +762,11 @@ def begin_update(root: pathlib.Path, version: str, *, kind: Literal["hub", "tool
     except BaseException as primary:
         try:
             complete_run(root, run, {"phase": "selector capture", "exit_status": 1}, "failure")
-        except BaseException as publication:
+        except BaseException as publication:  # ruffer: ignore[ruff-BLE001] -- Keep the original operation and failure-publication errors together.
             raise BaseExceptionGroup(
                 "Release selector capture and failure publication both failed",
                 [primary, publication]
-            )
+            ) from None
 
         raise
 
@@ -774,8 +775,6 @@ def begin_update(root: pathlib.Path, version: str, *, kind: Literal["hub", "tool
 
 def _publish_setup(*, store: pathlib.Path, run: pathlib.Path, pin: ReleasePin, stage: pathlib.Path | None) -> bool:
     """Serialize the short installation commit and its actual result."""
-    from acquisition_tool.context import publish_directory
-
     source = store / "releases" / pin["archive_sha256"]
 
     with directory_lease(source.parent, exclusive=True, blocking=True):
@@ -952,8 +951,11 @@ def finish_update(run: pathlib.Path, status: int) -> pathlib.Path:
 
         try:
             failed_run = complete_run(root, run, facts, "failure")
-        except BaseException as publication:
-            raise BaseExceptionGroup("Release adoption and failure publication both failed", [primary, publication])
+        except BaseException as publication:  # ruffer: ignore[ruff-BLE001] -- Keep the original operation and failure-publication errors together.
+            raise BaseExceptionGroup(
+                "Release adoption and failure publication both failed",
+                [primary, publication]
+            ) from None
 
         primary.add_note(f"Release update record: {failed_run}.")
 
@@ -965,18 +967,66 @@ def finish_update(run: pathlib.Path, status: int) -> pathlib.Path:
 
 
 def remove_release(digest: str) -> None:
-    """Remove one explicit release only while no command borrows its inode."""
+    """Detach an unused release atomically before reclaiming its private tree."""
 
     if not is_checksum(digest):
         raise ValueError("Cannot remove shared tools: supply the release archive's 64-character SHA-256.")
 
-    releases = host_directory() / "releases"
+    release_store = host_directory()
+    source_owner = pathlib.Path(__file__).resolve().parents[1]
+    (source_manifest, _source_manifest_bytes) = _source_manifest(source_owner, expected_manifest_sha256=None)
 
-    with directory_lease(releases, exclusive=True, blocking=True):
-        source = releases / digest
+    removal_run = allocate_run(
+        release_store,
+        "remove",
+        {
+            "profile": "release",
+            "engine": "host",
+            "revision": source_manifest["source_revision"],
+            "dependencies": [],
+        },
+        "result.json",
+    )
 
-        with directory_lease(source, exclusive=True):
-            shutil.rmtree(source)
+    canonical_release = release_store / "releases" / digest
+    retired_release = removal_run / "inputs/retired-release"
+    removal_facts = {"release": digest, "detach_confirmed": False, "cleanup_confirmed": False}
+
+    try:
+        # Run publication never nests its lock inside these release leases.
+        # Detaching first keeps interrupted deletion out of the public cache.
+        with (
+            directory_lease(canonical_release.parent, exclusive=True, blocking=True),
+            directory_lease(canonical_release, exclusive=True),
+        ):
+            try:
+                publish_directory(canonical_release, retired_release)
+            except BaseException:
+                # The native rename may finish before parent fsync fails.
+                removal_facts["detach_confirmed"] = retired_release.exists() and not canonical_release.exists()
+
+                raise
+
+            removal_facts["detach_confirmed"] = True
+
+            shutil.rmtree(retired_release)
+            removal_facts["cleanup_confirmed"] = True
+    except BaseException as removal_error:
+        if removal_facts["detach_confirmed"] and not retired_release.exists():
+            removal_facts["cleanup_confirmed"] = True
+
+        try:
+            failed_run = complete_run(release_store, removal_run, removal_facts | {"exit_status": 1}, "failure")
+        except BaseException as record_error:  # ruffer: ignore[ruff-BLE001] -- Keep both causes.
+            raise BaseExceptionGroup(
+                "Release removal and failure publication both failed",
+                [removal_error, record_error]
+            ) from None
+
+        removal_error.add_note(f"Release removal record: {failed_run}.")
+        raise
+
+    complete_run(release_store, removal_run, removal_facts | {"exit_status": 0}, "success")
 
 
 def _publish_hub(*, root: pathlib.Path, run: pathlib.Path, source: pathlib.Path, pin: ReleasePin) -> bool:
@@ -1054,8 +1104,6 @@ def _publish_hub(*, root: pathlib.Path, run: pathlib.Path, source: pathlib.Path,
     if replace_existing:
         _exchange_directories(destination, stage)
     else:
-        from acquisition_tool.context import publish_directory
-
         publish_directory(stage, destination)
 
     return selector_changed
@@ -1084,11 +1132,11 @@ def refresh_bootstrap(root: pathlib.Path) -> pathlib.Path:
         except BaseException as primary:
             try:
                 failed = complete_run(root, run, {"hub": pin, "exit_status": 1}, "failure")
-            except BaseException as publication:
+            except BaseException as publication:  # ruffer: ignore[ruff-BLE001] -- Keep the original operation and failure-publication errors together.
                 raise BaseExceptionGroup(
                     "Bootstrap generation and failure publication both failed",
                     [primary, publication]
-                )
+                ) from None
 
             primary.add_note(f"Bootstrap generation failed; retained record: {failed}.")
             raise

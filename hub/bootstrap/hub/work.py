@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -59,23 +60,26 @@ def run_lock(checkout_root: Path) -> Iterator[Path]:
 
 def write_record(record_path: Path, record_value: object) -> None:
     """Atomically replace JSON and clean this write's temporary on failure."""
-    pending_path = record_path.with_suffix(record_path.suffix + '.pending')
 
-    # Exclusive creation distinguishes this call's temporary from a stale
-    # sibling that must remain available for diagnosis.
-    record_stream = pending_path.open('x')
+    with tempfile.NamedTemporaryFile(
+        mode='w',
+        dir=record_path.parent,
+        prefix=f'.{record_path.name}.',
+        suffix='.pending',
+        delete=False,
+    ) as record_stream:
+        temporary_path = Path(record_stream.name)
 
-    try:
-        with record_stream:
+        try:
             os.fchmod(record_stream.fileno(), 0o600)
             json.dump(record_value, record_stream, sort_keys=True)
             record_stream.write('\n')
             record_stream.flush()
             os.fsync(record_stream.fileno())
-            pending_path.replace(record_path)
-    except BaseException:
-        pending_path.unlink(missing_ok=True)
-        raise
+            temporary_path.replace(record_path)
+        except BaseException:
+            temporary_path.unlink(missing_ok=True)
+            raise
 
 
 def read_record(record_path: Path) -> Any:  # ruffer: ignore[ruff-ANN401] -- Producers own JSON schemas.
@@ -270,7 +274,7 @@ def allocate_run(
     request_facts: dict[str, Any],
     output_name: str,  # ruffer: ignore[same-type-keyword-only] -- Published positional API.
 ) -> Path:
-    """Capture the request before effects; the existing operation owns retirement."""
+    """Capture the request in an owner-only run before any operation effects."""
 
     if not (
         (re.fullmatch(r'[a-z][a-z0-9-]*', operation_name) is not None) and
@@ -292,10 +296,13 @@ def allocate_run(
         run_directory = run_parent / (run_name + '.in-progress')
         captured_request = request_facts | {'operation': operation_name, 'output': output_name}
 
-        run_directory.mkdir(mode=0o755)
-        (run_directory / 'inputs').mkdir(mode=0o755)
-        (run_directory / 'logs').mkdir(mode=0o700)
-        write_record(run_directory / 'inputs/request.json', captured_request)
+        with tempfile.TemporaryDirectory(prefix='.run-stage-', dir=run_parent) as staging_directory:
+            staged_run = Path(staging_directory)
+
+            (staged_run / 'inputs').mkdir(mode=0o755)
+            (staged_run / 'logs').mkdir(mode=0o700)
+            write_record(staged_run / 'inputs/request.json', captured_request)
+            staged_run.rename(run_directory)
 
     return run_directory
 
