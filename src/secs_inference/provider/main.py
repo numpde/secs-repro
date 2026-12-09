@@ -146,7 +146,6 @@ def capture_startup(config_path):
             config,
             hello=replace(
                 config.hello,
-                mock_runner=True,
                 display_name="SECS (mock runner)",
                 provider_description="MOCK RUNNER: no model or scientific analysis is run.",
             ),
@@ -156,7 +155,6 @@ def capture_startup(config_path):
             config,
             hello=replace(
                 config.hello,
-                mock_index=True,
                 display_name="SECS (mock index)",
                 provider_description="MOCK INDEX: eight starting molecules; not a full scientific search.",
             ),
