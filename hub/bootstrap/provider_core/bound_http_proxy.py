@@ -192,8 +192,18 @@ def _query_ipv4(
         resolver.connect((server, dns_adapter.PORT))
         resolver.settimeout(_remaining(query_deadline, "DNS query"))
         resolver.send(dns_query)
-        resolver.settimeout(_remaining(query_deadline, "DNS query"))
-        response = resolver.recv(65535)
+
+        # UDP loss can affect either datagram. Leave half the existing budget
+        # for one retransmission on this same route and DNS transaction.
+        resolver.settimeout(_remaining(query_deadline, "DNS query") / 2)
+
+        try:
+            dns_response = resolver.recv(65535)
+        except TimeoutError:
+            resolver.settimeout(_remaining(query_deadline, "DNS query"))
+            resolver.send(dns_query)
+            resolver.settimeout(_remaining(query_deadline, "DNS query"))
+            dns_response = resolver.recv(65535)
 
         # Native timeouts bound the wait, but a late successful return must
         # also fail admission. This closes the inherited upstream deadline gap.
@@ -201,7 +211,7 @@ def _query_ipv4(
         _remaining(query_deadline, "DNS query")
 
     # Sixteen pointer hops is the existing local decoder work cap, not a DNS rule.
-    return dns.read_ipv4_response(response, hostname=host, transaction=transaction, max_pointer_depth=16)
+    return dns.read_ipv4_response(dns_response, hostname=host, transaction=transaction, max_pointer_depth=16)
 
 
 def resolve_ipv4_bound(
