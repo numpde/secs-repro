@@ -13,8 +13,6 @@ networkless worker namespace. The acquisition launcher owns isolation/lifetime.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator
-from contextlib import contextmanager
 import ipaddress
 import logging
 import os
@@ -28,16 +26,21 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from http import HTTPStatus
-from typing import LiteralString
+from typing import TYPE_CHECKING, LiteralString
 
-from provider_core.adapters import dns as dns_adapter, http_proxy
+from provider_core.adapters import dns as dns_adapter
+from provider_core.adapters import http_proxy
 from provider_core.container_guard import require_container
 from provider_core.diagnostic_text import DEFAULT_LOG_LEVEL, OperatorNote, configure_logging
 from provider_core.type_requirements import require_type
 from provider_core.validation.upstream import dns
 from provider_core.validation.upstream.host_resolver import nameserver_tokens
 from provider_core.validation.upstream.http_proxy import header_end
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
 
 # Header admission owns this fixed byte ceiling independently of coalesced body
 # bytes; changing it would alter the bounded acquisition protocol.
@@ -75,7 +78,8 @@ class ProxyResolutionFailed(OSError):
     """Safe owned DNS reason; native query failures remain private evidence."""
 
     # silent-defaults: allow-contract -- Missing resolver configuration has no native query failures; failed queries supply their original exceptions.
-    def __init__(self, message: LiteralString, failures=()):
+    def __init__(self, message: LiteralString, failures: Iterable[BaseException] = ()) -> None:
+        """Retain native query causes separately from safe resolver notes."""
         super().__init__(OperatorNote(message))
         self.failures = tuple(failures)
 
@@ -84,14 +88,14 @@ class ProxyResolutionDeadline(ProxyResolutionFailed, TimeoutError):
     """DNS aggregate expiry retains earlier causes and the timeout contract."""
 
 
-def _remaining(deadline: float, operation: str) -> float:
+def _remaining(deadline: float, operation_name: str) -> float:
     """Return seconds left in one absolute budget, rejecting completed deadlines."""
-    remaining = deadline - time.monotonic()
+    seconds_remaining = deadline - time.monotonic()
 
-    if remaining <= 0:
-        raise TimeoutError(f"Cannot complete proxy {operation = }: its deadline elapsed.")
+    if seconds_remaining <= 0:
+        raise TimeoutError(f"Cannot complete proxy operation = {operation_name!r}: its deadline elapsed.")
 
-    return remaining
+    return seconds_remaining
 
 
 def receive_headers(client: socket.socket, *, deadline: float | None = None) -> tuple[bytes, bytes]:
@@ -112,14 +116,14 @@ def receive_headers(client: socket.socket, *, deadline: float | None = None) -> 
         # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L54-L56
         client.settimeout(_remaining(deadline, "header read"))
 
-        chunk = client.recv(8192)
+        header_fragment = client.recv(8192)
 
         _remaining(deadline, "header read")
 
-        if not (chunk):
-            raise ConnectionError(f"{len(chunk)=} should be positive before request headers are complete")
+        if not (header_fragment):
+            raise ConnectionError(f"len(chunk)={len(header_fragment)} should be positive before request headers are complete")
 
-        request_buffer.extend(chunk)
+        request_buffer.extend(header_fragment)
 
         header_end_offset = header_end(request_buffer)
 
@@ -152,19 +156,19 @@ def _dns_servers(resolver_file: pathlib.Path | None = None, *, interface: str) -
         except OSError:
             continue
 
-        servers = []
+        configured_servers = []
 
         for resolver_token in nameserver_tokens(resolver_text):
             try:
-                address = ipaddress.ip_address(resolver_token)
+                resolver_address = ipaddress.ip_address(resolver_token)
             except ValueError:
                 continue
 
-            if (address.version == 4) and ((interface == "system") or (not address.is_loopback)):
-                servers.append(str(address))
+            if (resolver_address.version == 4) and ((interface == "system") or (not resolver_address.is_loopback)):
+                configured_servers.append(str(resolver_address))
 
-        if servers:
-            return tuple(dict.fromkeys(servers))
+        if configured_servers:
+            return tuple(dict.fromkeys(configured_servers))
 
     raise ProxyResolutionFailed("Cannot resolve proxy destination: no usable IPv4 DNS server is configured for the selected route.")
 
@@ -184,26 +188,30 @@ def _query_ipv4(
     transaction = secrets.randbits(16)
     dns_query = dns_adapter.ipv4_query(host, transaction)
 
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as resolver:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as dns_socket:
         if interface != "system":
-            resolver.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b"\0")
+            dns_socket.setsockopt(
+                socket.SOL_SOCKET,
+                socket.SO_BINDTODEVICE,
+                interface.encode() + b"\0",
+            )
 
-        resolver.settimeout(_remaining(query_deadline, "DNS query"))
-        resolver.connect((server, dns_adapter.PORT))
-        resolver.settimeout(_remaining(query_deadline, "DNS query"))
-        resolver.send(dns_query)
+        dns_socket.settimeout(_remaining(query_deadline, "DNS query"))
+        dns_socket.connect((server, dns_adapter.PORT))
+        dns_socket.settimeout(_remaining(query_deadline, "DNS query"))
+        dns_socket.send(dns_query)
 
         # UDP loss can affect either datagram. Leave half the existing budget
         # for one retransmission on this same route and DNS transaction.
-        resolver.settimeout(_remaining(query_deadline, "DNS query") / 2)
+        dns_socket.settimeout(_remaining(query_deadline, "DNS query") / 2)
 
         try:
-            dns_response = resolver.recv(65535)
+            dns_response = dns_socket.recv(65535)
         except TimeoutError:
-            resolver.settimeout(_remaining(query_deadline, "DNS query"))
-            resolver.send(dns_query)
-            resolver.settimeout(_remaining(query_deadline, "DNS query"))
-            dns_response = resolver.recv(65535)
+            dns_socket.settimeout(_remaining(query_deadline, "DNS query"))
+            dns_socket.send(dns_query)
+            dns_socket.settimeout(_remaining(query_deadline, "DNS query"))
+            dns_response = dns_socket.recv(65535)
 
         # Native timeouts bound the wait, but a late successful return must
         # also fail admission. This closes the inherited upstream deadline gap.
@@ -230,66 +238,74 @@ def resolve_ipv4_bound(
         pass
 
     normalized_host = dns.normalize_dns_name(host)
-    errors = []
-    failures = []
+    resolver_messages: list[str] = []
+    query_failures: list[BaseException] = []
 
-    for server in _dns_servers(interface=interface) if dns_servers is None else dns_servers:
+    for configured_server in _dns_servers(interface=interface) if dns_servers is None else dns_servers:
         try:
-            server = str(ipaddress.IPv4Address(server))
-        except (TypeError, ValueError) as cause:
-            raise ProxyResolutionFailed("Configured DNS server must be a literal IPv4 address.") from cause
+            dns_server = str(ipaddress.IPv4Address(configured_server))
+        except (TypeError, ValueError) as invalid_server:
+            raise ProxyResolutionFailed("Configured DNS server must be a literal IPv4 address.") from invalid_server
 
         try:
             _remaining(deadline, "DNS resolution")
-        except TimeoutError as expired:
+        except TimeoutError as deadline_failure:
             raise ProxyResolutionDeadline(
                 "Cannot resolve proxy destination: the shared DNS deadline elapsed.",
-                (*failures, expired)
-            ) from expired
+                (*query_failures, deadline_failure),
+            ) from deadline_failure
 
         try:
             current_dns_name = normalized_host
-            visited = set()
+            visited_dns_names: set[str] = set()
 
             for _ in range(16):
-                if current_dns_name in visited:
-                    alias_hop_count = len(visited)
+                if current_dns_name in visited_dns_names:
+                    alias_hop_count = len(visited_dns_names)
 
                     raise dns.DNSResponseRejected(f"DNS alias chain repeats a name after {alias_hop_count=}.")
 
-                visited.add(current_dns_name)
-                (addresses, aliases) = _query_ipv4(current_dns_name, server, interface, deadline=deadline)
+                visited_dns_names.add(current_dns_name)
 
-                if current_dns_name in addresses:
-                    return tuple(addresses[current_dns_name])
+                (ipv4_addresses, dns_aliases) = _query_ipv4(
+                    current_dns_name,
+                    dns_server,
+                    interface,
+                    deadline=deadline,
+                )
 
-                if current_dns_name not in aliases:
+                if current_dns_name in ipv4_addresses:
+                    return tuple(ipv4_addresses[current_dns_name])
+
+                if current_dns_name not in dns_aliases:
                     break
 
-                current_dns_name = aliases[current_dns_name]
+                current_dns_name = dns_aliases[current_dns_name]
 
-            errors.append(f"{server = }: response contains no requested IPv4 address")
-        except (OSError, UnicodeError, ValueError) as error:
-            query_error_type = type(error).__name__
+            resolver_messages.append(f"server = {dns_server!r}: response contains no requested IPv4 address")
+        except (OSError, UnicodeError, ValueError) as query_failure:
+            query_error_type = type(query_failure).__name__
 
-            errors.append(f"{server=}: {query_error_type=}")
-            failures.append(error)
+            resolver_messages.append(f"server={dns_server!r}: query_error_type={query_error_type!r}")
+            query_failures.append(query_failure)
 
     # silent-defaults: allow-contract -- Distinguish failed DNS queries from completed replies containing no IPv4 address; neither outcome selects another route.
-    reason = (
-        "the configured DNS queries failed" if failures else "the configured resolvers did not return an IPv4 address"
+    failure_reason = (
+        "the configured DNS queries failed"
+        if query_failures
+        else "the configured resolvers did not return an IPv4 address"
     )
 
-    failure = ProxyResolutionFailed(
-        f"Cannot resolve proxy destination on the selected interface: {reason = }.",
-        failures
+    resolution_error = ProxyResolutionFailed(
+        f"Cannot resolve proxy destination on the selected interface: reason = {failure_reason!r}.",
+        query_failures,
     )
 
     # Notes are part of ordinary tracebacks. Preserve original query failures
     # separately; only resolver identities and code-owned summaries belong here.
-    failure.add_note(OperatorNote("; ".join(errors)))
+    resolution_error.add_note(OperatorNote("; ".join(resolver_messages)))
 
-    raise failure
+    raise resolution_error
 
 
 def connect_bound(host: str, port: int, interface: str, *, dns_servers: tuple[str, ...] | None = None) -> socket.socket:
@@ -298,32 +314,41 @@ def connect_bound(host: str, port: int, interface: str, *, dns_servers: tuple[st
     deadline = time.monotonic() + CONNECT_SECONDS
     last_error: OSError | None = None
 
-    for address in resolve_ipv4_bound(host, interface, deadline=deadline, dns_servers=dns_servers):
+    for resolved_address in resolve_ipv4_bound(
+        host,
+        interface,
+        deadline=deadline,
+        dns_servers=dns_servers,
+    ):
         _remaining(deadline, "connection")
-        outbound = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        outbound_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
         try:
             if interface != "system":
-                outbound.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b"\0")
+                outbound_socket.setsockopt(
+                    socket.SOL_SOCKET,
+                    socket.SO_BINDTODEVICE,
+                    interface.encode() + b"\0",
+                )
 
-            outbound.settimeout(_remaining(deadline, "connection"))
-            outbound.connect((address, port))
+            outbound_socket.settimeout(_remaining(deadline, "connection"))
+            outbound_socket.connect((resolved_address, port))
 
             # A late successful connect still owns an open socket; reject it
             # inside this try so the existing failure path closes the socket.
             # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L267-L272
             _remaining(deadline, "connection")
 
-            return outbound
-        except OSError as error:
-            last_error = error
+            return outbound_socket
+        except OSError as connection_error:
+            last_error = connection_error
 
-            outbound.close()
+            outbound_socket.close()
 
     raise last_error or OSError("Cannot connect proxy destination: DNS returned no IPv4 address.")
 
 
-def log_failure(operation, error):
+def log_failure(operation: str, error: BaseException) -> None:
     """Pass the original failure to the process's credential-scrubbing formatter."""
     logging.getLogger("provider_core.proxy").error("%s failed", operation, exc_info=error)
 
@@ -331,51 +356,54 @@ def log_failure(operation, error):
 def relay(left: socket.socket, right: socket.socket) -> None:
     """Preserve TCP half-closes within the 120-second forwarding inactivity budget."""
 
-    readers = [left, right]
+    open_readers = [left, right]
     deadline = time.monotonic() + RELAY_IDLE_SECONDS
 
-    while readers:
-        (readable, _, _) = select.select(readers, (), (), _remaining(deadline, "relay"))
+    while open_readers:
+        (ready_readers, _, _) = select.select(open_readers, (), (), _remaining(deadline, "relay"))
 
-        if not (readable):
-            raise TimeoutError(f"{len(readable)=} should be positive within {RELAY_IDLE_SECONDS=}")
+        if not (ready_readers):
+            raise TimeoutError(f"len(readable)={len(ready_readers)} should be positive within RELAY_IDLE_SECONDS={RELAY_IDLE_SECONDS}")
 
-        for source in readable:
-            if source is left:
-                destination = right
-                direction = "client-to-upstream"
+        for source_socket in ready_readers:
+            if source_socket is left:
+                destination_socket = right
+                transfer_direction = "client-to-upstream"
             else:
-                destination = left
-                direction = "upstream-to-client"
+                destination_socket = left
+                transfer_direction = "upstream-to-client"
 
-            operation = "read bytes"
+            relay_action = "read bytes"
 
             try:
-                source.settimeout(_remaining(deadline, "relay read"))
-                relay_chunk = source.recv(BUFFER_BYTES)
+                source_socket.settimeout(_remaining(deadline, "relay read"))
+                relay_payload = source_socket.recv(BUFFER_BYTES)
 
-                if not relay_chunk:
+                if not relay_payload:
                     # EOF closes only this direction; the reverse direction
                     # can still carry a response to a completed client upload.
-                    readers.remove(source)
+                    open_readers.remove(source_socket)
 
-                    operation = "half-close the destination after source EOF"
+                    relay_action = "half-close the destination after source EOF"
 
-                    destination.shutdown(socket.SHUT_WR)
+                    destination_socket.shutdown(socket.SHUT_WR)
                     continue
 
-                operation = f"write {len(relay_chunk) = }"
+                relay_action = f"write len(relay_chunk) = {len(relay_payload)}"
 
                 # select does not guarantee that a later write cannot stall.
-                destination.settimeout(_remaining(deadline, "relay write"))
+                destination_socket.settimeout(_remaining(deadline, "relay write"))
 
-                destination.sendall(relay_chunk)
-            except OSError as error:
+                destination_socket.sendall(relay_payload)
+            except OSError as socket_error:
                 # Keep the native exception and its traceback. The relay knows
                 # direction and operation, but cannot infer HTTP acceptance
                 # from encrypted bytes or claim a failed write delivered none.
-                error.add_note(
-                    OperatorNote(f"Proxy relay {direction = }: could not {operation = }; delivery may be partial.")
+                socket_error.add_note(
+                    OperatorNote(
+                        f"Proxy relay direction = {transfer_direction!r}: could not "
+                        f"operation = {relay_action!r}; delivery may be partial."
+                    )
                 )
 
                 raise
@@ -389,28 +417,35 @@ def relay(left: socket.socket, right: socket.socket) -> None:
 
 
 class ProxyHandler(socketserver.BaseRequestHandler):
-    def destination(self, header):
-        """Acquisition accepts CONNECT and absolute HTTP destinations."""
+    """Admit one request and relay it through the bound upstream socket."""
+
+    def destination(self, header: bytes) -> tuple[str, str, int, bytes]:
+        """Acquire the request's CONNECT or absolute HTTP destination."""
 
         return http_proxy.parse_destination(header)
 
-    def connect(self, host, port):
+    def connect(self, host: str, port: int) -> socket.socket:
         """Acquire the admitted destination through this listener's device."""
 
-        return connect_bound(host, port, self.server.outbound_interface, dns_servers=self.server.dns_servers)
+        return connect_bound(
+            host,
+            port,
+            self.server.outbound_interface,
+            dns_servers=self.server.dns_servers,
+        )
 
-    def admission_reply(self, _error):
+    def admission_reply(self, _error: BaseException) -> bytes:
         """Keep the acquisition listener's existing fixed failure response."""
 
         return http_proxy.closing_response(HTTPStatus.BAD_GATEWAY)
 
-    def report_failure(self, phase, error):
+    def report_failure(self, phase: str, error: BaseException) -> None:
         """Report the original cause; the log formatter scrubs credentials."""
         log_failure(f"Proxy {phase = }", error)
 
         if isinstance(error, ProxyResolutionFailed):
-            for failure in error.failures:
-                log_failure("Proxy DNS query", failure)
+            for query_failure in error.failures:
+                log_failure("Proxy DNS query", query_failure)
 
     def handle(self) -> None:
         """Forward one request without dumping its headers or payload.
@@ -421,72 +456,79 @@ class ProxyHandler(socketserver.BaseRequestHandler):
 
         Forwarding gives both peer sockets a fresh bounded write timeout.
         """
-        phase = "request admission"
+        failure_stage = "request admission"
 
         try:
-            (header, remainder) = receive_headers(self.request)
-            (method, host, port, forwarded_header) = self.destination(header)
+            (request_header, initial_upstream_bytes) = receive_headers(self.request)
 
-            with self.connect(host, port) as outbound:
+            (request_method, destination_hostname, destination_port, forwarded_header) = self.destination(
+                request_header
+            )
+
+            with self.connect(destination_hostname, destination_port) as upstream_socket:
                 # sendall may fail after writing a prefix; mark the phase before
                 # the first HTTP header or CONNECT-success write is attempted.
                 # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/repository_checks/test_image_build_proxy.py#L296
-                phase = "forwarding"
+                failure_stage = "forwarding"
 
                 # Header admission leaves its remaining timeout on this client
                 # socket; reset it so forwarding gets a fresh write budget.
                 # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L312-L315
                 self.request.settimeout(RELAY_IDLE_SECONDS)
 
-                outbound.settimeout(RELAY_IDLE_SECONDS)
+                upstream_socket.settimeout(RELAY_IDLE_SECONDS)
 
-                if method == "CONNECT":
-                    phase = "forwarding CONNECT acknowledgement to client"
+                if request_method == "CONNECT":
+                    failure_stage = "forwarding CONNECT acknowledgement to client"
 
                     self.request.sendall(http_proxy.CONNECT_ESTABLISHED_RESPONSE)
                 else:
-                    phase = "forwarding request headers to upstream"
+                    failure_stage = "forwarding request headers to upstream"
 
-                    outbound.sendall(forwarded_header)
+                    upstream_socket.sendall(forwarded_header)
 
-                if remainder:
-                    phase = "forwarding initial bytes to upstream"
+                if initial_upstream_bytes:
+                    failure_stage = "forwarding initial bytes to upstream"
 
-                    outbound.sendall(remainder)
+                    upstream_socket.sendall(initial_upstream_bytes)
 
-                phase = "forwarding tunnel bytes"
+                failure_stage = "forwarding tunnel bytes"
 
-                relay(self.request, outbound)
-        except (ConnectionError, OSError, UnicodeError, ValueError) as error:
-            if phase == "request admission":
+                relay(self.request, upstream_socket)
+        except (ConnectionError, OSError, UnicodeError, ValueError) as cause:
+            if failure_stage == "request admission":
                 try:
                     self.request.settimeout(1)
-                    self.request.sendall(self.admission_reply(error))
-                except OSError as reply_error:
-                    log_failure("Proxy admission failure reply", reply_error)
+                    self.request.sendall(self.admission_reply(cause))
+                except OSError as reply_failure:
+                    log_failure("Proxy admission failure reply", reply_failure)
 
-            self.report_failure(phase, error)
+            self.report_failure(failure_stage, cause)
 
 
 class ConnectionAdmission:
-    """Bound active connections while allowing the owner to change the limit."""
+    """Reserve a bounded number of concurrent connection workers."""
 
     def __init__(self, max_connections: int) -> None:
+        """Start with a validated positive connection limit."""
         self._lock = threading.Lock()
         self._active_connection_count = 0
 
         self.set_limit(max_connections)
 
     def set_limit(self, max_connections: int) -> None:
+        """Change the limit without revoking already reserved workers."""
         require_type(max_connections, int)
 
-        if not (max_connections > 0):
+        if max_connections <= 0:
             raise ValueError(f"{max_connections=} should be positive")
 
         with self._lock:
             self._connection_limit = max_connections
 
     def acquire(self) -> bool:
+        """Reserve a slot unless the active worker limit has been reached."""
+
         with self._lock:
             if self._active_connection_count >= self._connection_limit:
                 return False
@@ -496,10 +538,14 @@ class ConnectionAdmission:
             return True
 
     def load(self) -> tuple[int, int]:
+        """Return active and configured counts from one locked observation."""
+
         with self._lock:
             return (self._active_connection_count, self._connection_limit)
 
     def release(self) -> None:
+        """Release one reserved worker slot."""
+
         with self._lock:
             if self._active_connection_count == 0:
                 raise RuntimeError(f"{self._active_connection_count=} should be positive")
@@ -514,8 +560,14 @@ class ProxyServer(socketserver.ThreadingTCPServer):
     daemon_threads = True
     request_handler = ProxyHandler
 
-    def __init__(self, address: tuple[str, int], interface: str, *, dns_servers=None):
-        """Own the selected device and the bounded worker slots for this listener."""
+    def __init__(
+        self,
+        address: tuple[str, int],
+        interface: str,
+        *,
+        dns_servers: tuple[str, ...] | None = None,
+    ) -> None:
+        """Own the selected device and bounded worker slots for this listener."""
         self.outbound_interface = interface
         self.dns_servers = dns_servers
         self._slots = ConnectionAdmission(MAX_CONNECTIONS)
@@ -535,8 +587,12 @@ class ProxyServer(socketserver.ThreadingTCPServer):
 
         self.start_reserved_request(request, client_address)
 
-    def start_reserved_request(self, request: socket.socket, client_address: tuple[str, int] | str | bytes) -> None:
-        """Transfer an already reserved slot to a worker, or release it on failure."""
+    def start_reserved_request(
+        self,
+        request: socket.socket,
+        client_address: tuple[str, int] | str | bytes,
+    ) -> None:
+        """Transfer a reserved slot to a worker, or release it on start failure."""
 
         try:
             super().process_request(request, client_address)
@@ -545,7 +601,7 @@ class ProxyServer(socketserver.ThreadingTCPServer):
             raise
 
     def process_request_thread(self, request: socket.socket, client_address: tuple[str, int]) -> None:
-        """Release the worker's slot after success, request failure or cleanup."""
+        """Release the worker's slot after success, failure or cleanup."""
 
         try:
             super().process_request_thread(request, client_address)
@@ -558,14 +614,23 @@ class ProxyServer(socketserver.ThreadingTCPServer):
 
 
 class UnixProxyServer(ProxyServer):
-    """Serve the same destination proxy through a caller-owned private socket."""
+    """Serve the destination proxy through a caller-owned private socket."""
 
     address_family = socket.AF_UNIX
 
-    def __init__(self, address: pathlib.Path, interface: str, *, dns_servers=None):
+    def __init__(
+        self,
+        address: pathlib.Path,
+        interface: str,
+        *,
+        dns_servers: tuple[str, ...] | None = None,
+    ) -> None:
+        """Bind an exclusive Unix socket on the selected outbound device."""
         super().__init__(str(address), interface, dns_servers=dns_servers)
 
-    def server_bind(self):
+    def server_bind(self) -> None:
+        """Bind without replacing an existing path, then restrict socket access."""
+
         # Never unlink an existing path. The launcher owns the private parent
         # and removes it only after every container borrower has retired.
         super().server_bind()
@@ -576,34 +641,36 @@ class UnixProxyServer(ProxyServer):
 class UnixRelayHandler(socketserver.BaseRequestHandler):
     """Forward bytes to the Unix gateway, with no IP destination fallback."""
 
-    def handle(self):
-        phase = "gateway connection"
+    def handle(self) -> None:
+        """Connect to the gateway and relay until either direction closes."""
+        failure_stage = "gateway connection"
 
         try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gateway:
-                gateway.settimeout(CONNECT_SECONDS)
-                gateway.connect(self.server.gateway_socket)
-                phase = "forwarding"
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gateway_socket:
+                gateway_socket.settimeout(CONNECT_SECONDS)
+                gateway_socket.connect(self.server.gateway_socket)
+                failure_stage = "forwarding"
 
-                relay(self.request, gateway)
-        except OSError as error:
-            if phase == "gateway connection":
+                relay(self.request, gateway_socket)
+        except OSError as cause:
+            if failure_stage == "gateway connection":
                 try:
                     self.request.settimeout(1)
 
                     self.request.sendall(http_proxy.closing_response(HTTPStatus.BAD_GATEWAY))
-                except OSError as reply_error:
-                    log_failure("Proxy relay admission failure reply", reply_error)
+                except OSError as reply_failure:
+                    log_failure("Proxy relay admission failure reply", reply_failure)
 
-            log_failure(f"Proxy relay {phase = }", error)
+            log_failure(f"Proxy relay phase = {failure_stage!r}", cause)
 
 
 class UnixRelayServer(ProxyServer):
-    """Bound loopback TCP workers and carry their proxy traffic over Unix."""
+    """Bound loopback workers and carry their proxy traffic over Unix."""
 
     request_handler = UnixRelayHandler
 
-    def __init__(self, address: tuple[str, int], gateway_socket: pathlib.Path):
+    def __init__(self, address: tuple[str, int], gateway_socket: pathlib.Path) -> None:
+        """Connect the TCP listener to the selected private gateway socket."""
         self.gateway_socket = str(gateway_socket)
 
         super().__init__(address, "system")
@@ -663,46 +730,51 @@ def bound_proxy(interface: str, *, dns_servers: tuple[str, ...]) -> Iterator[int
                 serving_thread.join()
 
 
-def publish_readiness(ready_file, content):
+def publish_readiness(ready_file: pathlib.Path, content: str) -> None:
     """Publish complete private readiness without replacing any prior receipt."""
 
     try:
-        (descriptor, temporary) = tempfile.mkstemp(prefix=".proxy-ready.", dir=ready_file.parent)
+        (staging_descriptor, staging_path) = tempfile.mkstemp(prefix=".proxy-ready.", dir=ready_file.parent)
     except OSError:
         raise SystemExit("Cannot start proxy: a private readiness staging file could not be created.") from None
 
-    published = False
+    readiness_was_published = False
 
     try:
-        with os.fdopen(descriptor, "w", encoding="ascii") as ready:
-            ready.write(content)
+        with os.fdopen(staging_descriptor, "w", encoding="ascii") as staging_file:
+            staging_file.write(content)
 
         # mkstemp creates private bytes. Linking after close publishes
         # only complete content and cannot overwrite a file or symlink.
         # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L398-L410
-        os.link(temporary, ready_file, follow_symlinks=False)
+        os.link(staging_path, ready_file, follow_symlinks=False)
 
-        published = True
-    except OSError as error:
-        error_type = type(error).__name__
+        readiness_was_published = True
+    except OSError as publication_error:
+        failure_type_name = type(publication_error).__name__
 
-        raise SystemExit(f"Cannot start proxy: readiness publication failed ({error_type = }).") from None
+        raise SystemExit(
+            f"Cannot start proxy: readiness publication failed (error_type = {failure_type_name!r})."
+        ) from None
     finally:
         try:
-            pathlib.Path(temporary).unlink()
+            pathlib.Path(staging_path).unlink()
         except OSError:
             # Upstream can report creation failure after link succeeded.
             # The complete receipt remains usable; only private staging-alias
             # cleanup is unconfirmed. Never roll back by a replaceable path.
             # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L406-L410
             # silent-defaults: allow-contract -- Report the observed publication outcome independently of failed temporary-alias cleanup; proof=repository_checks/test_proxy_posture.py::ImageBuildProxyWorkerTests.test_readiness_publication_failure_survives_temporary_cleanup_failure
-            outcome = (
+            readiness_outcome = (
                 "Readiness was published; serving will continue."
-                if published
+                if readiness_was_published
                 else "Readiness publication did not complete."
             )
 
-            sys.stderr.write(f"{outcome = } Cannot confirm temporary readiness cleanup at {temporary = }.\n")
+            sys.stderr.write(
+                f"outcome = {readiness_outcome!r} Cannot confirm temporary readiness cleanup at "
+                f"temporary = {staging_path!r}.\n"
+            )
 
 
 def main() -> None:
@@ -712,89 +784,107 @@ def main() -> None:
     Unix gateway publishes its socket path; a loopback relay publishes its port.
     The launcher grants the worker only the relay's networkless namespace.
     """
-    parser = argparse.ArgumentParser()
+    argument_parser = argparse.ArgumentParser()
 
-    parser.add_argument(
+    argument_parser.add_argument(
         "--log-level",
         choices=tuple(logging.getLevelNamesMapping()),
         default=DEFAULT_LOG_LEVEL,
         help="Severity for this proxy's own logs.",
     )
 
-    upstream = parser.add_mutually_exclusive_group(required=True)
+    egress_source_options = argument_parser.add_mutually_exclusive_group(required=True)
 
-    upstream.add_argument("--interface")
-    upstream.add_argument("--relay-socket", type=pathlib.Path, help="Private Unix gateway for a loopback-only relay.")
-    listener = parser.add_mutually_exclusive_group(required=True)
+    egress_source_options.add_argument("--interface")
 
-    listener.add_argument("--port", type=int, help="Listener port; 0 asks the kernel to choose a free port.")
-
-    listener.add_argument(
-        "--unix-socket",
+    egress_source_options.add_argument(
+        "--relay-socket",
         type=pathlib.Path,
-        help="Private Unix listener; an existing path is never replaced."
+        help="Private Unix gateway for a loopback-only relay.",
     )
 
-    parser.add_argument("--ready-file", type=pathlib.Path, required=True)
+    listener_options = argument_parser.add_mutually_exclusive_group(required=True)
 
-    parser.add_argument(
+    listener_options.add_argument(
+        "--port",
+        type=int,
+        help="Listener port; 0 asks the kernel to choose a free port.",
+    )
+
+    listener_options.add_argument(
+        "--unix-socket",
+        type=pathlib.Path,
+        help="Private Unix listener; an existing path is never replaced.",
+    )
+
+    argument_parser.add_argument("--ready-file", type=pathlib.Path, required=True)
+
+    argument_parser.add_argument(
         "--resolver-file",
         type=pathlib.Path,
         help="Captured DNS configuration; no fallback to host or container resolvers.",
     )
 
-    args = parser.parse_args()
+    command_options = argument_parser.parse_args()
 
-    configure_logging(args.log_level)
+    configure_logging(command_options.log_level)
 
-    if args.relay_socket is not None:
+    if command_options.relay_socket is not None:
         require_container()
 
-        if args.unix_socket is not None:
-            parser.error("--relay-socket requires a TCP --port listener")
+        if command_options.unix_socket is not None:
+            argument_parser.error("--relay-socket requires a TCP --port listener")
 
-        with UnixRelayServer(("127.0.0.1", args.port), args.relay_socket) as server:
+        with UnixRelayServer(("127.0.0.1", command_options.port), command_options.relay_socket) as proxy_server:
             publish_readiness(
-                args.ready_file,
-                f"{server.server_address[1]}\n",  # machine-string: readiness consumers parse the port as a numeric line; debug labels would change the protocol.
+                command_options.ready_file,
+                f"{proxy_server.server_address[1]}\n",  # machine-string: readiness consumers parse the port as a numeric line; debug labels would change the protocol.
             )
 
-            server.serve_forever()
+            proxy_server.serve_forever()
 
         return
 
     try:
-        if args.interface != "system":
-            require_interface(args.interface)
+        if command_options.interface != "system":
+            require_interface(command_options.interface)
 
         dns_servers = None
 
-        if args.resolver_file is not None:
-            dns_servers = _dns_servers(args.resolver_file, interface=args.interface)
-    except (ValueError, OSError) as error:
-        log_failure("Proxy startup admission", error)
+        if command_options.resolver_file is not None:
+            dns_servers = _dns_servers(command_options.resolver_file, interface=command_options.interface)
+    except (ValueError, OSError) as startup_error:
+        log_failure("Proxy startup admission", startup_error)
         raise SystemExit(1) from None
 
     # Prove interface binding before publishing readiness, without any transfer.
-    if args.interface != "system":
-        require_device_binding(args.interface)
+    if command_options.interface != "system":
+        require_device_binding(command_options.interface)
 
-    if args.unix_socket is not None:
-        with UnixProxyServer(args.unix_socket, args.interface, dns_servers=dns_servers) as server:
+    if command_options.unix_socket is not None:
+        with UnixProxyServer(
+            command_options.unix_socket,
+            command_options.interface,
+            dns_servers=dns_servers,
+        ) as proxy_server:
             publish_readiness(
-                args.ready_file,
-                f"{server.server_address}\n",  # machine-string: readiness consumers parse the socket address line; debug labels would change the protocol.
+                command_options.ready_file,
+                f"{proxy_server.server_address}\n",  # machine-string: readiness consumers parse the socket address line; debug labels would change the protocol.
             )
 
-            server.serve_forever()
+            proxy_server.serve_forever()
     else:
-        with ProxyServer(("127.0.0.1", args.port), args.interface, dns_servers=dns_servers) as server:
+        with ProxyServer(
+            ("127.0.0.1", command_options.port),
+            command_options.interface,
+            dns_servers=dns_servers,
+        ) as proxy_server:
             publish_readiness(
-                args.ready_file,
-                f"{server.server_address[1]}\n",  # machine-string: readiness consumers parse the port as a numeric line; debug labels would change the protocol.
+                command_options.ready_file,
+                f"{proxy_server.server_address[1]}\n",  # machine-string: readiness consumers parse the port as a numeric line; debug labels would change the protocol.
             )
 
-            server.serve_forever()
+            proxy_server.serve_forever()
 
 
 if __name__ == "__main__":

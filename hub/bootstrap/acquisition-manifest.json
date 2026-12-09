@@ -78,8 +78,8 @@
     },
     "provider_core/bound_http_proxy.py": {
       "mode": 420,
-      "sha256": "35e68a26584cdcfcb5d8aec932151a52b8585df326d6802b3dcbc489cf4e49e6",
-      "size": 32567
+      "sha256": "9b27d1c8474f59916da670696077c970943ce73e2d75b3936592ca28853f43ed",
+      "size": 36365
     },
     "provider_core/container_guard.py": {
       "mode": 420,
@@ -142,6 +142,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.17.12",
-  "source_revision": "702d17194173317698707badcca33ccbfe953d41"
+  "release_version": "0.17.13",
+  "source_revision": "9e92e0adbfab21e405f8a80ec073180d9d4b4a6f"
 }
