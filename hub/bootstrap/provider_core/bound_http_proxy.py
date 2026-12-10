@@ -26,7 +26,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from http import HTTPStatus
 from typing import TYPE_CHECKING, LiteralString
 
@@ -188,34 +188,48 @@ def _query_ipv4(
     transaction = secrets.randbits(16)
     dns_query = dns_adapter.ipv4_query(host, transaction)
 
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as dns_socket:
-        if interface != "system":
-            dns_socket.setsockopt(
-                socket.SOL_SOCKET,
-                socket.SO_BINDTODEVICE,
-                interface.encode() + b"\0",
-            )
+    with ExitStack() as sockets:
 
-        dns_socket.settimeout(_remaining(query_deadline, "DNS query"))
-        dns_socket.connect((server, dns_adapter.PORT))
-        dns_socket.settimeout(_remaining(query_deadline, "DNS query"))
-        dns_socket.send(dns_query)
+        def send_query() -> socket.socket:
+            _remaining(query_deadline, "DNS query")
+            channel = sockets.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
 
-        # UDP loss can affect either datagram. Leave half the existing budget
-        # for one retransmission on this same route and DNS transaction.
-        dns_socket.settimeout(_remaining(query_deadline, "DNS query") / 2)
+            if interface != "system":
+                channel.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b"\0")
+
+            channel.settimeout(_remaining(query_deadline, "DNS query"))
+            channel.connect((server, dns_adapter.PORT))
+            channel.settimeout(_remaining(query_deadline, "DNS query"))
+            channel.send(dns_query)
+
+            return channel
+
+        initial_socket = send_query()
+
+        initial_socket.settimeout(_remaining(query_deadline, "DNS query") / 2)
 
         try:
-            dns_response = dns_socket.recv(65535)
+            dns_response = initial_socket.recv(65535)
         except TimeoutError:
-            dns_socket.settimeout(_remaining(query_deadline, "DNS query"))
-            dns_socket.send(dns_query)
-            dns_socket.settimeout(_remaining(query_deadline, "DNS query"))
-            dns_response = dns_socket.recv(65535)
+            # Keep the first socket bound until the retry has its own port.
+            # Reusing a filtered source port cannot recover a lost reply.
+            retry_socket = send_query()
 
-        # Native timeouts bound the wait, but a late successful return must
-        # also fail admission. This closes the inherited upstream deadline gap.
-        # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L183-L184
+            (readable, _, _) = select.select(
+                [initial_socket, retry_socket],
+                [],
+                [],
+                _remaining(query_deadline, "DNS query")
+            )
+
+            if not readable:
+                raise TimeoutError("DNS query timed out after one fresh-port retry")
+
+            readable[0].settimeout(_remaining(query_deadline, "DNS query"))
+            dns_response = readable[0].recv(65535)
+
+        # Native timeouts bound the wait; late successful returns still fail
+        # the same absolute budget while both sockets remain owned here.
         _remaining(query_deadline, "DNS query")
 
     # Sixteen pointer hops is the existing local decoder work cap, not a DNS rule.
