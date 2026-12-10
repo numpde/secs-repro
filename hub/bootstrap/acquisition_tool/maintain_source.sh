@@ -18,7 +18,7 @@ case "$operation" in
         # Pass its checkout and complete recipe as data, including newlines.
         [[ $# == 2 ]] || { printf '%s\n' 'Make must supply its checkout and one complete shell recipe.' >&2; exit 2; }
         exec "${python_command[@]}" acquisition_tool.source_update exec \
-            --root "$1" -- /bin/bash -eu -o pipefail -c "$2" ;;
+            --root "$1" -- /bin/bash --norc -eu -o pipefail -c "$2" ;;
     exec|verify|bootstrap-update|remove|clean|finish-setup|finish-update)
         exec "${python_command[@]}" acquisition_tool.source_update "$operation" "$@" ;;
     setup|setup-import|update) ;;
