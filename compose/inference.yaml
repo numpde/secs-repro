@@ -1,6 +1,8 @@
 # Referenced only by execution deployments; Hello-only starts no native host.
 services:
   worker:
+    labels:
+      io.nmr-provider-tools.status: '{"worker":{"path":"/run/runner-status/status.json","role":"secs"}}'
     image: secs-repro/packages-cpu:local
     pull_policy: never
     platform: linux/amd64

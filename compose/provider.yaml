@@ -2,6 +2,8 @@
 # Execution deployments add their own worker and private SDK session grant.
 services:
   provider:
+    labels:
+      io.nmr-provider-tools.status: '{"provider":{"config":"/run/config/provider/provider.toml"}}'
     image: secs-repro/provider:local
     pull_policy: never
     platform: linux/amd64

@@ -6,7 +6,7 @@ dependencies = [
     "typing-inspection==0.4.5",
     "pydantic-core==2.50.4",
     "pydantic==2.14.3",
-    "provider-core==0.17.22",
+    "provider-core==0.17.23",
     "annotated-types==0.8.0",
     "nmr-input[scientific]==0.2.6",
     "aiohappyeyeballs==2.7.1",
@@ -65,7 +65,7 @@ dependencies = [
 # Acceptance tests combine the real reader/model and API handoff in one process.
 # This is a separately resolved complete environment, not an overlay install.
 [dependency-groups]
-input-test = ["provider-core[api]==0.17.22"]
+input-test = ["provider-core[api]==0.17.23"]
 
 [tool.wheelhouse]
 index = "https://pypi.org/simple"
@@ -78,4 +78,4 @@ antlr4-python3-runtime = {wheel = "https://github.com/numpde/chefnmr2-repro/rele
 nmr-input = {page = "https://raw.githubusercontent.com/numpde/nmr-input/8c2530e4f3a453c08d143e518d556a18c52c02d7/simple/nmr-input.html"}
 nmr-diagnostics = {page = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/13546d6b8a9aebccde4607fb6bfc09de562bf564/simple/nmr-diagnostics.html"}
 
-provider-core = {"page" = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/11aa16f1024175293c78618518f9fa1eb271692d/simple/provider-core.html"}
+provider-core = {"page" = "https://raw.githubusercontent.com/numpde/nmr-provider-tools/0f9cf65a725710fe148f8e4192f355c45d99a4aa/simple/provider-core.html"}

@@ -427,7 +427,14 @@ def abandon_run(
             (run_directory != recovery_run) and
             (request_facts['operation'] in ('build', 'deployment')) and
             (request_facts['engine'] == engine_endpoint) and
-            (recovery_request['operation'] == 'reconcile') and
+            (
+                (recovery_request['operation'] == 'reconcile') or
+                (
+                    (request_facts['operation'] == recovery_request['operation'] == 'deployment') and
+                    (request_facts['profile'] == recovery_request['profile']) and
+                    request_facts['profile'].endswith('/up')
+                )
+            ) and
             (recovery_request['engine'] == engine_endpoint) and
             recovery_run.name.endswith('.in-progress')
         ):
