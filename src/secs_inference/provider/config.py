@@ -12,6 +12,8 @@ import tomllib
 from provider_core.configuration import ConfigurationSnapshot
 from provider_core.service_admission import ServiceAdmissionSettings
 from provider_core.diagnostic_reporting import ReportingSettings
+from provider_core.job_service import JobServicePolicy
+from provider_core.policy_defaults import policy_default
 
 from secs_inference.provider.configuration_error import ConfigurationError
 
@@ -55,13 +57,14 @@ class ExecutionConfig:
     max_upload_bytes: int = 128 * 1024 * 1024
     max_total_bytes: int = 256 * 1024 * 1024
     upload_store_use_private_ca: bool = False
+    control_exchange_seconds: float = policy_default("process_host", "control_exchange_seconds")
 
     def __post_init__(self):
         for name in ("upload_store_use_private_ca",):
             if type(getattr(self, name)) is not bool:
                 raise ConfigurationError(t"Execution setting {name=} must be a boolean")
 
-        for name in ("work_seconds", "worker_startup_seconds", "poll_seconds"):
+        for name in ("work_seconds", "worker_startup_seconds", "poll_seconds", "control_exchange_seconds"):
             _require_positive_seconds(getattr(self, name), "execution " + name)
 
         for name in ("max_upload_bytes", "max_total_bytes"):
@@ -105,6 +108,7 @@ class ProviderConfig:
     execution: ExecutionConfig | None = None
     interpretation_seconds: float | None = None
     admission: ServiceAdmissionSettings | None = None
+    job_policy: JobServicePolicy | None = None
 
 
 def decode_provider_config(raw: bytes) -> ProviderConfig:
@@ -123,6 +127,7 @@ def decode_provider_config(raw: bytes) -> ProviderConfig:
 
 def load_provider_config(source) -> ProviderConfig:
     """Acquire the deployment once before constructing SECS resources."""
+
     try:
         captured = ConfigurationSnapshot.load(source)
     except (UnicodeError, tomllib.TOMLDecodeError) as error:
@@ -200,17 +205,48 @@ def provider_config_from_document(document) -> ProviderConfig:
     execution = None
     interpretation_seconds = None
     admission = None
+    job_policy = None
 
     if "execution" in document:
         if "service" not in document:
             raise ConfigurationError("Cannot enable SECS execution without [service] admission settings")
 
-        admission = ServiceAdmissionSettings.from_config(
-            _require_table(document, "service", {"maximum_preparations", "limits"})
+        service = _require_table(
+            document,
+            "service",
+            {"maximum_preparations", "limits", "policy"},
+            {"maximum_terminal_bytes"},
         )
+
+        admission = ServiceAdmissionSettings.from_config(service)
+        policy = service["policy"]
+
+        if type(policy) is not dict:
+            raise ConfigurationError("Provider config table service.policy must be a table")
+
+        job_policy = JobServicePolicy(**policy)
         required = {"upload_store_origin"}
-        table = _require_table(document, "execution", required, set(ExecutionConfig.__dataclass_fields__) - required)
-        execution = ExecutionConfig(**table)
+
+        execution_table = dict(
+            _require_table(
+                document,
+                "execution",
+                required,
+                (set(ExecutionConfig.__dataclass_fields__) - required - {"control_exchange_seconds"}) | {"host"},
+            )
+        )
+
+        host = execution_table.pop("host", {})
+
+        host = _require_table(
+            document={"execution.host": host},
+            name="execution.host",
+            required=set(),
+            optional={"control_exchange_seconds"},
+        )
+
+        execution_table.update(host)
+        execution = ExecutionConfig(**execution_table)
 
         if "interpreter" not in document:
             raise ConfigurationError("Execution requires an interpreter timeout")
@@ -234,6 +270,7 @@ def provider_config_from_document(document) -> ProviderConfig:
         interpretation_seconds=interpretation_seconds,
         execution=execution,
         admission=admission,
+        job_policy=job_policy,
     )
 
 

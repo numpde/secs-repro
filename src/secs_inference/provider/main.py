@@ -21,7 +21,7 @@ from provider_core.execution import ConditionRecovery, ObservationRecovery
 from provider_core.execution_setup import ExecutionSettings
 from provider_core.hello_publisher import HelloPublisher, HelloService
 from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
-from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, JobServicePolicy, serve_provider
+from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, serve_provider
 from provider_core.lifetime import ProviderLifetime
 from provider_core.provider_clients import ProviderClients
 from provider_core.runner_session import RunnerSession
@@ -255,6 +255,7 @@ async def run_provider(startup: Startup, *, load_reporting: Callable[[], Reporti
                     "progress_records": 1,
                     "initialization_seconds": execution.worker_startup_seconds,
                     "retirement_seconds": 10,
+                    "control_exchange_seconds": execution.control_exchange_seconds,
                 },
                 "operation_policy": {
                     "queue_stop_request_seconds": execution.work_seconds,
@@ -391,6 +392,7 @@ async def run_provider(startup: Startup, *, load_reporting: Callable[[], Reporti
                     consumer_id="secs",
                     generation=token_hex(16),
                     new_session=new_session,
+                    maximum_terminal_bytes=config.admission.maximum_terminal_bytes,
                 ),
             ),
             host_failure_policy=HostFailurePolicy.STOP,
@@ -398,13 +400,7 @@ async def run_provider(startup: Startup, *, load_reporting: Callable[[], Reporti
             maximum_preparations=config.admission.maximum_preparations,
             display_name=config.hello.display_name,
             description=config.hello.provider_description,
-            policy=JobServicePolicy(
-                feed_seconds=execution.poll_seconds,
-                hello_seconds=config.hello.publication_interval_seconds,
-                observation_seconds=execution.poll_seconds,
-                drain_retry_seconds=execution.poll_seconds,
-                settle_seconds=10,
-            ),
+            policy=config.job_policy,
             new_api=clients.new_api,
             new_delivery=clients.new_delivery,
             stopping=stopping,

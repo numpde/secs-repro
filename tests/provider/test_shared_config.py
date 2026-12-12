@@ -4,12 +4,35 @@ from pathlib import Path
 import unittest
 
 from nmr_diagnostics import Sensitivity
+from provider_core.job_service import JobServicePolicy
+from provider_core.policy_defaults import policy_default
 
 from secs_inference.provider.config import decode_provider_config
 from secs_inference.provider.configuration_error import ConfigurationError
 
 
 class SharedConfigTests(unittest.TestCase):
+    def test_execution_and_service_policies_are_captured_from_toml(self):
+        raw = (Path(__file__).resolve().parents[2] / "config/provider.toml.example").read_bytes()
+
+        raw = (
+            raw
+            .replace(b"control_exchange_seconds = 2.0", b"control_exchange_seconds = 0.375")
+            .replace(b"maximum_terminal_bytes = 131072", b"maximum_terminal_bytes = 262144")
+            .replace(b"start_window_seconds = 90", b"start_window_seconds = 45")
+            .replace(b"start_maximum_replays = 1", b"start_maximum_replays = 0")
+            .replace(b"discovery_page_size = 50", b"discovery_page_size = 25")
+        )
+
+        config = decode_provider_config(raw)
+
+        self.assertEqual(config.execution.control_exchange_seconds, 0.375)
+        self.assertEqual(config.admission.maximum_terminal_bytes, 262144)
+        self.assertIsInstance(config.job_policy, JobServicePolicy)
+        self.assertEqual(config.job_policy.start_window_seconds, 45)
+        self.assertEqual(config.job_policy.start_maximum_replays, 0)
+        self.assertEqual(config.job_policy.discovery_page_size, 25)
+
     def test_example_uses_installed_credential_and_local_shared_grant(self):
         raw = (Path(__file__).resolve().parents[2] / "config/provider.toml.example").read_bytes()
         config = decode_provider_config(raw)
@@ -23,6 +46,20 @@ class SharedConfigTests(unittest.TestCase):
         self.assertEqual(
             config.reporting.diagnostic_categories.job_categories,
             frozenset({Sensitivity.PUBLIC, Sensitivity.INPUT})
+        )
+
+    def test_omitted_execution_host_uses_the_installed_sdk_control_clock(self):
+        raw = (Path(__file__).resolve().parents[2] / "config/provider.toml.example").read_bytes()
+
+        raw = raw.replace(b"[execution.host]\n"
+            b"control_exchange_seconds = 2.0\n",
+            b"")
+
+        config = decode_provider_config(raw)
+
+        self.assertEqual(
+            config.execution.control_exchange_seconds,
+            policy_default("process_host", "control_exchange_seconds"),
         )
 
     def test_reporting_tables_are_required_and_sdk_owns_category_admission(self):

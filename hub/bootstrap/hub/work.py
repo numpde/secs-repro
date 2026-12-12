@@ -425,7 +425,7 @@ def abandon_run(
         if not (
             run_directory.name.endswith('.in-progress') and
             (run_directory != recovery_run) and
-            (request_facts['operation'] in ('build', 'deployment')) and
+            (request_facts['operation'] in ('build', 'test', 'deployment')) and
             (request_facts['engine'] == engine_endpoint) and
             (
                 (recovery_request['operation'] == 'reconcile') or
@@ -438,7 +438,7 @@ def abandon_run(
             (recovery_request['engine'] == engine_endpoint) and
             recovery_run.name.endswith('.in-progress')
         ):
-            raise ValueError('Cannot reconcile this run: select an unfinished build or deployment on the recovery operation\'s exact engine')
+            raise ValueError('Cannot reconcile this run: select an unfinished build, test or deployment on the recovery operation\'s exact engine')
 
         if run_directory.name in referenced_run_names:
             raise RuntimeError(f'Cannot reconcile {run_directory}: another retained run still depends on it')
@@ -811,11 +811,21 @@ def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool)
     output_facts = retained_run.output_facts
     operation_name = retained_run.request_facts['operation']
 
+    # Older SDK test records predate the common test operation; their published
+    # vocabulary is fixed. Artifact/release operations must retain their inputs.
+    test_operation = (
+        (operation_name == 'test') or
+        (
+            (operation_name in ('sdk-unit', 'sdk-native', 'sdk-contract', 'sdk-integration', 'sdk-fuzz')) and
+            (retained_run.request_facts.get('profile') == 'provider-core')
+        )
+    )
+
     if not (
         (not run_directory.name.endswith('.in-progress')) and
         (output_facts is not None) and
         (output_facts['outcome'] == 'success') and
-        (operation_name in ('build', 'test'))
+        ((operation_name == 'build') or test_operation)
     ):
         return
 

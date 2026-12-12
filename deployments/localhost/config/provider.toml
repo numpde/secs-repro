@@ -47,11 +47,25 @@ max_total_bytes = 268435456
 
 upload_store_use_private_ca = true
 
+[execution.host]
+control_exchange_seconds = 2.0
+
 [interpreter]
 timeout_seconds = 120
 
 [service]
 maximum_preparations = 1
+maximum_terminal_bytes = 131072
+
+[service.policy]
+feed_seconds = 5
+hello_seconds = 3600
+observation_seconds = 5
+drain_retry_seconds = 5
+settle_seconds = 10
+start_window_seconds = 90
+start_maximum_replays = 1
+discovery_page_size = 50
 
 [service.limits]
 maximum_attempts = 1

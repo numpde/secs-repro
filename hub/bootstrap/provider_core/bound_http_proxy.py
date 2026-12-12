@@ -27,6 +27,7 @@ import tempfile
 import threading
 import time
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING, LiteralString
 
@@ -34,6 +35,8 @@ from provider_core.adapters import dns as dns_adapter
 from provider_core.adapters import http_proxy
 from provider_core.container_guard import require_container
 from provider_core.diagnostic_text import DEFAULT_LOG_LEVEL, OperatorNote, configure_logging
+from provider_core.policy_defaults import policy_default
+from provider_core.time_limits import require_positive_seconds
 from provider_core.type_requirements import require_type
 from provider_core.validation.upstream import dns
 from provider_core.validation.upstream.host_resolver import nameserver_tokens
@@ -53,25 +56,29 @@ MAX_HEADER_BYTES = 64 * 1024
 # repo-check: allow-module-constant
 BUFFER_BYTES = 128 * 1024
 
-# Header reads share one absolute admission budget across all fragments.
-# https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L31-L36
-# repo-check: allow-module-constant
-HEADER_SECONDS = 30
 
-# DNS and destination addresses share the connection owner's finite budget.
-# https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L31-L36
-# repo-check: allow-module-constant
-CONNECT_SECONDS = 30
+@dataclass(frozen=True, slots=True)
+class ProxyTransportPolicy:
+    """One immutable set of deadlines captured by each admitted connection."""
 
-# Relay renews this inactivity budget only after a completed bounded write.
-# https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L31-L36
-# repo-check: allow-module-constant
-RELAY_IDLE_SECONDS = 120
+    header_seconds: float = policy_default("proxy", "header_seconds")
+    connect_seconds: float = policy_default("proxy", "connect_seconds")
+    relay_idle_seconds: float = policy_default("proxy", "relay_idle_seconds")
+    dns_query_seconds: float = policy_default("proxy", "dns_query_seconds")
+    admission_reply_seconds: float = policy_default("proxy", "admission_reply_seconds")
 
-# The listener reserves this fixed worker capacity before allocating threads.
-# https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L31-L36
-# repo-check: allow-module-constant
-MAX_CONNECTIONS = 32
+    def __post_init__(self):
+        for value in (
+            self.header_seconds,
+            self.connect_seconds,
+            self.relay_idle_seconds,
+            self.dns_query_seconds,
+            self.admission_reply_seconds,
+        ):
+            require_positive_seconds(value)
+
+
+DEFAULT_TRANSPORT_POLICY = ProxyTransportPolicy()
 
 
 class ProxyResolutionFailed(OSError):
@@ -98,16 +105,21 @@ def _remaining(deadline: float, operation_name: str) -> float:
     return seconds_remaining
 
 
-def receive_headers(client: socket.socket, *, deadline: float | None = None) -> tuple[bytes, bytes]:
+def receive_headers(
+    client: socket.socket,
+    *,
+    deadline: float | None = None,
+    transport_policy: ProxyTransportPolicy = DEFAULT_TRANSPORT_POLICY,
+) -> tuple[bytes, bytes]:
     """Return the complete header including its terminator and any received body.
 
-    One absolute 30-second budget covers every fragment; a caller deadline can
+    One absolute policy budget covers every fragment; a caller deadline can
     shorten that budget but cannot extend it. The byte limit covers
     only the header. Body bytes received with its final fragment remain
     available to the forwarding caller. EOF before the header
     completes raises ConnectionError; an oversized header raises ValueError.
     """
-    header_deadline = time.monotonic() + HEADER_SECONDS
+    header_deadline = time.monotonic() + transport_policy.header_seconds
     deadline = header_deadline if deadline is None else min(deadline, header_deadline)
     request_buffer = bytearray()
 
@@ -179,10 +191,11 @@ def _query_ipv4(
     interface: str,
     *,
     deadline: float,
+    transport_policy: ProxyTransportPolicy = DEFAULT_TRANSPORT_POLICY,
 ) -> tuple[dict[str, list[str]], dict[str, str]]:
     """Query IPv4 DNS on the chosen device within the shared connection budget."""
 
-    query_deadline = min(deadline, time.monotonic() + 3)
+    query_deadline = min(deadline, time.monotonic() + transport_policy.dns_query_seconds)
 
     _remaining(query_deadline, "DNS query")
     transaction = secrets.randbits(16)
@@ -241,7 +254,8 @@ def resolve_ipv4_bound(
     interface: str,
     *,
     deadline: float,
-    dns_servers: tuple[str, ...] | None = None
+    dns_servers: tuple[str, ...] | None = None,
+    transport_policy: ProxyTransportPolicy = DEFAULT_TRANSPORT_POLICY,
 ) -> tuple[str, ...]:
     """Follow bounded IPv4 aliases without using an unbound system resolver."""
 
@@ -286,6 +300,7 @@ def resolve_ipv4_bound(
                     dns_server,
                     interface,
                     deadline=deadline,
+                    transport_policy=transport_policy,
                 )
 
                 if current_dns_name in ipv4_addresses:
@@ -322,10 +337,17 @@ def resolve_ipv4_bound(
     raise resolution_error
 
 
-def connect_bound(host: str, port: int, interface: str, *, dns_servers: tuple[str, ...] | None = None) -> socket.socket:
+def connect_bound(
+    host: str,
+    port: int,
+    interface: str,
+    *,
+    dns_servers: tuple[str, ...] | None = None,
+    transport_policy: ProxyTransportPolicy = DEFAULT_TRANSPORT_POLICY,
+) -> socket.socket:
     """Return one device-bound connection within a shared DNS/address budget."""
 
-    deadline = time.monotonic() + CONNECT_SECONDS
+    deadline = time.monotonic() + transport_policy.connect_seconds
     last_error: OSError | None = None
 
     for resolved_address in resolve_ipv4_bound(
@@ -333,6 +355,7 @@ def connect_bound(host: str, port: int, interface: str, *, dns_servers: tuple[st
         interface,
         deadline=deadline,
         dns_servers=dns_servers,
+        transport_policy=transport_policy,
     ):
         _remaining(deadline, "connection")
         outbound_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -367,17 +390,22 @@ def log_failure(operation: str, error: BaseException) -> None:
     logging.getLogger("provider_core.proxy").error("%s failed", operation, exc_info=error)
 
 
-def relay(left: socket.socket, right: socket.socket) -> None:
-    """Preserve TCP half-closes within the 120-second forwarding inactivity budget."""
+def relay(
+    left: socket.socket,
+    right: socket.socket,
+    *,
+    transport_policy: ProxyTransportPolicy = DEFAULT_TRANSPORT_POLICY,
+) -> None:
+    """Preserve TCP half-closes within the forwarding inactivity budget."""
 
     open_readers = [left, right]
-    deadline = time.monotonic() + RELAY_IDLE_SECONDS
+    deadline = time.monotonic() + transport_policy.relay_idle_seconds
 
     while open_readers:
         (ready_readers, _, _) = select.select(open_readers, (), (), _remaining(deadline, "relay"))
 
         if not (ready_readers):
-            raise TimeoutError(f"len(readable)={len(ready_readers)} should be positive within RELAY_IDLE_SECONDS={RELAY_IDLE_SECONDS}")
+            raise TimeoutError(f"len(readable)={len(ready_readers)} should be positive within {transport_policy.relay_idle_seconds=}")
 
         for source_socket in ready_readers:
             if source_socket is left:
@@ -427,7 +455,7 @@ def relay(left: socket.socket, right: socket.socket) -> None:
             # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L296-L298
             _remaining(deadline, "relay write")
 
-            deadline = time.monotonic() + RELAY_IDLE_SECONDS
+            deadline = time.monotonic() + transport_policy.relay_idle_seconds
 
 
 class ProxyHandler(socketserver.BaseRequestHandler):
@@ -446,6 +474,7 @@ class ProxyHandler(socketserver.BaseRequestHandler):
             port,
             self.server.outbound_interface,
             dns_servers=self.server.dns_servers,
+            transport_policy=self.transport_policy,
         )
 
     def admission_reply(self, _error: BaseException) -> bytes:
@@ -472,8 +501,32 @@ class ProxyHandler(socketserver.BaseRequestHandler):
         """
         failure_stage = "request admission"
 
+        # Reloads affect later handlers. All I/O for this request keeps one
+        # immutable policy snapshot even if settings change during the relay.
+        snapshot_reader = getattr(self.server, "request_settings_snapshot", None)
+
+        snapshot = (
+            snapshot_reader(self.request)
+            if snapshot_reader is not None
+            else getattr(self.server, "settings_snapshot", None)
+        )
+
+        self.transport_policy = (
+            snapshot.transport_policy
+            if snapshot is not None
+            else getattr(self.server, "transport_policy", DEFAULT_TRANSPORT_POLICY)
+        )
+
+        if snapshot is not None:
+            self.policy = snapshot.policy
+        elif hasattr(self.server, "policy"):
+            self.policy = self.server.policy
+
         try:
-            (request_header, initial_upstream_bytes) = receive_headers(self.request)
+            (request_header, initial_upstream_bytes) = receive_headers(
+                self.request,
+                transport_policy=self.transport_policy,
+            )
 
             (request_method, destination_hostname, destination_port, forwarded_header) = self.destination(
                 request_header
@@ -488,9 +541,9 @@ class ProxyHandler(socketserver.BaseRequestHandler):
                 # Header admission leaves its remaining timeout on this client
                 # socket; reset it so forwarding gets a fresh write budget.
                 # https://github.com/numpde/magnet-deploy/blob/2d4ee50b0359e71900fce9289ea01f46d0f41249/scripts/image-build-proxy.py#L312-L315
-                self.request.settimeout(RELAY_IDLE_SECONDS)
+                self.request.settimeout(self.transport_policy.relay_idle_seconds)
 
-                upstream_socket.settimeout(RELAY_IDLE_SECONDS)
+                upstream_socket.settimeout(self.transport_policy.relay_idle_seconds)
 
                 if request_method == "CONNECT":
                     failure_stage = "forwarding CONNECT acknowledgement to client"
@@ -508,11 +561,11 @@ class ProxyHandler(socketserver.BaseRequestHandler):
 
                 failure_stage = "forwarding tunnel bytes"
 
-                relay(self.request, upstream_socket)
+                relay(self.request, upstream_socket, transport_policy=self.transport_policy)
         except (ConnectionError, OSError, UnicodeError, ValueError) as cause:
             if failure_stage == "request admission":
                 try:
-                    self.request.settimeout(1)
+                    self.request.settimeout(self.transport_policy.admission_reply_seconds)
                     self.request.sendall(self.admission_reply(cause))
                 except OSError as reply_failure:
                     log_failure("Proxy admission failure reply", reply_failure)
@@ -580,13 +633,31 @@ class ProxyServer(socketserver.ThreadingTCPServer):
         interface: str,
         *,
         dns_servers: tuple[str, ...] | None = None,
+        max_connections: int | None = None,
+        transport_policy: ProxyTransportPolicy = DEFAULT_TRANSPORT_POLICY,
     ) -> None:
         """Own the selected device and bounded worker slots for this listener."""
         self.outbound_interface = interface
         self.dns_servers = dns_servers
-        self._slots = ConnectionAdmission(MAX_CONNECTIONS)
+        self.transport_policy = transport_policy
+
+        selected_max_connections = (
+            policy_default("proxy", "max_connections") if max_connections is None else max_connections
+        )
+
+        self.request_queue_size = selected_max_connections
+        self._slots = ConnectionAdmission(selected_max_connections)
 
         super().__init__(address, self.request_handler)
+
+    def set_maximum_connections(self, maximum_connections: int) -> None:
+        """Apply one capacity to worker admission and the native listen queue."""
+        self._slots.set_limit(maximum_connections)
+
+        if self.socket.fileno() >= 0:
+            self.socket.listen(maximum_connections)
+
+        self.request_queue_size = maximum_connections
 
     def process_request(self, request: socket.socket, client_address: tuple[str, int]) -> None:
         """Close overload immediately; transfer each reserved slot to its worker."""
@@ -638,9 +709,18 @@ class UnixProxyServer(ProxyServer):
         interface: str,
         *,
         dns_servers: tuple[str, ...] | None = None,
+        max_connections: int | None = None,
+        transport_policy: ProxyTransportPolicy = DEFAULT_TRANSPORT_POLICY,
     ) -> None:
         """Bind an exclusive Unix socket on the selected outbound device."""
-        super().__init__(str(address), interface, dns_servers=dns_servers)
+
+        super().__init__(
+            str(address),
+            interface,
+            dns_servers=dns_servers,
+            max_connections=max_connections,
+            transport_policy=transport_policy,
+        )
 
     def server_bind(self) -> None:
         """Bind without replacing an existing path, then restrict socket access."""
@@ -658,18 +738,19 @@ class UnixRelayHandler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
         """Connect to the gateway and relay until either direction closes."""
         failure_stage = "gateway connection"
+        transport_policy = getattr(self.server, "transport_policy", DEFAULT_TRANSPORT_POLICY)
 
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gateway_socket:
-                gateway_socket.settimeout(CONNECT_SECONDS)
+                gateway_socket.settimeout(transport_policy.connect_seconds)
                 gateway_socket.connect(self.server.gateway_socket)
                 failure_stage = "forwarding"
 
-                relay(self.request, gateway_socket)
+                relay(self.request, gateway_socket, transport_policy=transport_policy)
         except OSError as cause:
             if failure_stage == "gateway connection":
                 try:
-                    self.request.settimeout(1)
+                    self.request.settimeout(transport_policy.admission_reply_seconds)
 
                     self.request.sendall(http_proxy.closing_response(HTTPStatus.BAD_GATEWAY))
                 except OSError as reply_failure:

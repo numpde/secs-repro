@@ -16,7 +16,9 @@ from typing import LiteralString
 
 
 # repo-check: allow-module-constant
-DEFAULT_LOG_LEVEL = "INFO"
+from provider_core.policy_defaults import policy_default
+
+DEFAULT_LOG_LEVEL = policy_default("logging", "level")
 
 
 class OperatorNote(str):
