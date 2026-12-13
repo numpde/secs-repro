@@ -22,30 +22,6 @@ request = json.loads(Path(sys.argv[1]).read_text())
 print(json.dumps(source_capacity(request['configuration'].encode('utf-8'), request['environment'])))
 '''
 
-NATIVE_CAPACITY_CHECK = '''import json, sys
-from pathlib import Path
-from secs_inference.provider.worker_model import source_staging_bytes
-from provider_core.deployment_capacity import require_source_capacity
-from provider_core.deployment_errors import SourceCapacityRejected
-from provider_core.diagnostics import failure_evidence, write_stderr
-request = json.loads(Path(sys.argv[1]).read_text())
-try:
-    require_source_capacity(
-        request['service'],
-        scratch_path=request['scratch_path'],
-        retained_bytes=request['retained_bytes'],
-        staging_bytes=source_staging_bytes(),
-        working_bytes=request['working_bytes'],
-    )
-except SourceCapacityRejected as error:
-    write_stderr(json.dumps({
-        'operation': 'check source deployment capacity',
-        'failure': failure_evidence(error, secrets=()),
-    }).encode())
-    raise SystemExit(2) from None
-print('true')
-'''
-
 
 def compose_argv(repository_root: Path, deployment_name: str) -> list[str]:
     """Select the checked-in SECS deployment, including its explicit mock mode."""
@@ -170,7 +146,7 @@ def main() -> None:
                     deployment_configuration,
                     environment_names=('SECS_MOCK_INDEX', 'SECS_MOCK_RUNNER'),
                 ),
-                APPLICATION_PROJECTION,
+                ['-c', APPLICATION_PROJECTION],
             )
         elif phase_arguments.phase == 'native':
             capacity_probe(
@@ -179,7 +155,7 @@ def main() -> None:
                     deployment_configuration,
                     json.loads(phase_arguments.projection_path.read_text()),
                 ),
-                NATIVE_CAPACITY_CHECK,
+                ['-m', 'provider_core.deployment_capacity', 'secs_inference.provider.worker_model'],
             )
         else:
             write_argv(

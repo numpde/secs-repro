@@ -73,7 +73,7 @@ packages/tool: ## Acquire the declared Wheelhouse release; select PROFILE, WHEEL
 packages/prepare: ## Acquire exact declared source wheels before resolving an environment.
 packages/lock: ## Resolve and apply one complete environment; optionally select UPGRADE_PACKAGE.
 packages/stage: ## Resolve and retain a complete environment for review without replacing its lock.
-packages/apply: ## Apply the exact reviewed STAGE run if its captured inputs still match.
+packages/apply: ## Apply a compatible reviewed stage; select STAGE only when needed. No wheel pool is required.
 packages/acquire: ## Acquire the complete locked wheel selection into WHEELHOUSE.
 packages/check: ## Verify the complete locked wheel selection offline.
 build: ## Build the declared target offline from committed source and its complete environment.
@@ -82,11 +82,13 @@ packages/tool packages/prepare packages/lock packages/stage packages/apply packa
 	profiles=$$($(provider_profiles)); \
 	profile=$$(choose PROFILE "$$profiles"); wheel_pool=-; \
 	package_action='$(@F)'; route=none; package_options=(); \
-	if [[ $$package_action != build ]] || $$($(provider_declaration) | python3 -I -S -B "$(hub_python)/image_build.py" package-required "$$profile"); then wheel_pool=$$(choose WHEELHOUSE); fi; \
+	if [[ $$package_action != apply ]]; then \
+	  if [[ $$package_action != build ]] || $$($(provider_declaration) | python3 -I -S -B "$(hub_python)/image_build.py" package-required "$$profile"); then wheel_pool=$$(choose WHEELHOUSE); fi; \
+	fi; \
 	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' STAGE '* && $$package_action != apply ]]; then printf '%s\n' 'STAGE belongs only to packages/apply.' >&2; exit 2; fi; \
 	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' UPGRADE_PACKAGE '* && $$package_action != lock && $$package_action != stage ]]; then printf '%s\n' 'UPGRADE_PACKAGE belongs only to packages/lock or packages/stage.' >&2; exit 2; fi; \
 	case $$package_action in tool|prepare|lock|stage|acquire) route=$$(choose_network_interface "$$NETWORK_INTERFACE_INPUT" "$$NETWORK_INTERFACE_INPUT_ORIGIN");; esac; \
-	if [[ $$package_action == apply ]]; then package_options+=(--stage "$$(choose STAGE)"); fi; \
+	if [[ $$package_action == apply && " $$REPRO_EXPLICIT_INPUTS " == *' STAGE '* ]]; then package_options+=(--stage "$$REPRO_STAGE"); fi; \
 	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' UPGRADE_PACKAGE '* ]]; then package_options+=(--upgrade-package "$$(choose UPGRADE_PACKAGE)"); fi; \
 	if [[ $$package_action == build ]]; then \
 		exec bash "$(provider_tools)/image_build.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$profile" "$$wheel_pool"; \

@@ -44,11 +44,7 @@ if [[ $operation == setup || $operation == update ]]; then
         cache_status=$?
         if [[ $operation == setup ]]; then [[ $cache_status == 3 ]] || exit "$cache_status"; fi
         source "$package_root/tools/operator.sh" "$PWD"
-        network_device=$(choose_network_interface "${NETWORK_INTERFACE_INPUT-}" "${NETWORK_INTERFACE_INPUT_ORIGIN-}")
-        if [[ $network_device == system ]]; then
-            printf '%s\n' 'Source updates require a named NETWORK_INTERFACE; default routing is not supported.' >&2
-            exit 2
-        fi
+        network_device=$(choose_network_interface "${NETWORK_INTERFACE_INPUT-}" "${NETWORK_INTERFACE_INPUT_ORIGIN-}" false)
     fi
 fi
 

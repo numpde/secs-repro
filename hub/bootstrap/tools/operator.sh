@@ -27,6 +27,7 @@ choose() {
         fi
         if ! { exec 3<>/dev/tty; } 2>/dev/null; then
             printf 'Supply %s=<value> on the make command line; a terminal is required to ask for it.\n' "$name" >&2
+            if [[ ${#options[@]} != 0 ]]; then printf 'Available %s values: %s\n' "$name" "${options[*]}" >&2; fi
             return 2
         fi
         if [[ $name == WHEELHOUSE && -z $choices ]]; then
@@ -78,9 +79,10 @@ _network_interface_available() {
 # The caller supplies captured input and its origin; ambient operator variables
 # cannot choose a route. This selects a device, not connectivity or a fallback.
 choose_network_interface() {
-    local supplied_value=$1 input_origin=$2 path name selected
+    local supplied_value=$1 input_origin=$2 allow_system=${3-true} path name selected
     local REPRO_EXPLICIT_INPUTS= REPRO_NETWORK_INTERFACE=
-    local -a choices=(system)
+    local -a choices=()
+    if [[ $allow_system == true ]]; then choices=(system); fi
     if [[ -n $supplied_value || $input_origin == 'command line' ]]; then
         REPRO_EXPLICIT_INPUTS=NETWORK_INTERFACE
         REPRO_NETWORK_INTERFACE=$supplied_value
@@ -91,8 +93,12 @@ choose_network_interface() {
     fi
     for path in /sys/class/net/*; do
         name=${path##*/}
-        if _network_interface_available "$name"; then choices+=("$name"); fi
+        if [[ $name != system ]] && _network_interface_available "$name"; then choices+=("$name"); fi
     done
+    if [[ ${#choices[@]} == 0 ]]; then
+        printf '%s\n' 'No named network interface is available for NETWORK_INTERFACE.' >&2
+        return 2
+    fi
     selected=$(choose NETWORK_INTERFACE "${choices[*]}") || return "$?"
     if [[ $selected != system ]] && ! _network_interface_available "$selected"; then
         printf 'Cannot acquire artifacts or packages: NETWORK_INTERFACE=%q is no longer available.\n' "$selected" >&2

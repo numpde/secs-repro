@@ -497,8 +497,14 @@ def publish_images(
     run_directory: Path,  # ruffer: ignore[same-type-keyword-only] -- Published positional API.
     receipt_path: Path,  # ruffer: ignore[same-type-keyword-only] -- Published positional API.
     tag_names: list[str] | None,
+    *,
+    digest_names: list[str] | None = None,
 ) -> None:
-    """Record the builder's IID receipt and original tags, never mutable tag lookup."""
+    """Record the builder's IID, declared tags and attributed native digest names.
+
+    Engine-operation callers retain their checkout lease through publication.
+    The standalone CLI acquires that lease before calling this function.
+    """
     request_facts = read_record(run_directory / 'inputs/request.json')
 
     if not ((request_facts['operation'], request_facts['output']) == ('build', 'images.json')):
@@ -519,7 +525,7 @@ def publish_images(
         run_directory,
         {
             'images': [
-                {'id': image_id, 'tag': tag_name}
+                {'id': image_id, 'tag': tag_name, **({'digests': digest_names} if digest_names else {})}
                 for tag_name in (tag_names or [None])
             ],
         },
@@ -717,7 +723,7 @@ def _remove_run_logs(run_directory: Path) -> None:
 
 
 def unretired_image_facts(retained_run: RetainedRun) -> set[tuple[str | None, str, str | None]]:
-    """Return exact admitted image ownership facts not yet confirmed absent."""
+    """Return exact image/alias ownership facts not yet confirmed absent."""
     output_facts = retained_run.output_facts
 
     if (output_facts is None) or (output_facts.get('images_retired') is True):
@@ -768,6 +774,18 @@ def unretired_image_facts(retained_run: RetainedRun) -> set[tuple[str | None, st
             raise ValueError(f'Cannot clean runs: {retained_run.run_directory} has malformed image ownership facts')
 
         image_facts.add((engine_endpoint, image_id, image_tag))
+        digest_aliases = image_output.get('digests', [])
+
+        if not (
+            isinstance(digest_aliases, list) and
+            all(
+                (isinstance(alias, str) and (re.fullmatch(r'[^\s@]+@sha256:[0-9a-f]{64}', alias) is not None))
+                for alias in digest_aliases
+            )
+        ):
+            raise ValueError(f'Cannot clean runs: {retained_run.run_directory=} has malformed digest ownership facts')
+
+        image_facts.update((engine_endpoint, image_id, alias) for alias in digest_aliases)
 
     return image_facts
 
@@ -822,6 +840,7 @@ def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool)
     )
 
     if not (
+        (not inputs_borrowed) and
         (not run_directory.name.endswith('.in-progress')) and
         (output_facts is not None) and
         (output_facts['outcome'] == 'success') and
@@ -834,12 +853,16 @@ def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool)
 
     if operation_name == 'build':
         if output_facts.get('images_retired') is True:
-            if not inputs_borrowed:
-                _release_run_inputs(retained_run)
+            _release_run_inputs(retained_run)
 
             return
 
         selector_names = {'compose.json', 'sources.json', 'target.json', 'bake.json', 'package.json'}
+        environment_marker = captured_inputs / 'environment-only'
+
+        if environment_marker.is_file() and (not environment_marker.is_symlink()):
+            selector_names.remove('target.json')
+            selector_names.update(('environment-only', 'checked.json', 'wheelhouse.lock'))
 
         if not all(
             ((captured_inputs / selector_name).is_file() and (not (captured_inputs / selector_name).is_symlink()))
@@ -1176,6 +1199,64 @@ def _parse_resource_lease(command_options: list[str]) -> NoReturn:
     )
 
 
+def _finish_operation_from_arguments(repository_root: Path, command_options: argparse.Namespace) -> None:
+    """Publish the shell owner's settled workers through the existing run owner."""
+    operation_run = command_options.directory
+    status = command_options.exit_status
+    capture_status = command_options.log_capture_status
+    workers = []
+
+    for worker_result in command_options.workers:
+        (identifier, client_status, container_status, log_status, collected) = worker_result.split()
+
+        workers.append(
+            {
+                'container_id': identifier,
+                'client_exit_status': None if client_status == 'unknown' else int(client_status),
+                'container_exit_status': None if container_status == 'unknown' else int(container_status),
+                'log_capture_status': int(log_status),
+                'logs_collected': collected == 'true',
+                'logs': f'logs/worker-{len(workers) + 1}',
+            }
+        )
+
+    facts = {
+        'exit_status': status,
+        'log_capture_status': capture_status,
+        'logs_collected': (capture_status == 0) and
+        bool(workers) and
+        all(
+            worker['logs_collected']
+            for worker in workers
+        ),
+        'workers': workers,
+        'engine_log_rotation_bytes': command_options.engine_log_rotation_bytes,
+        'log_file_limit_bytes': command_options.log_file_limit_bytes,
+        'operation_log_limit_bytes': command_options.operation_log_limit_bytes,
+        'worker_limit': command_options.worker_limit,
+    }
+
+    request = read_record(operation_run / 'inputs/request.json')
+    phase_output = operation_run / request['output']
+
+    if phase_output.exists():
+        facts = read_record(phase_output) | facts
+
+    if (request['operation'] == 'build') and (status == 0):
+        # The build owner recorded exact builder/inspect evidence, never a tag lookup.
+        publish_images(
+            repository_root,
+            operation_run,
+            operation_run / 'inputs/image.id',
+            read_record(operation_run / 'inputs/image-tags.json'),
+            digest_names=read_record(operation_run / 'inputs/image-digests.json'),
+        )
+    else:
+        complete_run(repository_root, operation_run, facts, 'failure' if status else 'success')
+
+    print(str(operation_run).removesuffix('.in-progress') + ('.failed' if status else ''))
+
+
 def _parse_cli_arguments() -> argparse.Namespace:
     """Build and parse the retained-run CLI while preserving its public flags."""
     argument_parser = argparse.ArgumentParser(description=__doc__)
@@ -1221,6 +1302,22 @@ def _parse_cli_arguments() -> argparse.Namespace:
 
     fail_parser.add_argument('directory', type=Path)
     fail_parser.add_argument('--exit-status', type=int, required=True)
+
+    operation_parser = action_parsers.add_parser('finish-operation')
+
+    operation_parser.add_argument('directory', type=Path)
+
+    for argument_name in (
+        'exit_status',
+        'log_capture_status',
+        'engine_log_rotation_bytes',
+        'log_file_limit_bytes',
+        'operation_log_limit_bytes',
+        'worker_limit',
+    ):
+        operation_parser.add_argument(argument_name, type=int)
+
+    operation_parser.add_argument('workers', nargs='*')
 
     return argument_parser.parse_args()
 
@@ -1291,9 +1388,15 @@ def _dispatch_cli_action(command_options: argparse.Namespace) -> None:
         case 'publish':
             image_tags = [] if command_options.untagged else command_options.tag
 
-            publish_images(repository_root, command_options.directory, command_options.image_id_file, image_tags)
+            # This entrypoint has no parent operation holding the image lease.
+            # A new current image must not appear inside another transaction's
+            # capture, deployment selection or retirement decision.
+            with directory_lease(repository_root, exclusive=True):
+                publish_images(repository_root, command_options.directory, command_options.image_id_file, image_tags)
         case 'complete' | 'fail':
             _complete_run_from_arguments(repository_root, command_options)
+        case 'finish-operation':
+            _finish_operation_from_arguments(repository_root, command_options)
 
 
 def main() -> None:

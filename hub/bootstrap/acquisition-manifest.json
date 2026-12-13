@@ -18,8 +18,8 @@
     },
     "acquisition_tool/context.py": {
       "mode": 420,
-      "sha256": "0824f4bf4c97bb64f1a2f3daab8ccf0b675f61a8d65b59777bb58fe4ae25da78",
-      "size": 28176
+      "sha256": "75fc93fffa086f08c53c0409b8df133f82b1fb94480acfc992251097636439ef",
+      "size": 29929
     },
     "acquisition_tool/dns.py": {
       "mode": 420,
@@ -28,8 +28,8 @@
     },
     "acquisition_tool/maintain_source.sh": {
       "mode": 420,
-      "sha256": "0a225a863defcf9fd2b14a7c2f2fdd4679da31034201f124845cf3b7fd2ede4e",
-      "size": 6295
+      "sha256": "382a71e72e3c7d2b77df3e4a46c7a103f0aca5f402d734c749d9cb91d51a1df0",
+      "size": 6106
     },
     "acquisition_tool/source_download.py": {
       "mode": 420,
@@ -38,8 +38,8 @@
     },
     "acquisition_tool/source_update.py": {
       "mode": 420,
-      "sha256": "40db0788a55f627b8aa9a8476a46dddff8b66094310cc38807183b8139c4aef5",
-      "size": 47605
+      "sha256": "58423e7006a95b863aac20078f81da1adefdf9a6cd366b9a77598f5beeace0f7",
+      "size": 47625
     },
     "hub/__init__.py": {
       "mode": 420,
@@ -48,8 +48,8 @@
     },
     "hub/work.py": {
       "mode": 420,
-      "sha256": "719178eb7ac9464e90087d9600fe9f0ae1ea486758fa26faf627c139d08b474d",
-      "size": 51184
+      "sha256": "6c340cb5756382394d49e6514c6d044ed37012681c0b4212038319ebddb77584",
+      "size": 55534
     },
     "provider_core/__init__.py": {
       "mode": 420,
@@ -138,8 +138,8 @@
     },
     "tools/hub.mk": {
       "mode": 420,
-      "sha256": "a98bf04896eeac6026dcd8b0cf92add611894b3f1d34bf8c7cc8d44bb265d6a6",
-      "size": 11754
+      "sha256": "6982b65b78215fc8041b16951712b8684f7b91b12241cbf35a627e6e7857cbdb",
+      "size": 11872
     },
     "tools/inference_native.sh": {
       "mode": 420,
@@ -148,8 +148,8 @@
     },
     "tools/operator.sh": {
       "mode": 420,
-      "sha256": "cecbf50ba3d01ea04ca4653d5f0ac5d96d8da9b0e9202656a8a954ccc6a9a850",
-      "size": 9379
+      "sha256": "efd92598f4cc2b933f9df8bdd24fcee283e2a6149a07772799eb90431347bade",
+      "size": 9751
     },
     "type_requirements.py": {
       "mode": 420,
@@ -157,6 +157,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.17.26",
-  "source_revision": "214815b7e463137e5ccbcb11c48a61cc697f7f24"
+  "release_version": "0.17.33",
+  "source_revision": "57982a6ba4cf6ea76e4c4b79a0949cb62e8b4070"
 }

@@ -4,8 +4,10 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from hub.deployment import capacity_projection_request
+from make import deployment
 
 
 class SecsCapacityTests(unittest.TestCase):
@@ -44,4 +46,56 @@ class SecsCapacityTests(unittest.TestCase):
                     'environment': {'SECS_MOCK_INDEX': '1', 'SECS_MOCK_RUNNER': '0'},
                 },
                 json.loads(captured_request),
+            )
+
+    def test_native_plan_binds_the_selected_image_request_and_installed_reader(self):
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            rendered = directory / 'rendered.json'
+            projection = directory / 'projection.json'
+            output = directory / 'native'
+
+            service = {
+                'image': 'selected-native-image',
+                'command': ['--source-cache', '--scratch', '/native-scratch', '--', 'reader'],
+                'tmpfs': ['/native-scratch:size=16m'],
+                'mem_limit': 16777216,
+            }
+
+            rendered.write_text(json.dumps({'services': {'worker': service}}))
+
+            projection.write_text(
+                json.dumps(
+                    {
+                        'service': 'worker',
+                        'retained_bytes': 4096,
+                        'working_bytes': 1024,
+                    }
+                )
+            )
+
+            with patch('sys.argv', ['deployment', 'native', str(rendered), str(output), str(projection)]):
+                deployment.main()
+
+            self.assertEqual(b'selected-native-image\0', output.with_suffix('.image').read_bytes())
+
+            self.assertEqual(
+                [
+                    '-B',
+                    '-m',
+                    'provider_core.deployment_capacity',
+                    'secs_inference.provider.worker_model',
+                    '/request.json',
+                ],
+                output.with_suffix('.application').read_text().removesuffix('\0').split('\0'),
+            )
+
+            self.assertEqual(
+                {
+                    'service': service,
+                    'scratch_path': '/native-scratch',
+                    'retained_bytes': 4096,
+                    'working_bytes': 1024,
+                },
+                json.loads(output.with_suffix('.json').read_bytes()),
             )
