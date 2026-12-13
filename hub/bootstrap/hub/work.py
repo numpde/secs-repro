@@ -872,6 +872,14 @@ def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool)
 
         package_inputs = read_record(captured_inputs / 'package.json')
 
+        if package_inputs is not None:
+            base_observation = captured_inputs / 'base-observed'
+
+            if not (base_observation.is_file() and not base_observation.is_symlink()):
+                return
+
+            kept_names.add('base-observed')
+
         if (package_inputs is not None) and ('os-packages' in package_inputs):
             os_lock = captured_inputs / 'os-packages.lock'
 
