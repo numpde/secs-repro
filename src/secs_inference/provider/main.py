@@ -33,7 +33,6 @@ from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF, analysis_offering_description
 from secs_inference.provider.config import CONFIG_PATH, ProviderConfig, load_provider_config, mock_flags
 from secs_inference.provider.configuration_error import ConfigurationError
-from secs_inference.provider.interpreter_config import INTERPRETER_DIRECTORY, interpreter_policy
 from secs_inference.provider.mock_runner_session import MockRunnerSession
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.sources import AttemptSources
@@ -80,33 +79,26 @@ def _api_recovery_policies(*, exchange_seconds, retirement_seconds, poll_seconds
     )
 
 
-def _read_chat_settings(
-    interpretation_seconds: float,
-    retirement_seconds: float,
-    *,
-    proxy_socket: str | None
-) -> InterpreterSettings:
+def _read_chat_settings(configuration: dict, *, proxy_socket: str | None) -> InterpreterSettings:
     try:
-        endpoints = read_interpreter_endpoints(INTERPRETER_DIRECTORY, read_definition=read_startup_file)
-    except (ValueError, OSError) as cause:
+        endpoints = read_interpreter_endpoints(configuration["directory"], read_definition=read_startup_file)
+    except (TypeError, ValueError, OSError) as cause:
         # Keep the shared cause private; the operator sees only the selected directory.
-        interpreter_directory = str(INTERPRETER_DIRECTORY)
+        interpreter_directory = str(configuration["directory"])
 
         raise ConfigurationError(t"Cannot configure interpreter endpoints: {interpreter_directory=}") from cause
 
-    return InterpreterSettings.from_config(
-        {
-            "endpoints": endpoints,
-            "transport": {
-                "proxy_socket": proxy_socket,
-                "retirement_seconds": retirement_seconds,
-                "request_bytes": 2097152,
-                "response_bytes": 262144,
+    try:
+        return InterpreterSettings.from_config(
+            {
+                "endpoints": endpoints,
+                "transport": dict(configuration["transport"], proxy_socket=proxy_socket),
+                "policy": configuration["policy"],
             },
-            "policy": interpreter_policy(timeout_seconds=interpretation_seconds, context_bytes=2097152),
-        },
-        read_material=read_startup_file,
-    )
+            read_material=read_startup_file,
+        )
+    except (KeyError, TypeError, ValueError) as cause:
+        raise ConfigurationError("Cannot configure interpreter settings") from cause
 
 
 def _upload_store_settings(execution, api_settings):
@@ -176,11 +168,7 @@ def capture_startup(config_path):
     store_http = None
 
     if (config.execution is not None) and (not mock_runner):
-        interpreter_settings = _read_chat_settings(
-            config.interpretation_seconds,
-            settings.http.retirement_seconds,
-            proxy_socket=settings.http.proxy_socket
-        )
+        interpreter_settings = _read_chat_settings(config.interpreter, proxy_socket=settings.http.proxy_socket)
 
         store_http = _upload_store_settings(config.execution, settings)
 
@@ -372,7 +360,7 @@ async def run_provider(startup: Startup, *, load_reporting: Callable[[], Reporti
                     new_sources=new_sources,
                     interpreter_settings=interpreter_settings,
                     work_seconds=execution.work_seconds,
-                    interpretation_seconds=config.interpretation_seconds,
+                    interpretation_seconds=config.interpreter["policy"]["interpretation_budget_seconds"],
                     mock_index=mock_index,
                     load_reporting=load_reporting,
                 )

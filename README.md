@@ -132,8 +132,10 @@ there are no sources-init/session-init services or startup ownership repairs.
 Worker configuration is read directly by the original native constructor.
 Replacing it requires an explicit clean recreation; no container-wide copied
 configuration is claimed across later native-child replacements.
-SECS owns the prompt in `provider/prompts/interpreter.md` and the explicit limits
-in `provider/interpreter_policy.toml`, relative to `src/secs_inference`.
+SECS owns the prompt in `provider/prompts/interpreter.md`, relative to
+`src/secs_inference`. Interpreter policy and transport limits live in
+`[interpreter.policy]` and `[interpreter.transport]` in the same captured provider
+TOML. The shared route supplies the proxy socket.
 Select a shared package cache with `WHEELHOUSE=/path/to/wheelhouse` for dependency
 acquisition and image builds. Unattended commands require an explicit path;
 interactive commands can prompt. Builds stage the locked inputs and install offline.

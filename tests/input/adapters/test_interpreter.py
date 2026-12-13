@@ -3,7 +3,7 @@
 from provider_core.diagnostic_reporting import ReportingSettings
 
 from provider_core.interpreter_settings import InterpreterSettings
-from secs_inference.provider.interpreter_config import interpreter_policy
+from tests.interpreter_policy import interpreter_policy
 
 from copy import deepcopy
 from dataclasses import asdict

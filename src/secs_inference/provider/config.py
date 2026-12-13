@@ -18,7 +18,7 @@ from provider_core.policy_defaults import policy_default
 from secs_inference.provider.configuration_error import ConfigurationError
 
 
-SCHEMA_ID = "secs.provider.config.v5"
+SCHEMA_ID = "secs.provider.config.v6"
 CONFIG_PATH = Path("/run/config/provider/provider.toml")
 
 
@@ -106,7 +106,7 @@ class ProviderConfig:
     hello: HelloPolicy
     reporting: ReportingSettings
     execution: ExecutionConfig | None = None
-    interpretation_seconds: float | None = None
+    interpreter: dict | None = None
     admission: ServiceAdmissionSettings | None = None
     job_policy: JobServicePolicy | None = None
 
@@ -203,7 +203,7 @@ def provider_config_from_document(document) -> ProviderConfig:
     )
 
     execution = None
-    interpretation_seconds = None
+    interpreter = None
     admission = None
     job_policy = None
 
@@ -249,12 +249,21 @@ def provider_config_from_document(document) -> ProviderConfig:
         execution = ExecutionConfig(**execution_table)
 
         if "interpreter" not in document:
-            raise ConfigurationError("Execution requires an interpreter timeout")
+            raise ConfigurationError("Execution requires captured interpreter settings")
 
-        interpreter = _require_table(document, "interpreter", {"timeout_seconds"})
-        interpretation_seconds = interpreter["timeout_seconds"]
+        interpreter = _require_table(document, "interpreter", {"directory", "policy", "transport"})
 
-        _require_positive_seconds(interpretation_seconds, "interpreter timeout_seconds")
+        directory = interpreter["directory"]
+
+        if (type(directory) is not str) or not Path(directory).is_absolute():
+            raise ConfigurationError("Interpreter directory requires an explicit absolute container path")
+
+        for table_name in ("policy", "transport"):
+            if type(interpreter[table_name]) is not dict:
+                raise ConfigurationError(t"Interpreter {table_name=} must be a TOML table")
+
+        if "proxy_socket" in interpreter["transport"]:
+            raise ConfigurationError("Interpreter proxy_socket is supplied by the shared route")
     elif ("interpreter" in document) or ("service" in document):
         raise ConfigurationError("Interpreter and service admission settings require execution to be enabled")
 
@@ -267,7 +276,7 @@ def provider_config_from_document(document) -> ProviderConfig:
         delivery_retry_max_seconds=delivery["retry_max_seconds"],
         hello=policy,
         reporting=reporting,
-        interpretation_seconds=interpretation_seconds,
+        interpreter=interpreter,
         execution=execution,
         admission=admission,
         job_policy=job_policy,

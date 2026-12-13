@@ -25,4 +25,4 @@ secs = { path = "secs" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-"secs_inference.provider" = ["interpreter_policy.toml", "prompts/*.md"]
+"secs_inference.provider" = ["prompts/*.md"]

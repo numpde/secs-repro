@@ -22,6 +22,8 @@ class SharedConfigTests(unittest.TestCase):
             .replace(b"start_window_seconds = 90", b"start_window_seconds = 45")
             .replace(b"start_maximum_replays = 1", b"start_maximum_replays = 0")
             .replace(b"discovery_page_size = 50", b"discovery_page_size = 25")
+            .replace(b"end_model_visit_after_turns = 12", b"end_model_visit_after_turns = 5")
+            .replace(b"request_bytes = 2097152", b"request_bytes = 1048576")
         )
 
         config = decode_provider_config(raw)
@@ -32,6 +34,8 @@ class SharedConfigTests(unittest.TestCase):
         self.assertEqual(config.job_policy.start_window_seconds, 45)
         self.assertEqual(config.job_policy.start_maximum_replays, 0)
         self.assertEqual(config.job_policy.discovery_page_size, 25)
+        self.assertEqual(config.interpreter['policy']['end_model_visit_after_turns'], 5)
+        self.assertEqual(config.interpreter['transport']['request_bytes'], 1048576)
 
     def test_example_uses_installed_credential_and_local_shared_grant(self):
         raw = (Path(__file__).resolve().parents[2] / "config/provider.toml.example").read_bytes()

@@ -8,7 +8,7 @@ demonstration index. It does not establish full-index quality or live behavior.
 from provider_core.diagnostic_reporting import ReportingSettings
 
 from provider_core.interpreter_settings import InterpreterSettings
-from secs_inference.provider.interpreter_config import interpreter_policy
+from tests.interpreter_policy import interpreter_policy
 
 import asyncio
 from base64 import b64encode, b64decode

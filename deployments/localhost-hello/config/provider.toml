@@ -1,4 +1,4 @@
-schema_id = "secs.provider.config.v5"
+schema_id = "secs.provider.config.v6"
 [logging]
 level = "INFO"
 

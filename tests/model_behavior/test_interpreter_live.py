@@ -29,9 +29,9 @@ class LiveInterpreterTests(unittest.IsolatedAsyncioTestCase):
         if config.execution is None:
             raise ValueError("Live interpreter tests require an execution configuration.")
 
-        self.timeout = config.interpretation_seconds
+        self.timeout = config.interpreter['policy']['interpretation_budget_seconds']
         self.reporting = config.reporting
-        self.interpreter_settings = _read_chat_settings(self.timeout, 10, proxy_socket=None)
+        self.interpreter_settings = _read_chat_settings(config.interpreter, proxy_socket=None)
         self.representations = {}
 
         self.catalog = {

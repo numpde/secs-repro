@@ -30,7 +30,7 @@ from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, V
 from provider_core.validation.upstream.nmr.v1.upload_response import UploadMember, UploadSet
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF
 from secs_inference.provider.input_rejection import PreparationRejection
-from secs_inference.provider.interpreter_config import interpreter_policy
+from tests.interpreter_policy import interpreter_policy
 from secs_inference.provider.interpreter import InterpretationFailed
 from secs_inference.provider.outcomes import FailureCode, require_execution_report
 from secs_inference.provider.session import SecsSession

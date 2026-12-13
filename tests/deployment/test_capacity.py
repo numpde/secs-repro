@@ -15,7 +15,7 @@ class SecsCapacityTests(unittest.TestCase):
         with TemporaryDirectory() as temporary_directory:
             configuration_path = Path(temporary_directory) / 'provider.toml'
 
-            configuration_path.write_text('schema_id = "secs.provider.config.v5"\n')
+            configuration_path.write_text('schema_id = "secs.provider.config.v6"\n')
 
             deployment_configuration = {
                 'services': {

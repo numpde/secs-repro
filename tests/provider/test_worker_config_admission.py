@@ -27,6 +27,7 @@ from provider_core.scientific import Contribution, operation
 from secs_inference.provider import main, worker_model, mock_runner
 from secs_inference.provider.configuration_error import ConfigurationError
 from secs_inference.provider.config import decode_provider_config
+from tests.interpreter_policy import interpreter_configuration
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,9 +282,11 @@ class WorkerConfigAdmissionTests(unittest.TestCase):
 
             (root / 'first.toml').write_bytes(b'key = PRIVATE_PAYLOAD_CANARY')
 
-            with patch.object(main, 'INTERPRETER_DIRECTORY', root):
-                with self.assertRaises(ConfigurationError) as caught:
-                    main._read_chat_settings(10, 1, proxy_socket=None)
+            configuration = interpreter_configuration()
+            configuration['directory'] = str(root)
+
+            with self.assertRaises(ConfigurationError) as caught:
+                main._read_chat_settings(configuration, proxy_socket=None)
 
         original = admit_diagnostic(caught.exception)[0]
         (client, server) = socket.socketpair()

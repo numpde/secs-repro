@@ -12,7 +12,7 @@ from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.interpreter_settings import InterpreterSettings
 from provider_core.payload import JsonDataclassCodec
 
-from secs_inference.provider.interpreter_config import interpreter_policy
+from tests.interpreter_policy import interpreter_policy
 from secs_inference.provider.mock_runner_session import MockRunnerSession
 from secs_inference.provider.outcomes import FailureCode
 from secs_inference.provider.session import AnalysisEvidence, SecsSession
