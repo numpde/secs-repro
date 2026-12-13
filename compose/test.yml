@@ -28,6 +28,13 @@ x-worker: &worker
     TEST_HUB: /bootstrap
     HUB_RELEASE_ROOT: /bootstrap
 x-test-suites: &test-suites
+  checkpoint-imports:
+    <<: *worker
+    entrypoint: [python, -P, /usr/local/libexec/extract_checkpoint.py]
+    command: [--help]
+    environment:
+      <<: *environment
+      PYTHONPATH: /opt/shared
   provider:
     <<: *worker
     mem_limit: 512m

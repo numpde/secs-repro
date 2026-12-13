@@ -144,6 +144,8 @@ API/science test environment; no second lock is installed over a worker image.
 The stdlib-only checkpoint tool uses its declared immutable Python base without
 an empty package project. The independent Wheelhouse release is pinned in
 `builds/wheelhouse-release.json`.
+Check its installed command without loading model data with
+`make test PROFILE=checkpoint TEST_SUITE=checkpoint-imports DOCKER_CONTEXT=science`.
 
 After changing intent, run `make packages/prepare` and `make packages/lock` with
 `PROFILE`, `WHEELHOUSE`, `DOCKER_CONTEXT` and `NETWORK_INTERFACE`. For review,
