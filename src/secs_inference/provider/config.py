@@ -195,7 +195,7 @@ def provider_config_from_document(document) -> ProviderConfig:
         },
     )
 
-    policy = HelloPolicy(
+    hello_policy = HelloPolicy(
         display_name=hello["display_name"],
         provider_description=hello["provider_description"],
         publication_interval_seconds=hello["publication_interval_seconds"],
@@ -219,12 +219,12 @@ def provider_config_from_document(document) -> ProviderConfig:
         )
 
         admission = ServiceAdmissionSettings.from_config(service)
-        policy = service["policy"]
+        job_policy_table = service["policy"]
 
-        if type(policy) is not dict:
+        if type(job_policy_table) is not dict:
             raise ConfigurationError("Provider config table service.policy must be a table")
 
-        job_policy = JobServicePolicy(**policy)
+        job_policy = JobServicePolicy(**job_policy_table)
         required = {"upload_store_origin"}
 
         execution_table = dict(
@@ -274,7 +274,7 @@ def provider_config_from_document(document) -> ProviderConfig:
         delivery_exchange_seconds=delivery["exchange_seconds"],
         delivery_retry_initial_seconds=delivery["retry_initial_seconds"],
         delivery_retry_max_seconds=delivery["retry_max_seconds"],
-        hello=policy,
+        hello=hello_policy,
         reporting=reporting,
         interpreter=interpreter,
         execution=execution,

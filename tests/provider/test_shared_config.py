@@ -1,6 +1,7 @@
 """SECS grants exactly the API files selected by its provider configuration."""
 
 from pathlib import Path
+from dataclasses import fields
 import unittest
 
 from nmr_diagnostics import Sensitivity
@@ -12,6 +13,17 @@ from secs_inference.provider.configuration_error import ConfigurationError
 
 
 class SharedConfigTests(unittest.TestCase):
+    def test_execution_preserves_independent_configuration_owners(self):
+        raw = (Path(__file__).resolve().parents[2] / 'config/provider.toml.example').read_bytes()
+        hello_only = decode_provider_config(raw.split(b'[execution]', 1)[0])
+        execution_enabled = decode_provider_config(raw)
+        execution_fields = {'execution', 'interpreter', 'admission', 'job_policy'}
+
+        for owner in fields(hello_only):
+            if owner.name not in execution_fields:
+                with self.subTest(owner=owner.name):
+                    self.assertEqual(getattr(hello_only, owner.name), getattr(execution_enabled, owner.name))
+
     def test_execution_and_service_policies_are_captured_from_toml(self):
         raw = (Path(__file__).resolve().parents[2] / "config/provider.toml.example").read_bytes()
 
