@@ -136,6 +136,9 @@ SECS owns the prompt in `provider/prompts/interpreter.md`, relative to
 `src/secs_inference`. Interpreter policy and transport limits live in
 `[interpreter.policy]` and `[interpreter.transport]` in the same captured provider
 TOML. The shared route supplies the proxy socket.
+Schema v6 also requires the execution allowances in that TOML, including upload
+request count, recovery attempts and retry delays. Recovery attempts include the
+first operation and remain bounded by the source lifetime and upload budgets.
 Select a shared package cache with `WHEELHOUSE=/path/to/wheelhouse` for dependency
 acquisition and image builds. Unattended commands require an explicit path;
 interactive commands can prompt. Builds stage the locked inputs and install offline.

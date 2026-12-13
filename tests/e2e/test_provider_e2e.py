@@ -6,6 +6,7 @@ demonstration index. It does not establish full-index quality or live behavior.
 """
 
 from provider_core.diagnostic_reporting import ReportingSettings
+from provider_core.uploads import UploadRecovery
 
 from provider_core.interpreter_settings import InterpreterSettings
 from tests.interpreter_policy import interpreter_policy
@@ -480,7 +481,11 @@ async def run_fixture_service(
                 max_upload_bytes=1048576,
                 max_total_bytes=2097152,
                 retirement_seconds=host.reader_retirement_seconds + 4 + host.session.retirement_seconds,
-                stopping=science_stop,
+                requests=1024,
+                recovery=UploadRecovery(
+                    maximum_attempts=3, initial_seconds=1, maximum_seconds=300,
+                    stopping=science_stop, on_retry=lambda *_: None,
+                ),
             )
 
         def new_session():

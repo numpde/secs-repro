@@ -2,17 +2,34 @@
 
 from pathlib import Path
 from dataclasses import fields
+from copy import deepcopy
 import unittest
 
 from nmr_diagnostics import Sensitivity
 from provider_core.job_service import JobServicePolicy
 from provider_core.policy_defaults import policy_default
 
-from secs_inference.provider.config import decode_provider_config
+from secs_inference.provider.config import decode_provider_config, provider_config_from_document
+from provider_core.configuration import ConfigurationSnapshot
 from secs_inference.provider.configuration_error import ConfigurationError
 
 
 class SharedConfigTests(unittest.TestCase):
+    def test_execution_allowances_require_the_captured_table(self):
+        raw = (Path(__file__).resolve().parents[2] / 'config/provider.toml.example').read_bytes()
+        captured = ConfigurationSnapshot.from_toml(raw).document
+
+        for setting_name in captured['execution']:
+            if setting_name == 'host':
+                continue
+
+            missing = deepcopy(captured)
+
+            del missing['execution'][setting_name]
+
+            with self.subTest(setting_name=setting_name), self.assertRaises(ConfigurationError):
+                provider_config_from_document(missing)
+
     def test_execution_preserves_independent_configuration_owners(self):
         raw = (Path(__file__).resolve().parents[2] / 'config/provider.toml.example').read_bytes()
         hello_only = decode_provider_config(raw.split(b'[execution]', 1)[0])

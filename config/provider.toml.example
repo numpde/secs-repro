@@ -43,6 +43,11 @@ worker_startup_seconds = 600
 poll_seconds = 5
 max_upload_bytes = 134217728
 max_total_bytes = 268435456
+upload_requests = 1024
+upload_recovery_attempts = 3
+upload_retry_initial_seconds = 1
+upload_retry_max_seconds = 300
+upload_store_use_private_ca = false
 
 [execution.host]
 control_exchange_seconds = 2.0

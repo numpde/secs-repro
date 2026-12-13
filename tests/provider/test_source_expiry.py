@@ -1,6 +1,7 @@
 """The real SECS dispatch guard and reader callback share the SDK's fixed lifetime."""
 
 from provider_core.diagnostic_reporting import ReportingSettings
+from provider_core.uploads import UploadRecovery
 
 import asyncio
 from base64 import b64encode
@@ -235,7 +236,11 @@ class SourceExpiryTests(unittest.IsolatedAsyncioTestCase):
                             max_upload_bytes=10,
                             max_total_bytes=20,
                             retirement_seconds=5,
-                            stopping=asyncio.Event(),
+                            requests=1024,
+                            recovery=UploadRecovery(
+                                maximum_attempts=3, initial_seconds=1, maximum_seconds=300,
+                                stopping=asyncio.Event(), on_retry=lambda *_: None,
+                            ),
                         )
 
                         session = SecsSession(

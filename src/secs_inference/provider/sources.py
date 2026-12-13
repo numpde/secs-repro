@@ -17,7 +17,9 @@ class SourceSetChanged(InputReadError):
 
     def __init__(self, members):
         self.members = members
+
         members_document = [asdict(member) for member in members]
+
         with sensitivity(Sensitivity.INPUT, independent=True):
             super().__init__(t"The available Uploads changed; choose from the current list: {members_document}")
 
@@ -29,12 +31,25 @@ class SourceDeadlineBeforeDispatch(Exception):
 class AttemptSources:
     """Keep scientific membership and selection around SDK-owned acquisition."""
 
-    def __init__(self, *, job_ref, api, store, store_origin,
-                 max_upload_bytes, max_total_bytes, retirement_seconds, stopping):
-        self.job_ref, self.api, self.store = job_ref, api, store
+    def __init__(
+        self,
+        *,
+        job_ref,
+        api,
+        store,
+        store_origin,
+        max_upload_bytes,
+        max_total_bytes,
+        requests,
+        recovery: UploadRecovery,
+        retirement_seconds,
+    ):
+        (self.job_ref, self.api, self.store) = (job_ref, api, store)
         self.store_origin = store_origin
-        self.max_upload_bytes, self.max_total_bytes = max_upload_bytes, max_total_bytes
-        self.retirement_seconds, self.stopping = retirement_seconds, stopping
+
+        (self.max_upload_bytes, self.max_total_bytes) = (max_upload_bytes, max_total_bytes)
+        (self.requests, self.recovery) = (requests, recovery)
+        self.retirement_seconds = retirement_seconds
         self.membership = None
         self._workspace = None
 
@@ -44,16 +59,26 @@ class AttemptSources:
 
     async def open(self, *, source, retire_readers):
         self.uploads = JobUploads(
-            self.job_ref, api=self.api, store=self.store, store_origin=self.store_origin,
-            limits=UploadLimits(per_source_bytes=self.max_upload_bytes, total_bytes=self.max_total_bytes,
-                                requests=1024, seconds=source.expires_at - monotonic()),
-            recovery=UploadRecovery(maximum_attempts=3, initial_seconds=1, maximum_seconds=300,
-                                    stopping=self.stopping, on_retry=lambda failure, seconds: None),
+            self.job_ref,
+            api=self.api,
+            store=self.store,
+            store_origin=self.store_origin,
+            limits=UploadLimits(
+                per_source_bytes=self.max_upload_bytes,
+                total_bytes=self.max_total_bytes,
+                requests=self.requests,
+                seconds=source.expires_at - monotonic(),
+            ),
+            recovery=self.recovery,
         )
+
         self._workspace = UploadWorkspace(
-            source, uploads=self.uploads, retirement_seconds=self.retirement_seconds,
+            source,
+            uploads=self.uploads,
+            retirement_seconds=self.retirement_seconds,
             retire_readers=retire_readers,
         )
+
         await self._workspace.open()
         self.membership = await self._workspace.inspect()
 
@@ -65,31 +90,43 @@ class AttemptSources:
 
     async def acquire(self, ref, *, deadline):
         self.require_available()
+
         if monotonic() >= deadline:
             raise SourceDeadlineBeforeDispatch()
-        if not any(member.upload_ref == ref for member in self.members):
+
+        if not any((member.upload_ref == ref) for member in self.members):
             raise InputReadError("Choose an Upload listed for this Job; the selected identity is not in that list.")
+
         try:
             async with asyncio.timeout_at(deadline):
                 return await self._workspace.acquire(ref)
         except UploadFailed as failure:
             if failure.cleanup_failures:
                 raise
+
             cause = failure.cause if failure.cause is not None else failure
-            if (isinstance(cause, UploadInputRejected)
-                    or isinstance(cause, ApiFailure) and cause.status == 404
-                    and cause.problem_code == "resource_not_found"):
+
+            if (
+                isinstance(cause, UploadInputRejected) or
+                (
+                    isinstance(cause, ApiFailure) and (cause.status == 404) and (cause.problem_code == "resource_not_found")
+                )
+            ):
                 change = await self.reconcile()
+
                 if change is not None:
                     raise change from None
+
             raise
 
     def _adopt(self, membership):
         previous = {member.upload_ref: member for member in self.members}
         current = {member.upload_ref: member for member in membership.members}
         self.membership = membership
+
         if current == previous:
             return None
+
         return SourceSetChanged(membership.members)
 
     async def reconcile(self):
@@ -97,8 +134,11 @@ class AttemptSources:
 
     def evidence(self):
         receipts = {} if self._workspace is None else self._workspace.receipts
-        return {ref: {"byte_length": receipt.byte_length, "content_hash": receipt.content_hash}
-                for ref, receipt in receipts.items()}
+
+        return {
+            ref: {"byte_length": receipt.byte_length, "content_hash": receipt.content_hash}
+            for (ref, receipt) in receipts.items()
+        }
 
     async def retire(self):
         if self._workspace is not None:

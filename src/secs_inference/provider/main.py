@@ -27,7 +27,7 @@ from provider_core.provider_clients import ProviderClients
 from provider_core.runner_session import RunnerSession
 from provider_core.shared_grants import SharedGrants
 from provider_core.startup_file import read_startup_file
-from provider_core.uploads import require_store_origin
+from provider_core.uploads import UploadRecovery, require_store_origin
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF, analysis_offering_description
@@ -350,8 +350,15 @@ async def run_provider(startup: Startup, *, load_reporting: Callable[[], Reporti
                     store_origin=execution.upload_store_origin,
                     max_upload_bytes=execution.max_upload_bytes,
                     max_total_bytes=execution.max_total_bytes,
+                    requests=execution.upload_requests,
+                    recovery=UploadRecovery(
+                        maximum_attempts=execution.upload_recovery_attempts,
+                        initial_seconds=execution.upload_retry_initial_seconds,
+                        maximum_seconds=execution.upload_retry_max_seconds,
+                        stopping=science_stopping,
+                        on_retry=lambda failure, seconds: None,
+                    ),
                     retirement_seconds=source_retirement_seconds,
-                    stopping=science_stopping,
                 )
 
             def new_session():

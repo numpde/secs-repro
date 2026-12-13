@@ -8,6 +8,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -21,7 +22,7 @@ from provider_core.diagnostic_reporting import ReportingSettings
 from nmr_input.errors import InputArgumentsError
 from nmr_diagnostics import DiagnosticError, Sensitivity, sensitivity
 from secs_inference.provider import main
-from secs_inference.provider.config import ExecutionConfig
+from secs_inference.provider.config import decode_provider_config
 
 
 class MainBoundaryTests(unittest.TestCase):
@@ -99,8 +100,10 @@ class MainBoundaryTests(unittest.TestCase):
             "dev-local",
         )
 
-        same = main._upload_store_settings(ExecutionConfig("https://api.test"), settings)
-        external = main._upload_store_settings(ExecutionConfig("https://store.test"), settings)
+        example = Path(__file__).resolve().parents[2] / 'config/provider.toml.example'
+        execution = decode_provider_config(example.read_bytes()).execution
+        same = main._upload_store_settings(replace(execution, upload_store_origin="https://api.test"), settings)
+        external = main._upload_store_settings(replace(execution, upload_store_origin="https://store.test"), settings)
 
         self.assertEqual(same.proxy_socket, "/route/proxy.sock")
         self.assertIsNone(external.proxy_socket)

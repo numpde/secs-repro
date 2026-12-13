@@ -51,12 +51,16 @@ class ExecutionConfig:
     """Execution is enabled by this table, never by finding ambient credentials."""
 
     upload_store_origin: str
-    work_seconds: float = 1800
-    worker_startup_seconds: float = 600
-    poll_seconds: float = 5
-    max_upload_bytes: int = 128 * 1024 * 1024
-    max_total_bytes: int = 256 * 1024 * 1024
-    upload_store_use_private_ca: bool = False
+    work_seconds: float
+    worker_startup_seconds: float
+    poll_seconds: float
+    max_upload_bytes: int
+    max_total_bytes: int
+    upload_requests: int
+    upload_recovery_attempts: int
+    upload_retry_initial_seconds: float
+    upload_retry_max_seconds: float
+    upload_store_use_private_ca: bool
     control_exchange_seconds: float = policy_default("process_host", "control_exchange_seconds")
 
     def __post_init__(self):
@@ -64,12 +68,22 @@ class ExecutionConfig:
             if type(getattr(self, name)) is not bool:
                 raise ConfigurationError(t"Execution setting {name=} must be a boolean")
 
-        for name in ("work_seconds", "worker_startup_seconds", "poll_seconds", "control_exchange_seconds"):
+        for name in (
+            "work_seconds",
+            "worker_startup_seconds",
+            "poll_seconds",
+            "control_exchange_seconds",
+            "upload_retry_initial_seconds",
+            "upload_retry_max_seconds",
+        ):
             _require_positive_seconds(getattr(self, name), "execution " + name)
 
-        for name in ("max_upload_bytes", "max_total_bytes"):
+        for name in ("max_upload_bytes", "max_total_bytes", "upload_requests", "upload_recovery_attempts"):
             if (type(getattr(self, name)) is not int) or (getattr(self, name) <= 0):
                 raise ConfigurationError(t"Execution setting {name=} must be a positive integer")
+
+        if self.upload_retry_initial_seconds > self.upload_retry_max_seconds:
+            raise ConfigurationError(t"Upload recovery {self.upload_retry_initial_seconds=} must not exceed {self.upload_retry_max_seconds=}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,14 +239,14 @@ def provider_config_from_document(document) -> ProviderConfig:
             raise ConfigurationError("Provider config table service.policy must be a table")
 
         job_policy = JobServicePolicy(**job_policy_table)
-        required = {"upload_store_origin"}
+        required = set(ExecutionConfig.__dataclass_fields__) - {"control_exchange_seconds"}
 
         execution_table = dict(
             _require_table(
                 document,
                 "execution",
                 required,
-                (set(ExecutionConfig.__dataclass_fields__) - required - {"control_exchange_seconds"}) | {"host"},
+                {"host"},
             )
         )
 
