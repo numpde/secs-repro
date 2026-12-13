@@ -10,6 +10,7 @@ from hub.deployment import (
     capacity_native_request,
     capacity_probe,
     capacity_projection_request,
+    observed_service_images,
     service_probe,
     write_argv,
 )
@@ -55,8 +56,13 @@ def selected_roles(deployment_configuration: dict[str, Any]) -> tuple[str, ...]:
 def config_probes(rendered_path: Path, image_facts_path: Path, probe_directory: Path) -> None:
     """Admit actual provider and native configuration without lifetime/socket grants."""
     deployment_configuration = json.loads(rendered_path.read_text())
-    inspected_images = [json.loads(image_inspection) for image_inspection in image_facts_path.read_text().splitlines()]
-    role_images = dict(zip(selected_roles(deployment_configuration), inspected_images, strict=True))
+
+    role_images = observed_service_images(
+        deployment_configuration,
+        selected_roles(deployment_configuration),
+        image_facts_path=image_facts_path,
+    )
+
     provider_service = deployment_configuration['services']['provider']
 
     service_probe(
@@ -72,7 +78,7 @@ def config_probes(rendered_path: Path, image_facts_path: Path, probe_directory: 
         ],
     )
 
-    if 'worker' in deployment_configuration['services']:
+    if 'worker' in role_images:
         worker_service = deployment_configuration['services']['worker']
         provider_environment = provider_service.get('environment', {})
 
