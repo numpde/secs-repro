@@ -38,6 +38,12 @@ class RetainedRun(NamedTuple):
     output_facts: dict[str, Any] | None
     completed_at: datetime | None
 
+    @property
+    def completion_order(self) -> tuple[datetime | None, str]:
+        """Order completed records by finish time with a deterministic name tie-break."""
+
+        return (self.completed_at, self.run_directory.name)
+
     def successful_for(self, *, operation_name: str, engine_endpoint: str | None, profile_name: str) -> bool:
         """Match a published success to its operation, engine and profile."""
 
@@ -577,7 +583,7 @@ def run_snapshot(run_parent: Path) -> tuple[dict[str, RetainedRun], set[str]]:
                 retained_run.request_facts['profile'],
             )
 
-            latest_candidate = (retained_run.completed_at, retained_run_name)
+            latest_candidate = retained_run.completion_order
 
             if (run_scope not in latest_success_by_scope) or (latest_candidate > latest_success_by_scope[run_scope]):
                 latest_success_by_scope[run_scope] = latest_candidate
@@ -633,7 +639,7 @@ def successful_requests(checkout_root: Path) -> list[dict[str, Any]]:
             retained_run.request_facts
             for retained_run in sorted(
                 successful_runs,
-                key=lambda retained_run: (retained_run.completed_at, retained_run.run_directory.name),
+                key=lambda retained_run: retained_run.completion_order,
                 reverse=True,
             )
         ]
@@ -684,7 +690,7 @@ def selected_output(
 
         selected_run = max(
             successful_runs,
-            key=lambda retained_run: (retained_run.completed_at, retained_run.run_directory.name),
+            key=lambda retained_run: retained_run.completion_order,
         )
 
         yield (selected_run.run_directory / selected_run.request_facts['output'], selected_run.output_facts)
@@ -815,7 +821,7 @@ def _image_owner_runs(
             for (run_name, retained_run) in runs_by_name.items()
             if run_name not in retained_run_names
         ),
-        key=lambda retained_run: (retained_run.completed_at, retained_run.run_directory.name),
+        key=lambda retained_run: retained_run.completion_order,
         reverse=True,
     )
 

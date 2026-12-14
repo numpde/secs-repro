@@ -48,8 +48,8 @@
     },
     "hub/work.py": {
       "mode": 420,
-      "sha256": "d8f990cccf8436d3b79e6d454faf0d5e336c87798f86f689a818cb631aeba112",
-      "size": 56086
+      "sha256": "a818dccd115d9ccf0ab30c7aac4e36dca85cffb88f6c2efa674091679cdd5c34",
+      "size": 56205
     },
     "provider_core/__init__.py": {
       "mode": 420,
@@ -157,6 +157,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.17.39",
-  "source_revision": "b39186784dffe29c3aceb93fdd047deececb0c76"
+  "release_version": "0.17.40",
+  "source_revision": "01aab1ed2be26b9bb5f08b8e457abfdc22711147"
 }
