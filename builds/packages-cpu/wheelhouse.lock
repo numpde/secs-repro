@@ -1,10 +1,11 @@
 {
   "inputs": {
-    "builds/packages-cpu/pyproject.toml": "60abe92ee8816a1317eea82e6f27c8a960d3c88adceece9328990f35160e5922"
+    "builds/packages-cpu/pyproject.toml": "57ab674ed6d0aaa969af1acd86e91b9b25638744ff01ae531178f3d1c391279a"
   },
   "metadata": {
     "053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e": "09247ef1da8bc696728d47130e702e4307f6f7d101d6c485bff9f3a71ce7008d",
     "076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9": "525f8ba78523cf7bc3759d62a105e7c57fd679ea702402b9449fb0746aa0217f",
+    "14f6c053298420bb4ae3d53660abb7610e42b58a096804dd5801d426e4334a27": "65d14e7ebc335d0932bd84b6093fb32e5f14b660a9a819643d66ab64058a7630",
     "18cb43369747b2ae007bd2655fb8e63a099c2ff1d207962943636dac989b3147": "287d4346fb85cdf58dae89ac33639bef485653990a19af9bcd7d39e47e54ea1b",
     "1fa62fc1c88fba77a68b28291b5aabdd69e5f38b34e59721a064ae3169b59bb5": "6f31cda78cfdc2da2163360655a44073652a7173889c487333e01a4fd8bf8563",
     "22e58ca3b1ae3b98993b762d7338367ae64fe50252bf78d59da3bfebcdf1cedd": "3537e7b9982e7c24c535067af50a7d7ecb2ca4abba8aac40616793f2956d6482",
@@ -31,7 +32,6 @@
     "850ba148bd908d7e2411587e247a1e4f0327839c40e2e5e6d05a007ecc69911d": "3311a8b949d70f71a2b9788a9327f11d9d5a6a8012d6c046ca254ad2de877f45",
     "8513a7a1d31fe8a4b4a8d6285af8f7f9ecc863f47a8e4fe0fd28ca5c6d770835": "bf325e5155318385a2fcc4680742da710bbadf13a3d1c0979a98b3487980f261",
     "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67": "68c5548fb67c4132a13898d9b31ec50c6bea2abdd915d921f214355c3a6499c8",
-    "8addc7e4ad6cb4b6fe4bafa0566d05e37d75e53f80169ad435b2dac3f7385614": "e9cbd5b43ffe62f6cbc63aa5ed6a8d049c67d8df57ba3d223c7e5066eea6566c",
     "8f854147f053122a1126ff2694e3fb39bd6efc7a9319bdfd64520ff10e986794": "7168661f2654d820b7bb13461e6b7c2b3cc38be5599533807b82c34107b64646",
     "9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472": "e68d1bf48aec9dcc2767343dedec25e12860085cba180e10bc3d3bdd031602ba",
     "97fa110972724cb465714395b001518ca4aef0d7f5b42848c26d77127d16aeab": "7a6493aa887af138f80d16ee5f31e490aeb7a7734eac33c304becbd6cdc71d72",
@@ -432,16 +432,16 @@
         ]
       },
       {
-        "index": "https://raw.githubusercontent.com/numpde/nmr-input/f5920f8a9262f2f032603b9f16705e6e8eb4a43e/simple/nmr-input.html",
+        "index": "https://raw.githubusercontent.com/numpde/nmr-input/35bbd4ad6eb5b85bd6159f6af7920a3483745bd4/simple/nmr-input.html",
         "name": "nmr-input",
-        "version": "0.2.12",
+        "version": "0.2.13",
         "wheels": [
           {
             "hashes": {
-              "sha256": "8addc7e4ad6cb4b6fe4bafa0566d05e37d75e53f80169ad435b2dac3f7385614"
+              "sha256": "14f6c053298420bb4ae3d53660abb7610e42b58a096804dd5801d426e4334a27"
             },
-            "name": "nmr_input-0.2.12-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-input/releases/download/v0.2.12/nmr_input-0.2.12-py3-none-any.whl"
+            "name": "nmr_input-0.2.13-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-input/releases/download/v0.2.13/nmr_input-0.2.13-py3-none-any.whl"
           }
         ]
       },
