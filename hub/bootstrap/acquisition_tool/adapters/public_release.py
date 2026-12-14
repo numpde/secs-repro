@@ -15,7 +15,6 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator
 import reprlib
-import shutil
 import urllib.parse
 import urllib.request
 from typing import BinaryIO
@@ -81,14 +80,19 @@ def download_asset(
     *,
     timeout_seconds: float,
     proxy_port: int,
-) -> None:
+    maximum_bytes: int,
+) -> str:
     """Fetch through the owned loopback proxy, including every HTTPS redirect.
 
     An empty ProxyHandler disables ambient proxy and bypass discovery. Explicit
     Request routing preserves CONNECT and TLS/SNI at urllib's existing owner;
     NO_PROXY cannot turn this transfer or a redirect into a direct connection.
-    The caller owns proxy lifetime and authenticates the downloaded bytes.
+    The caller selects the byte budget, owns proxy lifetime and authenticates
+    the returned SHA-256. HTTP framing completeness is checked independently.
     """
+
+    if (type(maximum_bytes) is not int) or (maximum_bytes < 0):
+        raise ValueError(f"Cannot download release asset: {maximum_bytes=} must be a nonnegative integer")
 
     # The port comes from the route owner's bound listener, not configuration.
     proxy_authority = f"127.0.0.1:{proxy_port}"
@@ -105,7 +109,17 @@ def download_asset(
     )
 
     with asset_opener.open(asset_request, timeout=timeout_seconds) as asset_response, destination.open("xb") as archive:
-        shutil.copyfileobj(asset_response, archive)
+        asset_sha256 = _copy_artifact(asset_response, archive, maximum_bytes=maximum_bytes)
+        content_length = asset_response.headers.get("Content-Length")
+
+        if content_length is not None:
+            declared_bytes = int(content_length)
+            received_bytes = archive.tell()
+
+            if received_bytes != declared_bytes:
+                raise ValueError(f"Cannot download complete release asset: {received_bytes=} must match {declared_bytes=}")
+
+    return asset_sha256
 
 
 def resolve_wheelhouse_release(
@@ -114,6 +128,7 @@ def resolve_wheelhouse_release(
     *,
     timeout_seconds: float,
     proxy_port: int,
+    maximum_bytes: int,
 ) -> dict[str, str]:
     """Resolve explicit Tool intent from the publisher's retained, verified bytes.
 
@@ -136,6 +151,7 @@ def resolve_wheelhouse_release(
         checksum_path,
         timeout_seconds=timeout_seconds,
         proxy_port=proxy_port,
+        maximum_bytes=maximum_bytes,
     )
 
     bundle_digests = []
@@ -152,16 +168,17 @@ def resolve_wheelhouse_release(
     if len(bundle_digests) != 1:
         raise ValueError("Cannot resolve Wheelhouse release: SHA256SUMS must name wheelhouse.pyz exactly once")
 
-    download_asset(
+    bundle_sha256 = download_asset(
         "numpde/wheelhouse",
         tag,
         "wheelhouse.pyz",
         bundle_path,
         timeout_seconds=timeout_seconds,
         proxy_port=proxy_port,
+        maximum_bytes=maximum_bytes,
     )
 
-    if _artifact_digest(bundle_path) != bundle_digests[0]:
+    if bundle_sha256 != bundle_digests[0]:
         raise ValueError("Cannot resolve Wheelhouse release: wheelhouse.pyz differs from its published SHA256SUMS")
 
     return {
@@ -182,16 +199,16 @@ def _artifact_digest(path: pathlib.Path) -> str:
         return _copy_artifact(stream)
 
 
-def _copy_artifact(source, output=None) -> str:
+def _copy_artifact(source, output=None, *, maximum_bytes: int = 8 * 1024 * 1024) -> str:
     """Bound both cached and downloaded bytes before accepting their digest."""
     digest = hashlib.sha256()
     total = 0
 
-    while block := source.read(65536):
+    while block := source.read(min(65536, maximum_bytes - total + 1)):
         total += len(block)
 
-        if total > (8 * 1024 * 1024):
-            raise ValueError("Cannot acquire artifact: content exceeds 8 MiB")
+        if total > maximum_bytes:
+            raise ValueError(f"Cannot acquire artifact: {total=} exceeds {maximum_bytes=}")
 
         digest.update(block)
 

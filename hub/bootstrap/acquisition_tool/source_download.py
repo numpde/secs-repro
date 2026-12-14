@@ -20,6 +20,7 @@ from acquisition_tool.adapters.public_release import download_asset, resolve_whe
 from acquisition_tool.dns import capture_dns_servers
 from hub.work import read_record, write_record
 from provider_core.bound_http_proxy import bound_proxy
+from provider_core.policy_defaults import policy_default
 
 
 def acquire_git_source(
@@ -260,8 +261,9 @@ def setup(*, run: pathlib.Path, network_interface: str) -> None:
             f"v{pin['version']}",
             asset_name,
             run / "inputs/release.tar.gz",
-            timeout_seconds=60,
+            timeout_seconds=policy_default("acquisition", "release_timeout_seconds"),
             proxy_port=proxy_port,
+            maximum_bytes=policy_default("acquisition", "maximum_release_asset_bytes"),
         )
 
     source_update.install_setup(run)
@@ -281,7 +283,13 @@ def update(run: pathlib.Path, network_interface: str) -> None:
 
     with bound_proxy(network_interface, dns_servers=capture_dns_servers(network_interface)) as proxy_port:
         if request["profile"] == "tool":
-            descriptor = resolve_wheelhouse_release(version, run / "inputs", timeout_seconds=60, proxy_port=proxy_port)
+            descriptor = resolve_wheelhouse_release(
+                version,
+                run / "inputs",
+                timeout_seconds=policy_default("acquisition", "release_timeout_seconds"),
+                proxy_port=proxy_port,
+                maximum_bytes=policy_default("acquisition", "maximum_release_asset_bytes"),
+            )
 
             write_record(run / "inputs/selector.json", descriptor)
             write_record(run / "result.json", {"tool": descriptor})
@@ -300,8 +308,9 @@ def update(run: pathlib.Path, network_interface: str) -> None:
             f"v{version}",
             f"provider_core-{version}-release.json",
             metadata_path,
-            timeout_seconds=60,
+            timeout_seconds=policy_default("acquisition", "release_timeout_seconds"),
             proxy_port=proxy_port,
+            maximum_bytes=policy_default("acquisition", "maximum_release_asset_bytes"),
         )
 
         release_record = read_record(metadata_path)
@@ -321,8 +330,9 @@ def update(run: pathlib.Path, network_interface: str) -> None:
                 f"v{version}",
                 archive_name,
                 run / "inputs/release.tar.gz",
-                timeout_seconds=60,
+                timeout_seconds=policy_default("acquisition", "release_timeout_seconds"),
                 proxy_port=proxy_port,
+                maximum_bytes=policy_default("acquisition", "maximum_release_asset_bytes"),
             )
 
             manifest = source_update._install_release(store=store, run=run, pin=pin)

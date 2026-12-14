@@ -13,8 +13,8 @@
     },
     "acquisition_tool/adapters/public_release.py": {
       "mode": 420,
-      "sha256": "cc3ad0c1da940c192639734b3383c352fa9992f551e0265255c59425e26f7a72",
-      "size": 17794
+      "sha256": "c87b42c10881aa2c637be111734eae6dc44190413e037242c96857e3e06b1afd",
+      "size": 18678
     },
     "acquisition_tool/context.py": {
       "mode": 420,
@@ -33,13 +33,13 @@
     },
     "acquisition_tool/source_download.py": {
       "mode": 420,
-      "sha256": "ce692baa8f7b2d64cbba1a3453f7a144b24a84744a73025f2d92c3fd8c188ae8",
-      "size": 15310
+      "sha256": "da3927e5565474d6f56b87262cb71259b2aeb575f33287085a23ce8521e3f40a",
+      "size": 16022
     },
     "acquisition_tool/source_update.py": {
       "mode": 420,
-      "sha256": "58423e7006a95b863aac20078f81da1adefdf9a6cd366b9a77598f5beeace0f7",
-      "size": 47625
+      "sha256": "65a74d01ca69fbbd7683e6887146c403c1c941e662d0902bcbfa4b1472ddce1a",
+      "size": 50418
     },
     "hub/__init__.py": {
       "mode": 420,
@@ -88,8 +88,8 @@
     },
     "provider_core/defaults.toml": {
       "mode": 420,
-      "sha256": "e1f4b2fc55725a30c6be9f65e1e7dc31d3efc96d223b50c7e4e6a21b0d9b7df9",
-      "size": 1378
+      "sha256": "780afe4f50ae18857b706bccf856efbb278c7c212a02e84fb32427fca6c11507",
+      "size": 1730
     },
     "provider_core/diagnostic_text.py": {
       "mode": 420,
@@ -157,6 +157,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.17.43",
-  "source_revision": "8077ea723740b925d663f8501da2376cec306a07"
+  "release_version": "0.17.44",
+  "source_revision": "ad935d874c492c8394dbe85cced873915847e1c9"
 }

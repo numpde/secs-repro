@@ -8,6 +8,7 @@ network setup and bootstrap regeneration remain explicit commands.
 
 import argparse
 import ctypes
+import gzip
 import hashlib
 import io
 import json
@@ -33,6 +34,7 @@ if __name__ == "__main__":
 from acquisition_tool.context import publish_directory
 from hub.work import allocate_run, clean_runs, complete_run, directory_lease, read_record, write_record
 from type_requirements import require_type
+from provider_core.policy_defaults import policy_default
 
 
 class PayloadFileMetadata(TypedDict):
@@ -77,7 +79,9 @@ def is_checksum(candidate_checksum: object) -> bool:
 
 def read_pin(release_pin_path: pathlib.Path) -> ReleasePin:
     """Read the consumer's expected release; downloads never rewrite this pin."""
+
     (pin_bytes, _) = _regular_bytes(pathlib.Path(release_pin_path))
+
     release_pin = json.loads(pin_bytes)
 
     require_type(release_pin, dict, error_factory=lambda diagnostic: TypeError(f"{release_pin_path=}; " + diagnostic))
@@ -243,8 +247,16 @@ def read_manifest(
     return manifest
 
 
-def _regular_bytes(acquisition_input_path: os.PathLike[str] | str) -> tuple[bytes, os.stat_result]:
-    """Read one opened regular file, without following links or blocking on a FIFO."""
+def _regular_bytes(
+    acquisition_input_path: os.PathLike[str] | str,
+    *,
+    maximum_bytes: int = policy_default("acquisition", "maximum_metadata_bytes"),
+) -> tuple[bytes, os.stat_result]:
+    """Read bounded regular bytes, using the metadata ceiling by default.
+
+    Archives and authenticated payload members supply their own bounds. The
+    bounded read also detects growth after the initial size observation.
+    """
     descriptor = os.open(acquisition_input_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 
     try:
@@ -253,8 +265,20 @@ def _regular_bytes(acquisition_input_path: os.PathLike[str] | str) -> tuple[byte
         if not stat.S_ISREG(metadata.st_mode):
             raise ValueError(f"Cannot read {acquisition_input_path=}: require a regular file")
 
+        actual_size = metadata.st_size
+
+        if actual_size > maximum_bytes:
+            raise ValueError(f"Cannot read {acquisition_input_path=}: {actual_size=} exceeds {maximum_bytes=}")
+
         with os.fdopen(descriptor, "rb", closefd=False) as acquisition_file:
-            return (acquisition_file.read(), metadata)
+            content = acquisition_file.read(maximum_bytes + 1)
+
+        bytes_read = len(content)
+
+        if bytes_read > maximum_bytes:
+            raise ValueError(f"Cannot read {acquisition_input_path=}: {bytes_read=} exceeds {maximum_bytes=}")
+
+        return (content, metadata)
     finally:
         os.close(descriptor)
 
@@ -289,7 +313,9 @@ def _source_manifest(
         raise ValueError(f"{source=} should be a real directory without symlink parents")
 
     manifest_path = source / "acquisition-manifest.json"
+
     (manifest_bytes, metadata) = _regular_bytes(manifest_path)
+
     manifest_execute_bits = metadata.st_mode & 0o111
 
     if manifest_execute_bits:
@@ -342,7 +368,13 @@ def _source_members(
             if not (acquisition_rel_path in payload_files):
                 raise ValueError(f"Acquisition source contains an unrecorded file: {acquisition_rel_path=}")
 
-            (content, metadata) = _regular_bytes(acquisition_file_path)
+            (content, metadata) = _regular_bytes(
+                acquisition_file_path,
+                maximum_bytes=min(
+                    payload_files[acquisition_rel_path]["size"],
+                    policy_default("acquisition", "maximum_payload_file_bytes"),
+                ),
+            )
 
             acquisition_link_count = metadata.st_nlink
 
@@ -458,7 +490,17 @@ def _admit_archive(
     if archive_sha256 != expected_archive_sha256:
         raise ValueError(f"Acquisition archive checksum mismatch: {archive_sha256=} ≠ {expected_archive_sha256=}")
 
-    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
+    maximum_expanded_bytes = policy_default("acquisition", "maximum_archive_expanded_bytes")
+
+    with gzip.GzipFile(fileobj=io.BytesIO(archive_bytes)) as compressed_archive:
+        tar_bytes = compressed_archive.read(maximum_expanded_bytes + 1)
+
+    expanded_bytes = len(tar_bytes)
+
+    if expanded_bytes > maximum_expanded_bytes:
+        raise ValueError(f"Cannot expand acquisition archive: {expanded_bytes=} exceeds {maximum_expanded_bytes=}")
+
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as archive:
         members = archive.getmembers()
         member_counts = Counter(member.name for member in members)
 
@@ -474,6 +516,20 @@ def _admit_archive(
 
             if not member.isfile():
                 raise ValueError(f"Acquisition archive: {member.name=} is not a file: {member.type=}")
+
+            limit_field = (
+                "maximum_metadata_bytes" if member.name == "acquisition-manifest.json" else "maximum_payload_file_bytes"
+            )
+
+            maximum_member_bytes = policy_default("acquisition", limit_field)
+
+            if not (0 <= member.size <= maximum_member_bytes):
+                raise ValueError(f"Acquisition archive {member.name=}: {member.size=} must be between zero and {maximum_member_bytes=}")
+
+        logical_payload_bytes = sum(member.size for member in members)
+
+        if logical_payload_bytes > maximum_expanded_bytes:
+            raise ValueError(f"Cannot materialize acquisition archive: {logical_payload_bytes=} exceeds {maximum_expanded_bytes=}")
 
         if member_counts["acquisition-manifest.json"] != 1:
             raise ValueError(f"{member_counts['acquisition-manifest.json']=} should be one")
@@ -666,7 +722,10 @@ def begin_setup(root: pathlib.Path, archive: pathlib.Path | None = None) -> path
         write_record(run / "inputs/release.json", pin)
 
         if archive is not None:
-            (archive_bytes, _metadata) = _regular_bytes(archive)
+            (archive_bytes, _metadata) = _regular_bytes(
+                archive,
+                maximum_bytes=policy_default("acquisition", "maximum_release_asset_bytes")
+            )
 
             with (run / "inputs/release.tar.gz").open("xb") as captured_archive:
                 os.fchmod(captured_archive.fileno(), 0o600)
@@ -809,7 +868,11 @@ def install_setup(run: pathlib.Path) -> AcquisitionManifest:
 def _install_release(*, store: pathlib.Path, run: pathlib.Path, pin: ReleasePin) -> AcquisitionManifest:
     """Share archive admission and content-addressed installation with adoption."""
     archive = run / "inputs/release.tar.gz"
-    (archive_bytes, _metadata) = _regular_bytes(archive)
+
+    (archive_bytes, _metadata) = _regular_bytes(
+        archive,
+        maximum_bytes=policy_default("acquisition", "maximum_release_asset_bytes")
+    )
 
     (payload, manifest) = _admit_archive(
         archive_bytes=archive_bytes,
@@ -1036,14 +1099,26 @@ def _publish_hub(*, root: pathlib.Path, run: pathlib.Path, source: pathlib.Path,
     ordinary retention owns it after the caller publishes the run's outcome.
     """
     manifest = verify(source, expected_manifest_sha256=pin["manifest_sha256"])
-    names = json.loads(_regular_bytes(source / "bootstrap-files.json")[0])
+
+    names = json.loads(
+        _regular_bytes(
+            source / "bootstrap-files.json",
+            maximum_bytes=min(
+                manifest["payload_files"]["bootstrap-files.json"]["size"],
+                policy_default("acquisition", "maximum_metadata_bytes"),
+            ),
+        )[0]
+    )
+
     entries = {name: manifest["payload_files"][name] for name in names}
     cold_manifest = manifest | {"payload_files": entries, "dependency_inputs": {}}
     cold_bytes = (json.dumps(cold_manifest, indent=2, sort_keys=True) + "\n").encode()
 
     stage = run / "inputs/hub"
     destination = root / "hub"
+
     selection_bytes = _regular_bytes(run / "inputs/selector.json")[0]
+
     previous_bytes = _optional_regular_bytes(run / "inputs/previous-selector.json")
     selector_changed = not (selection_bytes == previous_bytes)
     replace_existing = destination.exists() or destination.is_symlink()
@@ -1081,7 +1156,14 @@ def _publish_hub(*, root: pathlib.Path, run: pathlib.Path, source: pathlib.Path,
         stage / "bootstrap",
         cold_bytes,
         (
-            (name, _regular_bytes(source / name)[0], entry["mode"])
+            (
+                name,
+                _regular_bytes(
+                    source / name,
+                    maximum_bytes=min(entry["size"], policy_default("acquisition", "maximum_payload_file_bytes")),
+                )[0],
+                entry["mode"],
+            )
             for (name, entry) in entries.items()
         ),
     )
