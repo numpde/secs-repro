@@ -38,6 +38,22 @@ class RetainedRun(NamedTuple):
     output_facts: dict[str, Any] | None
     completed_at: datetime | None
 
+    def successful_for(self, *, operation_name: str, engine_endpoint: str | None, profile_name: str) -> bool:
+        """Match a published success to its operation, engine and profile."""
+
+        return (
+            (self.output_facts is not None) and
+            (self.output_facts['outcome'] == 'success') and
+            (
+                (
+                    self.request_facts['operation'],
+                    self.request_facts['engine'],
+                    self.request_facts['profile'],
+                )
+                == (operation_name, engine_endpoint, profile_name)
+            )
+        )
+
 
 @contextmanager
 def run_lock(checkout_root: Path) -> Iterator[Path]:
@@ -656,18 +672,10 @@ def selected_output(
         successful_runs = [
             retained_run
             for retained_run in runs_by_name.values()
-            if
-            (
-                (retained_run.output_facts is not None) and
-                (retained_run.output_facts['outcome'] == 'success') and
-                (
-                    (
-                        retained_run.request_facts['operation'],
-                        retained_run.request_facts['engine'],
-                        retained_run.request_facts['profile'],
-                    )
-                    == (operation_name, engine_endpoint, profile_name)
-                )
+            if retained_run.successful_for(
+                operation_name=operation_name,
+                engine_endpoint=engine_endpoint,
+                profile_name=profile_name,
             )
         ]
 
