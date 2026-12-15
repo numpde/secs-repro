@@ -16,6 +16,7 @@ RUN python -m pip install --no-index --no-deps --no-build-isolation \
     && python -m pip check
 
 ENV PROVIDER_CORE_IN_CONTAINER=1
+RUN python -I -B -c 'import secs_inference.provider.worker_model'
 
 COPY tools/materialize_molformer_cache.py /usr/local/libexec/verify-molformer.py
 COPY tools/worker-entrypoint.sh /usr/local/libexec/secs-worker

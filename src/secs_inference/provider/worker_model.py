@@ -15,7 +15,7 @@ from provider_core.startup_file import read_startup_file
 from provider_core.upload_file import UploadFileSet
 
 from secs_inference.provider.configuration_error import ConfigurationError
-from secs_inference.provider.config import mock_flags
+from secs_inference.provider.execution_mode import mock_flags
 from secs_inference.provider.input_operations import SelectedRepresentation
 from secs_inference.provider.input_rejection import InputPreparationRejected, PreparationRejection
 from secs_inference.provider.outcomes import AnalysisOutcome, NO_STARTING_CANDIDATES_MESSAGE

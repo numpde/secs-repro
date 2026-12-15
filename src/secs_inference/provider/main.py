@@ -31,8 +31,9 @@ from provider_core.uploads import UploadRecovery, require_store_origin
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 from secs_inference.provider.analysis import ANALYSIS_KIND_REF, analysis_offering_description
-from secs_inference.provider.config import CONFIG_PATH, ProviderConfig, load_provider_config, mock_flags
+from secs_inference.provider.config import CONFIG_PATH, ProviderConfig, load_provider_config
 from secs_inference.provider.configuration_error import ConfigurationError
+from secs_inference.provider.execution_mode import mock_flags
 from secs_inference.provider.mock_runner_session import MockRunnerSession
 from secs_inference.provider.session import SecsSession
 from secs_inference.provider.sources import AttemptSources

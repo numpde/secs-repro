@@ -16,21 +16,11 @@ from provider_core.job_service import JobServicePolicy
 from provider_core.policy_defaults import policy_default
 
 from secs_inference.provider.configuration_error import ConfigurationError
+from secs_inference.provider.execution_mode import mock_flags
 
 
 SCHEMA_ID = "secs.provider.config.v6"
 CONFIG_PATH = Path("/run/config/provider/provider.toml")
-
-
-def mock_flags(environment):
-    """Admit the same explicit execution mode in startup and preflight."""
-    index = environment.get("SECS_MOCK_INDEX", "0")
-    runner = environment.get("SECS_MOCK_RUNNER", "0")
-
-    if (index not in ("0", "1")) or (runner not in ("0", "1")) or (index == runner == "1"):
-        raise ConfigurationError("Cannot start SECS: mock index and mock runner must be 0 or 1 and cannot both be selected")
-
-    return (index == "1", runner == "1")
 
 
 def source_capacity(raw, environment):
