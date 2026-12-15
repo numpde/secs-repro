@@ -13,7 +13,7 @@ The deployment workflow now follows Chef/Mol: checked-in Compose and explicit
 `DOCKER_CONTEXT=<local-context>`. CPU execution uses `deployments/localhost/config/provider.toml`, including both mock selections.
 Hello-only uses `deployments/localhost-hello/config/provider.toml`. The CPU provider mounts
 the selected directory read-only at `/config`. The GPU deployment uses its own
-`deployments/nmr-dapp32-com/provider.toml`. Static overlays declare the actual image,
+`deployments/nmr-dapp32-com/config/provider.toml`. Static overlays declare the actual image,
 shared API sockets, egress and native grants. There is no deployment.env selector,
 service generator, secret copier, automatic ACL grant or saved-pin update.
 

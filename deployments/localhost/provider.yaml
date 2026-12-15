@@ -1,7 +1,5 @@
 services:
   provider:
-    command: [--config, /config/provider.toml]
-    configs: !reset []
     environment: {SECS_MOCK_INDEX: '0', SECS_MOCK_RUNNER: '0'}
     volumes:
     - type: bind

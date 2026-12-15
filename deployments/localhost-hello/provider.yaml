@@ -1,7 +1,5 @@
 services:
   provider:
-    command: [--config, /config/provider.toml]
-    configs: !reset []
     volumes:
     - type: bind
       source: ./deployments/localhost-hello/config

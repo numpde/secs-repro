@@ -2,8 +2,9 @@
 # Execution deployments add their own worker and private SDK session grant.
 services:
   provider:
+    command: [--config, /config/provider.toml]
     labels:
-      io.nmr-provider-tools.status: '{"provider":{"config":"/run/config/provider/provider.toml"}}'
+      io.nmr-provider-tools.status: '{"provider":{"config":"/config/provider.toml"}}'
     image: secs-repro/provider:local
     pull_policy: never
     platform: linux/amd64
@@ -18,13 +19,10 @@ services:
     mem_limit: 512m
     memswap_limit: 512m
     stop_grace_period: 1900s
-    command: [--config, /run/config/provider/provider.toml]
     group_add: ['1000']
     network_mode: none
     tmpfs:
     - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
-    configs:
-    - {source: deployment_provider, target: /run/config/provider/provider.toml}
     volumes:
     - lifetime:/state
     - type: volume
