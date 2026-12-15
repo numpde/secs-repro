@@ -4,7 +4,7 @@ level = "INFO"
 
 [diagnostics]
 operator = ["public", "input", "operator"]
-job = ["public", "input"]
+job = ["public", "input", "external"]
 model = ["public", "input"]
 
 [shared]
