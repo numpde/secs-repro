@@ -138,8 +138,8 @@
     },
     "tools/hub.mk": {
       "mode": 420,
-      "sha256": "6982b65b78215fc8041b16951712b8684f7b91b12241cbf35a627e6e7857cbdb",
-      "size": 11872
+      "sha256": "29c0d7d62f0012437f93e13cd7dce468ada435fa4feb59dcd509f0d952cb77d2",
+      "size": 11984
     },
     "tools/inference_native.sh": {
       "mode": 420,
@@ -157,6 +157,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.17.44",
-  "source_revision": "ad935d874c492c8394dbe85cced873915847e1c9"
+  "release_version": "0.17.46",
+  "source_revision": "399e8392ddca3ebc925eb2a09b65de563a364e9f"
 }

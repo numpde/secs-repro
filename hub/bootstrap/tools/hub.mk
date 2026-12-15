@@ -114,13 +114,14 @@ operations/reconcile: ## Close one abandoned RUN wrapper after checking current 
 	$(provider_inputs); exec bash "$(provider_tools)/run_recovery.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$REPRO_RECOVERY_RUN"
 
 ifneq ($(wildcard $(REPOSITORY_ROOT)/make/deploy.sh),)
-.PHONY: up down config status logs
+.PHONY: up down qualify config status logs
 up: ## Admit the selected deployment before cooperative retirement and startup.
 down: ## Cooperatively retire the selected deployment and preserve its volumes.
+qualify: ## Run the same offline deployment admission as up without changing deployed services.
 config: ## Render and retain the selected deployment configuration.
 status: ## Show and retain the selected deployment's container status.
 logs: ## Show and retain the selected deployment's recent logs.
-up down config status logs:
+up down qualify config status logs:
 	@$(provider_inputs); deployment=$$(choose DEPLOYMENT); \
 	exec bash "$(REPOSITORY_ROOT)/make/deploy.sh" '$@' "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$deployment"
 endif
