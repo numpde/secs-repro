@@ -198,12 +198,6 @@ async def run_provider(startup: Startup, *, load_reporting: Callable[[], Reporti
             delay = hello_retry_seconds
             hello_retry_seconds = min(hello_retry_seconds * 2, 300)
 
-            _LOG.warning(
-                "Provider hello unavailable; requesting a fresh offering publication (HTTP %s; request %s)",
-                cause.status,
-                cause.request_id,
-            )
-
             return delay
 
         return retry
@@ -211,8 +205,6 @@ async def run_provider(startup: Startup, *, load_reporting: Callable[[], Reporti
     def hello_accepted(_receipt):
         nonlocal hello_retry_seconds
         hello_retry_seconds = min(config.hello.retry_initial_seconds, 300)
-
-        _LOG.info("Provider hello published")
 
     offering_description = analysis_offering_description()
 
