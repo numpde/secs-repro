@@ -903,6 +903,31 @@ def _build_selection_inputs(captured_inputs: Path) -> set[str] | None:
     return selector_names | {'os-packages.lock', 'image.id', 'image-tags.json'}
 
 
+def _release_selection_sources(retained_run: RetainedRun) -> None:
+    """Keep image decisions and targets. Only the comparison needed a source copy."""
+
+    if not (
+        (retained_run.request_facts['operation'] in ('inspection', 'deployment')) and
+        (retained_run.request_facts['output'] == 'deployment.json') and
+        retained_run.request_facts.get('hub')
+    ):
+        return
+
+    selection_directory = retained_run.run_directory / 'inputs/image-selection'
+
+    if selection_directory.is_symlink() or not selection_directory.is_dir():
+        return
+
+    for profile_directory in selection_directory.iterdir():
+        if profile_directory.is_symlink() or not profile_directory.is_dir():
+            continue
+
+        source_capture = profile_directory / 'source-capture'
+
+        if not source_capture.is_symlink() and source_capture.is_dir():
+            shutil.rmtree(source_capture)
+
+
 def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool) -> None:
     """Release disposable inputs only after successful publication and borrower retirement."""
     run_directory = retained_run.run_directory
@@ -916,6 +941,8 @@ def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool)
         return
 
     captured_inputs = run_directory / 'inputs'
+
+    _release_selection_sources(retained_run)
 
     # These operations use the host bundle only during execution. Keep the
     # pinned request, engine observations and logs intact for later diagnosis.
