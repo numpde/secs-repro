@@ -3,6 +3,12 @@
 
 operator_root=$(cd -- "${1:?Supply the owning checkout root when sourcing the operator helper}" && pwd -P)
 
+provider_declaration() {
+    env -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_ENV_FILES docker --host "$NMR_SELECTED_DOCKER_ENDPOINT" \
+        compose --project-directory "$operator_root" --env-file /dev/null -f "$operator_root/compose/images.yaml" \
+        config --no-path-resolution --format json
+}
+
 choose() {
     local name=$1 choices=${2:-} input="REPRO_$1" value option number valid
     local -a options=()

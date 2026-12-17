@@ -10,8 +10,9 @@ import builtins
 import errno
 import os
 import copy
+import heapq
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import LiteralString
 
 
@@ -36,50 +37,61 @@ class OperatorNote(str):
 # repo-check: allow-module-constant
 _CREDENTIAL = re.compile(r"(?i)\b(?:Bearer|Basic)\s+[^\s\"'<>;,]+|\bsk-[A-Za-z0-9_.-]+")
 
-# Match entire quoted secrets, including escaped quotes, so their suffixes
-# cannot escape redaction. Preserve the existing diagnostic field grammar.
+# A truncated quoted value is private through the end of the input, even
+# when the last character is the start of an escape.
 # repo-check: allow-module-constant
 _SECRET_FIELD = re.compile(
     r"(?i)(\b(?:api[_-]?key|password|token|secret|authorization)\b[\"']?\s*[:=]\s*)"
-    r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&<>]+)"""
+    r"""(?s:"(?:\\.|[^"\\])*(?:"|\\?\Z)|'(?:\\.|[^'\\])*(?:'|\\?\Z)|[^\s,;&<>]+)"""
 )
 
 
-def redact_credential_fields(text):
-    """Redact recognizable credentials; other private request data may remain."""
+def _occurrences(*, text: str, spelling: str) -> Iterator[tuple[int, int]]:
+    """Include overlapping occurrences of the same spelling."""
 
-    return _SECRET_FIELD.sub(r"\1[redacted]", _CREDENTIAL.sub("[redacted]", text))
+    start = text.find(spelling)
+
+    while start >= 0:
+        yield (start, start + len(spelling))
+        start = text.find(spelling, start + 1)
 
 
-def without_echoes(text: str, echoes: tuple[str, ...]) -> str:
-    """Remove complete overlapping spellings before normalizing diagnostic text.
+def _redact_matches(text: str, spellings: Iterable[str], *patterns: Iterable[tuple[int, int]]) -> str:
+    """Merge matches on the original text so no replacement exposes another secret.
 
-    SECS7356c354368f2355d3ab5cef00cf48c67cea9c2c,
-    src/secs_inference/provider/chat.py::_diagnostic_text merges original
-    matches so replacing one spelling cannot expose a larger overlapping echo.
+    Adapted from SECS 7356c354368f2355d3ab5cef00cf48c67cea9c2c,
+    src/secs_inference/provider/chat.py::_diagnostic_text. Stream each sorted
+    input to avoid retaining all overlapping matches in a large response.
     """
-
-    spans = []
-
-    for echo in echoes:
-        start = text.find(echo)
-
-        while start >= 0:
-            spans.append((start, start + len(echo)))
-            start = text.find(echo, start + 1)
-
+    literals = (_occurrences(text=text, spelling=spelling) for spelling in spellings if spelling)
     (parts, end) = ([], 0)
 
-    for (start, stop) in sorted(spans):
-        if start >= end:
+    for (start, stop) in heapq.merge(*patterns, *literals):
+        if (not parts) or (start > end):
             parts.extend((text[end:start], "[redacted]"))
 
         end = max(end, stop)
 
     parts.append(text[end:])
 
+    return "".join(parts)
+
+
+def redact_credential_fields(text: str, *, spellings: Iterable[str] = ()) -> str:
+    """Redact known spellings and recognizable credentials before clipping."""
+
+    credentials = (match.span() for match in _CREDENTIAL.finditer(text))
+    field_values = ((match.end(1), match.end()) for match in _SECRET_FIELD.finditer(text))
+
+    return _redact_matches(text, spellings, credentials, field_values)
+
+
+def without_echoes(text: str, echoes: tuple[str, ...]) -> str:
+    """Remove request echoes before normalizing diagnostic text."""
+    protected = _redact_matches(text, set(echoes))
+
     # silent-defaults: allow-contract -- Normalize nonprinting characters while preserving the readable redacted structure.
-    return " ".join("".join((char if char.isprintable() else " ") for char in "".join(parts)).split())
+    return " ".join("".join((char if char.isprintable() else " ") for char in protected).split())
 
 
 class CredentialRedactingFormatter(logging.Formatter):

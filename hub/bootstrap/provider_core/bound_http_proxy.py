@@ -66,6 +66,7 @@ class ProxyTransportPolicy:
     relay_idle_seconds: float = policy_default("proxy", "relay_idle_seconds")
     dns_query_seconds: float = policy_default("proxy", "dns_query_seconds")
     admission_reply_seconds: float = policy_default("proxy", "admission_reply_seconds")
+    health_close_seconds: float = policy_default("proxy", "health_close_seconds")
 
     def __post_init__(self):
         for value in (
@@ -74,6 +75,7 @@ class ProxyTransportPolicy:
             self.relay_idle_seconds,
             self.dns_query_seconds,
             self.admission_reply_seconds,
+            self.health_close_seconds,
         ):
             require_positive_seconds(value)
 

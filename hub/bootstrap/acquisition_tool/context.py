@@ -381,16 +381,20 @@ def _materialize_git_objects(
     capture_directory.chmod(0o755)
     source_inventory = []
 
-    for (relative_path, git_mode, blob_bytes) in source_blobs:
-        captured_file = capture_directory / relative_path
+    def prepare_parent(relative_path: PurePosixPath) -> pathlib.Path:
+        destination = capture_directory / relative_path
+        destination.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
 
-        captured_file.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
-
-        for captured_parent in captured_file.parents:
-            if captured_parent == capture_directory:
+        for parent in destination.parents:
+            if parent == capture_directory:
                 break
 
-            captured_parent.chmod(0o755)
+            parent.chmod(0o755)
+
+        return destination
+
+    for (relative_path, git_mode, blob_bytes) in source_blobs:
+        captured_file = prepare_parent(relative_path)
 
         with captured_file.open('xb') as captured_stream:
             captured_stream.write(blob_bytes)
@@ -402,7 +406,9 @@ def _materialize_git_objects(
         )
 
     for (relative_path, object_sha) in source_gitlinks:
-        (capture_directory / relative_path).mkdir(parents=True, exist_ok=True, mode=0o755)
+        placeholder = prepare_parent(relative_path)
+        placeholder.mkdir(mode=0o755)
+        placeholder.chmod(0o755)
         source_inventory.append({'path': str(relative_path), 'mode': '160000', 'revision': object_sha})
 
     return source_inventory

@@ -18,8 +18,8 @@
     },
     "acquisition_tool/context.py": {
       "mode": 420,
-      "sha256": "75fc93fffa086f08c53c0409b8df133f82b1fb94480acfc992251097636439ef",
-      "size": 29929
+      "sha256": "9e35f84c344082a2b40c1c99787db473d5b8827fe7843a9214ba14442ff3472b",
+      "size": 30080
     },
     "acquisition_tool/dns.py": {
       "mode": 420,
@@ -48,8 +48,8 @@
     },
     "hub/work.py": {
       "mode": 420,
-      "sha256": "a818dccd115d9ccf0ab30c7aac4e36dca85cffb88f6c2efa674091679cdd5c34",
-      "size": 56205
+      "sha256": "7a1422178d4c512dc4eab2b297d4eac5fbcb74d5ad8914ad497a45c828d8d4e6",
+      "size": 58525
     },
     "provider_core/__init__.py": {
       "mode": 420,
@@ -78,8 +78,8 @@
     },
     "provider_core/bound_http_proxy.py": {
       "mode": 420,
-      "sha256": "4f4dc41c376866d6657abb4f8bac45e8e52e07c033065067b18cec3b9edcc482",
-      "size": 39479
+      "sha256": "203e3311e9542281277abfb4c5368bcf2f4913f1b117e8d25d0c669ae6fa3bfd",
+      "size": 39600
     },
     "provider_core/container_guard.py": {
       "mode": 420,
@@ -88,13 +88,13 @@
     },
     "provider_core/defaults.toml": {
       "mode": 420,
-      "sha256": "780afe4f50ae18857b706bccf856efbb278c7c212a02e84fb32427fca6c11507",
-      "size": 1730
+      "sha256": "8c6a33f68d1d0a72426fbc8c3ffc9e5987e72a2c59211a02bc3e1f85bbf11128",
+      "size": 1758
     },
     "provider_core/diagnostic_text.py": {
       "mode": 420,
-      "sha256": "e1598652990dfcf987b2b1b9a17b01e2aa8071cbf8d6b4a7fbae0b6efae69780",
-      "size": 13226
+      "sha256": "d27485b14a0f4e6cdfc07b5ef5847ca1cae6d872306bdc988bab400feca24a70",
+      "size": 13937
     },
     "provider_core/policy_defaults.py": {
       "mode": 420,
@@ -138,8 +138,8 @@
     },
     "tools/hub.mk": {
       "mode": 420,
-      "sha256": "29c0d7d62f0012437f93e13cd7dce468ada435fa4feb59dcd509f0d952cb77d2",
-      "size": 11984
+      "sha256": "67fc7035ac53bad7a972c2404fb33d0059bf81987b3829a7df5a07bb88165c60",
+      "size": 11619
     },
     "tools/inference_native.sh": {
       "mode": 420,
@@ -148,8 +148,8 @@
     },
     "tools/operator.sh": {
       "mode": 420,
-      "sha256": "efd92598f4cc2b933f9df8bdd24fcee283e2a6149a07772799eb90431347bade",
-      "size": 9751
+      "sha256": "5c1376b1b478f6642b250fe3c820f7df291e4a63a4caf2d84a3e5f8bb69906d2",
+      "size": 10058
     },
     "type_requirements.py": {
       "mode": 420,
@@ -157,6 +157,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.17.50",
-  "source_revision": "e311628796ebad3b2d12e6aee72c2318bcc05a7a"
+  "release_version": "0.17.51",
+  "source_revision": "84229f03d3f10167162800608325989c67f7e37b"
 }

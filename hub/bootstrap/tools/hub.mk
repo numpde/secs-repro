@@ -19,7 +19,7 @@ override export HUB_REMOVE_INPUT := $(if $(filter command line,$(origin RELEASE_
 override export HUB_VERSION_INPUT := $(if $(filter command line,$(origin VERSION)),$(value VERSION))
 override export REPRO_EXPLICIT_INPUTS := $(foreach name,PROFILE WHEELHOUSE DEPLOYMENT STAGE UPGRADE_PACKAGE TEST_SUITE,$(if $(filter command line,$(origin $(name))),$(name)))
 override export REPRO_PROFILE := $(value PROFILE)
-override export REPRO_WHEELHOUSE := $(value WHEELHOUSE)
+override export REPRO_WHEELHOUSE := $(if $(filter command line,$(origin WHEELHOUSE)),$(value WHEELHOUSE))
 override export REPRO_DEPLOYMENT := $(value DEPLOYMENT)
 override export REPRO_STAGE := $(value STAGE)
 override export REPRO_UPGRADE_PACKAGE := $(value UPGRADE_PACKAGE)
@@ -60,7 +60,7 @@ hub/tmp/clean: ## Clean expired host setup records with the existing retention p
 	@exec bash "$(hub_bootstrap)/acquisition_tool/maintain_source.sh" clean
 
 override provider_inputs := source "$(provider_tools)/operator.sh" "$(REPOSITORY_ROOT)"; source "$(provider_tools)/docker_context.sh"; select_docker_context
-override provider_declaration := env -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_ENV_FILES docker --host "$$NMR_SELECTED_DOCKER_ENDPOINT" compose --project-directory "$(REPOSITORY_ROOT)" --env-file /dev/null -f "$(REPOSITORY_ROOT)/compose/images.yaml" config --no-path-resolution --format json
+override provider_declaration := provider_declaration
 override provider_profiles := $(provider_declaration) | python3 -I -S -B "$(hub_python)/image_build.py" profiles
 
 # Ordinary operator commands:
@@ -102,7 +102,6 @@ images/acquire: ## Acquire all declared immutable base/context images through th
 
 test: ## Run TEST_SUITE from compose/test.yml against PROFILE's built image; TEST_WORKERS defaults to 4.
 	@$(provider_inputs); profiles=$$($(provider_profiles)); profile=$$(choose PROFILE "$$profiles"); suite=$$(choose TEST_SUITE); \
-	if $$($(provider_declaration) | python3 -I -S -B "$(hub_python)/image_build.py" test-pool-required "$$profile"); then export REPRO_WHEELHOUSE=$$(choose WHEELHOUSE); fi; \
 	exec bash "$(provider_tools)/test.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$profile" "$$suite" "$$REPRO_TEST_PATTERN" "$$REPRO_TEST_WORKERS"
 
 images/retire: ## Remove obsolete owned image IDs after checking active runs, aliases and container borrowers.

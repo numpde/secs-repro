@@ -426,6 +426,43 @@ def _preserve_abandoned_output(run_directory: Path, output_name: str) -> str | N
     return 'inputs/abandoned-output.json'
 
 
+def _same_retry(original_run: Path, *, original: dict[str, Any], retry: dict[str, Any]) -> bool:
+    """Retry the same deployment or a build whose image admission finished."""
+
+    if any((original[field] != retry[field]) for field in ('operation', 'profile', 'engine')):
+        return False
+
+    if original['operation'] == 'deployment':
+        return original['profile'].endswith('/up')
+
+    if original['operation'] != 'build':
+        return False
+
+    return bool(_image_facts(original_run, original['engine'], original.get('temporary_images', [])))
+
+
+def pending_retries(operation_run: Path) -> list[str]:
+    """Find interrupted peers under the same rules used when closing each wrapper."""
+
+    with run_lock(operation_run.parent.parent) as run_parent:
+        (runs, _) = run_snapshot(run_parent)
+        retry = runs.get(operation_run.name)
+
+        if (retry is None) or (retry.output_facts is not None) or not operation_run.name.endswith('.in-progress'):
+            raise ValueError(f'Cannot retry from {operation_run}: expected an unfinished run in this checkout')
+
+        return sorted(
+            name
+            for (name, candidate) in runs.items()
+            if (
+                (candidate.run_directory != operation_run) and
+                name.endswith('.in-progress') and
+                (candidate.output_facts is None) and
+                _same_retry(candidate.run_directory, original=candidate.request_facts, retry=retry.request_facts)
+            )
+        )
+
+
 def abandon_run(
     checkout_root: Path,
     run_directory: Path,
@@ -451,11 +488,7 @@ def abandon_run(
             (request_facts['engine'] == engine_endpoint) and
             (
                 (recovery_request['operation'] == 'reconcile') or
-                (
-                    (request_facts['operation'] == recovery_request['operation'] == 'deployment') and
-                    (request_facts['profile'] == recovery_request['profile']) and
-                    request_facts['profile'].endswith('/up')
-                )
+                _same_retry(run_directory, original=request_facts, retry=recovery_request)
             ) and
             (recovery_request['engine'] == engine_endpoint) and
             recovery_run.name.endswith('.in-progress')
@@ -746,10 +779,7 @@ def unretired_image_facts(retained_run: RetainedRun) -> set[tuple[str | None, st
     request_facts = retained_run.request_facts
     operation = request_facts['operation']
 
-    if operation == 'build':
-        if output_facts['outcome'] != 'success':
-            return set()
-
+    if (operation == 'build') and (output_facts['outcome'] == 'success'):
         image_outputs = output_facts.get('images')
 
         if not (isinstance(image_outputs, list) and image_outputs):
@@ -757,22 +787,24 @@ def unretired_image_facts(retained_run: RetainedRun) -> set[tuple[str | None, st
     else:
         image_outputs = request_facts.get('temporary_images', [])
 
-        if not (
-            isinstance(image_outputs, list) and
-            all(
-                isinstance(image_output, dict)
-                for image_output in image_outputs
-            )
-        ):
-            raise ValueError(f'Cannot clean runs: {retained_run.run_directory} has malformed temporary image facts')
+    return _image_facts(retained_run.run_directory, request_facts['engine'], image_outputs)
 
-        if not image_outputs:
-            return set()
 
-    engine_endpoint = request_facts['engine']
+def _image_facts(
+    run_directory: Path,
+    engine_endpoint: str | None,
+    image_outputs: object,
+) -> set[tuple[str | None, str, str | None]]:
+    """Validate ownership before authorizing recovery or retirement."""
+
+    if not (isinstance(image_outputs, list) and all(isinstance(output, dict) for output in image_outputs)):
+        raise ValueError(f'Cannot verify image ownership: {run_directory} has malformed image facts')
+
+    if not image_outputs:
+        return set()
 
     if not ((engine_endpoint is None) or (isinstance(engine_endpoint, str) and engine_endpoint)):
-        raise ValueError(f'Cannot clean runs: {retained_run.run_directory} has an invalid engine identity')
+        raise ValueError(f'Cannot verify image ownership: {run_directory} has an invalid engine identity')
 
     image_facts: set[tuple[str | None, str, str | None]] = set()
 
@@ -785,7 +817,7 @@ def unretired_image_facts(retained_run: RetainedRun) -> set[tuple[str | None, st
             re.fullmatch(r'sha256:[0-9a-f]{64}', image_id) and
             ((image_tag is None) or (isinstance(image_tag, str) and image_tag))
         ):
-            raise ValueError(f'Cannot clean runs: {retained_run.run_directory} has malformed image ownership facts')
+            raise ValueError(f'Cannot verify image ownership: {run_directory} has malformed image ownership facts')
 
         image_facts.add((engine_endpoint, image_id, image_tag))
         digest_aliases = image_output.get('digests', [])
@@ -797,7 +829,7 @@ def unretired_image_facts(retained_run: RetainedRun) -> set[tuple[str | None, st
                 for alias in digest_aliases
             )
         ):
-            raise ValueError(f'Cannot clean runs: {retained_run.run_directory=} has malformed digest ownership facts')
+            raise ValueError(f'Cannot verify image ownership: {run_directory=} has malformed digest ownership facts')
 
         image_facts.update((engine_endpoint, image_id, alias) for alias in digest_aliases)
 
@@ -837,11 +869,68 @@ def _image_owner_runs(
     return owner_runs
 
 
+def _build_selection_inputs(captured_inputs: Path) -> set[str] | None:
+    """Only a complete build record can release its source and installation copies."""
+    selector_names = {'compose.json', 'sources.json', 'target.json', 'bake.json', 'package.json'}
+    environment_marker = captured_inputs / 'environment-only'
+
+    if environment_marker.is_file() and (not environment_marker.is_symlink()):
+        selector_names.remove('target.json')
+        selector_names.update(('environment-only', 'checked.json', 'wheelhouse.lock'))
+
+    if not all(
+        ((captured_inputs / selector_name).is_file() and (not (captured_inputs / selector_name).is_symlink()))
+        for selector_name in selector_names
+    ):
+        return None
+
+    package_inputs = read_record(captured_inputs / 'package.json')
+
+    if package_inputs is not None:
+        base_observation = captured_inputs / 'base-observed'
+
+        if not (base_observation.is_file() and not base_observation.is_symlink()):
+            return None
+
+        selector_names.add('base-observed')
+
+    if (package_inputs is not None) and ('os-packages' in package_inputs):
+        os_lock = captured_inputs / 'os-packages.lock'
+
+        if not (os_lock.is_file() and (not os_lock.is_symlink())):
+            return None
+
+    return selector_names | {'os-packages.lock', 'image.id', 'image-tags.json'}
+
+
 def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool) -> None:
-    """Keep selection facts after a successful build or test retires its workers."""
+    """Release disposable inputs only after successful publication and borrower retirement."""
     run_directory = retained_run.run_directory
     output_facts = retained_run.output_facts
     operation_name = retained_run.request_facts['operation']
+
+    if inputs_borrowed or run_directory.name.endswith('.in-progress'):
+        return
+
+    if (output_facts is None) or (output_facts['outcome'] != 'success'):
+        return
+
+    captured_inputs = run_directory / 'inputs'
+
+    # These operations use the host bundle only during execution. Keep the
+    # pinned request, engine observations and logs intact for later diagnosis.
+    match retained_run.request_facts:
+        case (
+            {'operation': 'inspection', 'output': 'deployment.json'} |
+            {'operation': 'retire', 'profile': 'images', 'output': 'retirement.json'} |
+            {'operation': 'cache-gc', 'profile': 'engine', 'output': 'result.json'}
+        ) if retained_run.request_facts.get('hub'):
+            captured_hub = captured_inputs / 'hub'
+
+            if captured_hub.is_dir() and not captured_hub.is_symlink():
+                shutil.rmtree(captured_hub)
+
+            return
 
     # Older SDK test records predate the common test operation; their published
     # vocabulary is fixed. Artifact/release operations must retain their inputs.
@@ -853,16 +942,9 @@ def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool)
         )
     )
 
-    if not (
-        (not inputs_borrowed) and
-        (not run_directory.name.endswith('.in-progress')) and
-        (output_facts is not None) and
-        (output_facts['outcome'] == 'success') and
-        ((operation_name == 'build') or test_operation)
-    ):
+    if not ((operation_name == 'build') or test_operation):
         return
 
-    captured_inputs = run_directory / 'inputs'
     kept_names = {'request.json'}
 
     if operation_name == 'build':
@@ -871,37 +953,12 @@ def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool)
 
             return
 
-        selector_names = {'compose.json', 'sources.json', 'target.json', 'bake.json', 'package.json'}
-        environment_marker = captured_inputs / 'environment-only'
+        selector_names = _build_selection_inputs(captured_inputs)
 
-        if environment_marker.is_file() and (not environment_marker.is_symlink()):
-            selector_names.remove('target.json')
-            selector_names.update(('environment-only', 'checked.json', 'wheelhouse.lock'))
-
-        if not all(
-            ((captured_inputs / selector_name).is_file() and (not (captured_inputs / selector_name).is_symlink()))
-            for selector_name in selector_names
-        ):
+        if selector_names is None:
             return
 
-        package_inputs = read_record(captured_inputs / 'package.json')
-
-        if package_inputs is not None:
-            base_observation = captured_inputs / 'base-observed'
-
-            if not (base_observation.is_file() and not base_observation.is_symlink()):
-                return
-
-            kept_names.add('base-observed')
-
-        if (package_inputs is not None) and ('os-packages' in package_inputs):
-            os_lock = captured_inputs / 'os-packages.lock'
-
-            if not (os_lock.is_file() and (not os_lock.is_symlink())):
-                return
-
         kept_names.update(selector_names)
-        kept_names.update(('os-packages.lock', 'image.id', 'image-tags.json'))
 
     for input_path in captured_inputs.iterdir():
         if input_path.name in kept_names:

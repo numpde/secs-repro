@@ -42,6 +42,7 @@ configuration_refresh_seconds = 5.0
 max_admission_delay_seconds = 7.0
 admission_order = "ready"
 health_timeout_seconds = 10.0
+health_close_seconds = 0.25
 health_interval_seconds = 30.0
 
 [delivery_intake]
