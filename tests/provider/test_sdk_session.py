@@ -18,6 +18,7 @@ from nmr_input.refs import SourceRef
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, AnalysisSuccess, PreparedAnalysis
 from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
 from provider_core.adapters.nmr.v1.attempt_request import start_body
+from provider_core.chat_errors import ChatFailed
 from provider_core.conversation import ToolRejected
 from provider_core.contribution import NoInput
 from provider_core.hosting import AdmissionCode, NotAdmitted, StartDeadlineExpired
@@ -414,6 +415,42 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("chat-retire", events)
                 self.assertIn("sources-retired", events)
                 self.assertIn("calls-close", events)
+
+    async def test_secs_and_sdk_interpretation_failures_keep_current_advice_without_history(self):
+        """Both exceptions freeze as InterpretationFailed. Preserve each owner's public context."""
+        reporting = ReportingSettings.from_config({
+            "logging": {"level": "INFO"},
+            "diagnostics": {"job": ["public", "input", "external"]},
+        })
+        (session, calls, _, first, _) = self.make_session(
+            turns=[[call("report_interpretation_problem", {"explanation": "STALE_FORMULA"}, "report")]],
+            reporting=reporting,
+        )
+        self.addAsyncCleanup(session.retire)
+        last = ScriptedCarrier(ChatFailed("http_status", "PRIVATE_REFUSAL", response=SimpleNamespace(status=403, headers=())))
+        session.interpreter_settings = InterpreterSettings(
+            (lambda **_: first, lambda **_: last),
+            policy=interpreter_policy(timeout_seconds=3, context_bytes=1000000),
+            secrets=(),
+        )
+
+        outcome = await self.prepare(session)
+        self.assertEqual(FailureCode.INTERPRETATION_FAILED, outcome.code)
+        self.assertEqual((1, 1), (len(first.requests), len(last.requests)))
+        self.assertEqual([], calls.invocations)
+
+        terminal = AttemptDiagnostic(session._acknowledged, outcome.error, reporting=reporting)
+        text = terminal.job_text(session._acknowledged, outcome_summary=outcome.message)
+        graph = terminal.job_diagnostic(session._acknowledged)
+
+        self.assertIn("Contact the provider", text)
+        self.assertIn("selecting an input representation", text)
+        self.assertIn("Scientific search did not start", text)
+        self.assertEqual(2, sum(node["error_type"] == "InterpretationFailed" for node in graph["nodes"]))
+
+        for surface in (text, json.dumps(graph)):
+            self.assertNotIn("STALE_FORMULA", surface)
+            self.assertNotIn("PRIVATE_REFUSAL", surface)
 
     async def test_unknown_cancelled_and_grouped_preparation_failures_propagate(self):
         declared = InterpretationFailed(
