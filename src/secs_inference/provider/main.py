@@ -7,7 +7,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from functools import partial
 import json
-import logging
 import os
 from pathlib import Path
 from secrets import token_hex
@@ -39,17 +38,8 @@ from secs_inference.provider.session import SecsSession
 from secs_inference.provider.sources import AttemptSources
 from secs_inference.provider.worker_model import selected_contribution
 
-_LOG = logging.getLogger(__name__)
 LIFETIME_DIRECTORY = Path("/state")
 WORKER_SOCKET = Path("/run/secs/worker/worker.sock")
-
-
-def _retry_notice(*_facts):
-    _LOG.warning("Shared Attempt owner is retrying its retained operation; no scientific rerun was requested")
-
-
-def _recovered_notice(*_facts):
-    _LOG.info("Shared Attempt API operation recovered; no scientific rerun was requested")
 
 
 def _api_recovery_policies(*, exchange_seconds, retirement_seconds, poll_seconds):
@@ -68,14 +58,14 @@ def _api_recovery_policies(*, exchange_seconds, retirement_seconds, poll_seconds
         ObservationRecovery(
             gap_seconds=observation_gap,
             backoff_max_seconds=backoff_max_seconds,
-            on_retry=_retry_notice,
-            on_recovered=_recovered_notice,
+            on_retry=JobService.retry_notice,
+            on_recovered=JobService.recovery_notice,
         ),
         ConditionRecovery(
             window_seconds=condition_window,
             backoff_max_seconds=backoff_max_seconds,
-            on_retry=_retry_notice,
-            on_recovered=_recovered_notice,
+            on_retry=JobService.retry_notice,
+            on_recovered=JobService.recovery_notice,
         ),
     )
 
