@@ -22,6 +22,7 @@ from provider_core.chat_errors import ChatFailed
 from provider_core.conversation import ToolRejected
 from provider_core.contribution import NoInput
 from provider_core.hosting import AdmissionCode, NotAdmitted, StartDeadlineExpired
+from provider_core.interpreter import InterpretationFailed as ModelsExhausted, ModelReportedInterpretationProblem
 from provider_core.interpreter_settings import InterpreterSettings
 from provider_core.scientific_call import AdmissionRejected
 from provider_core.upload_file import UploadFileSet, UploadInputRejected
@@ -415,6 +416,48 @@ class SdkSessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("chat-retire", events)
                 self.assertIn("sources-retired", events)
                 self.assertIn("calls-close", events)
+
+    async def test_only_the_current_problem_reaches_authorized_job_text(self) -> None:
+        """Model advice requires both disclosure grants and must belong to this conversation."""
+        explanation = "Specify a proton spectrum and molecular formula."
+        for categories in (["public", "input"], ["public", "external"], ["public", "input", "external"]):
+            with self.subTest(categories=categories):
+                reporting = ReportingSettings.from_config({
+                    "logging": {"level": "INFO"}, "diagnostics": {"job": categories},
+                })
+                (session, calls, _, _, _) = self.make_session(
+                    turns=[[call("report_interpretation_problem", {"explanation": explanation}, "report")]],
+                    reporting=reporting,
+                )
+                self.addAsyncCleanup(session.retire)
+                outcome = await self.prepare(session)
+                self.assertEqual(FailureCode.INTERPRETATION_FAILED, outcome.code)
+                self.assertEqual([], calls.invocations)
+
+                acknowledged = session._acknowledged
+                terminal = AttemptDiagnostic(acknowledged, outcome.error, reporting=reporting)
+                text = terminal.job_text(acknowledged, outcome_summary=outcome.message)
+                self.assertIn("Scientific search did not start", text)
+                self.assertEqual(int({"external", "input"}.issubset(categories)), text.count(explanation))
+                self.assertNotIn(explanation, json.dumps(terminal.job_diagnostic(acknowledged)))
+
+    async def test_a_chained_problem_from_another_conversation_is_not_the_current_report(self) -> None:
+        """A matching exception type alone gives no authority over a different source."""
+        foreign = ModelReportedInterpretationProblem(model_summary="FOREIGN_REPORT")
+        failure = InterpretationFailed("selecting an input representation", "no usable selection")
+        failure.__cause__ = ModelsExhausted(((1, foreign),), ())
+        reporting = ReportingSettings.from_config({
+            "logging": {"level": "INFO"}, "diagnostics": {"job": ["public", "input", "external"]},
+        })
+        (session, calls, _, carrier, _) = self.make_session(reporting=reporting)
+        self.addAsyncCleanup(session.retire)
+        session._prepare_choice = AsyncMock(side_effect=failure)
+        outcome = await self.prepare(session)
+        terminal = AttemptDiagnostic(session._acknowledged, outcome.error, reporting=reporting)
+        self.assertNotIn("FOREIGN_REPORT", terminal.job_text(session._acknowledged, outcome_summary=outcome.message))
+        self.assertNotIn("FOREIGN_REPORT", json.dumps(terminal.job_diagnostic(session._acknowledged)))
+        self.assertEqual([], carrier.requests)
+        self.assertEqual([], calls.invocations)
 
     async def test_secs_and_sdk_interpretation_failures_keep_current_advice_without_history(self):
         """Both exceptions freeze as InterpretationFailed. Preserve each owner's public context."""

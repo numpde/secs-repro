@@ -14,6 +14,7 @@ from provider_core.conversation import ToolRejected
 from provider_core.contribution import NoInput
 from provider_core.diagnostic_reporting import AttemptDiagnostic, admit_diagnostic
 from provider_core.failure_collection import FailureCollector
+from provider_core.failure_projection import current_model_report
 from provider_core.hosting import AdmissionCode, StartDeadlineExpired
 from provider_core.scientific_call import AdmissionRejected
 from provider_core.interpreter import ModelWindowExpired
@@ -153,6 +154,16 @@ class SecsSession:
 
             return await self._prepare_choice(report_condition.require_execution)
         except InterpretationFailed as cause:
+            # Only this conversation's final model report can supply a Job
+            # explanation. Let the SDK apply its source and disclosure checks.
+            exhausted = cause.__cause__
+            if (
+                (current_model_report(exhausted) is not None) and
+                (self._conversation is not None) and
+                (self._conversation.conversation.last_failure is exhausted)
+            ):
+                cause = exhausted
+
             # The SDK binds this known failure before retiring this Session.
             # Its original owner keeps cleanup failures and retries settlement.
             return self._failure(

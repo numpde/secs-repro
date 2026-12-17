@@ -21,6 +21,7 @@ from provider_core.controller import AttemptController, ControllerFailed, LiveSt
 from provider_core.conversation import ConversationRetirementFailed
 from provider_core.delivery_client import DeliveryEndpoint
 from provider_core.delivery_store import DeliveryQueue, QueueLimits
+from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.hosting import StartDeadlineExpired
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 from provider_core.shared_delivery_client import SharedDeliveryClient
@@ -338,12 +339,18 @@ class SdkRuntimeDrainTests(unittest.IsolatedAsyncioTestCase):
             selected_points = 128
             diagnostic = snapshot(InputReadError(t"Cannot prepare the selected spectrum: {selected_points=}."))
         rejected = PreparationResult(PreparationRejection((SourceRef("upload:chosen"),), diagnostic))
+        explanation = "No executable selection remains."
         (first, calls, *_) = fixtures.SdkSessionTests.make_session(
             self, rejected,
-            turns=[[choice("invalid")], [call("report_interpretation_problem", {"explanation": "No executable selection remains."}, "report")]],
+            turns=[[choice("invalid")], [call("report_interpretation_problem", {"explanation": explanation}, "report")]],
+            reporting=ReportingSettings.from_config({
+                "logging": {"level": "INFO"}, "diagnostics": {"job": ["public", "input", "external"]},
+            }),
         )
         document = await self._failure_then_next_job_succeeds(first)
         self.assertIn("selected_points=128", document["failure_message"])
+        self.assertEqual(1, document["failure_message"].count(explanation))
+        self.assertNotIn(explanation, json.dumps(document["failure_diagnostic"]))
         self.assertIn(diagnostic.occurrence, json.dumps(document["failure_diagnostic"]))
         self.assertEqual(len(calls.invocations), 1)
 
