@@ -752,9 +752,9 @@ def _maintenance_run(run: pathlib.Path, operation: str) -> tuple[pathlib.Path, p
     if (
         (run.parent != (root / "tmp")) or
         not run.name.endswith(f"_{operation}.in-progress") or
-        (run.resolve(strict=True) != run)
+        ((run / "inputs").resolve(strict=True) != (run / "inputs"))
     ):
-        raise ValueError(f"Cannot use {operation} run {run}: require a canonical unfinished record under {root / 'tmp'}.")
+        raise ValueError(f"Cannot use {operation} run {run}: require a canonical unfinished record and inputs under {root / 'tmp'}.")
 
     request = read_record(run / "inputs/request.json")
 
@@ -974,6 +974,15 @@ def _replace_selector(*, root: pathlib.Path, run: pathlib.Path, kind: str, selec
 def finish_update(run: pathlib.Path, status: int) -> pathlib.Path:
     """Commit only after the shell joins acquisition; never overwrite a new edit."""
     (root, run, request) = _maintenance_run(run, "update")
+
+    # A second finalizer must not publish failure for the run that still owns
+    # the selector change. Hold the run through publication of its outcome.
+    with directory_lease(run, exclusive=True):
+        return _finish_update(root=root, run=run, kind=request["profile"], status=status)
+
+
+def _finish_update(*, root: pathlib.Path, run: pathlib.Path, kind: str, status: int) -> pathlib.Path:
+    """Publish this run's selection and terminal record under one lease."""
     facts = read_record(run / "result.json") if (run / "result.json").exists() else {}
     facts["exit_status"] = status
 
@@ -981,7 +990,7 @@ def finish_update(run: pathlib.Path, status: int) -> pathlib.Path:
         return complete_run(root, run, facts, "failure")
 
     try:
-        if request["profile"] == "hub":
+        if kind == "hub":
             pin = read_pin(run / "inputs/selector.json")
             source = _installed_path(pin)
 
@@ -1001,7 +1010,7 @@ def finish_update(run: pathlib.Path, status: int) -> pathlib.Path:
                 facts["selector_changed"] = _replace_selector(
                     root=root,
                     run=run,
-                    kind=request["profile"],
+                    kind=kind,
                     selection=selection
                 )
 
@@ -1145,7 +1154,18 @@ def _publish_hub(*, root: pathlib.Path, run: pathlib.Path, source: pathlib.Path,
         ):
             return selector_changed
 
-    stage.mkdir(mode=0o755)
+    try:
+        stage.mkdir(mode=0o755)
+    except FileExistsError:
+        # A finalizer can stop between creating the stage and exchanging it.
+        # Keep the partial tree as evidence and rebuild from verified files.
+        _check_selector(destination / "release.json", previous_bytes)
+
+        # Each retained directory keeps its inode across this no-replace rename.
+        publish_directory(stage, stage.with_name(f"interrupted-hub-{stage.lstat().st_ino}"))
+
+        stage.mkdir(mode=0o755)
+
     (stage / "bootstrap").mkdir(mode=0o755)
     staged_pin = stage / "release.json"
 
