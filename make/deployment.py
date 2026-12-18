@@ -2,11 +2,11 @@
 
 import argparse
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 from hub.deployment import (
+    compose_argv,
     capacity_native_request,
     capacity_probe,
     capacity_projection_request,
@@ -22,29 +22,6 @@ from secs_inference.provider.config import source_capacity
 request = json.loads(Path(sys.argv[1]).read_text())
 print(json.dumps(source_capacity(request['configuration'].encode('utf-8'), request['environment'])))
 '''
-
-
-def compose_argv(repository_root: Path, deployment_name: str) -> list[str]:
-    """Select the checked-in SECS deployment, including its explicit mock mode."""
-    repository_root = Path(repository_root).resolve(strict=True)
-    deployment_directory = repository_root / 'deployments' / deployment_name
-
-    if not (re.fullmatch(r'[a-z0-9][a-z0-9_-]*', deployment_name) and deployment_directory.is_dir()):
-        raise ValueError(f'Cannot select SECS deployment {deployment_name!r}: choose an existing deployment directory')
-
-    return [
-        'compose',
-        '--project-directory',
-        str(repository_root),
-        '--env-file',
-        '/dev/null',
-        '-f',
-        str(repository_root / 'compose/provider.yaml'),
-        '-f',
-        str(deployment_directory / 'compose.yaml'),
-        '-f',
-        str(deployment_directory / 'provider.yaml'),
-    ]
 
 
 def selected_roles(deployment_configuration: dict[str, Any]) -> tuple[str, ...]:
@@ -135,7 +112,7 @@ def main() -> None:
     if phase_arguments.phase == 'compose-argv':
         write_argv(
             phase_arguments.output_path,
-            compose_argv(phase_arguments.repository_root, phase_arguments.deployment_name)
+            compose_argv(phase_arguments.repository_root, phase_arguments.deployment_name, inference=False, provider=True)
         )
     elif phase_arguments.phase == 'require-capacity':
         if json.loads(phase_arguments.result_path.read_text()) is not True:
