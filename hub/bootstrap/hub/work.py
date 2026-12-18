@@ -45,21 +45,19 @@ class RetainedRun(NamedTuple):
 
         return (self.completed_at, self.run_directory.name)
 
+    @property
+    def successful_scope(self) -> tuple[str, str | None, str] | None:
+        """Give retention and lookup the same definition of a published success."""
+
+        if (self.output_facts is None) or (self.output_facts['outcome'] != 'success'):
+            return None
+
+        return (self.request_facts['operation'], self.request_facts['engine'], self.request_facts['profile'])
+
     def successful_for(self, *, operation_name: str, engine_endpoint: str | None, profile_name: str) -> bool:
         """Match a published success to its operation, engine and profile."""
 
-        return (
-            (self.output_facts is not None) and
-            (self.output_facts['outcome'] == 'success') and
-            (
-                (
-                    self.request_facts['operation'],
-                    self.request_facts['engine'],
-                    self.request_facts['profile'],
-                )
-                == (operation_name, engine_endpoint, profile_name)
-            )
-        )
+        return (self.successful_scope == (operation_name, engine_endpoint, profile_name))
 
 
 @contextmanager
@@ -610,13 +608,7 @@ def run_snapshot(run_parent: Path) -> tuple[dict[str, RetainedRun], set[str]]:
         if retained_run_name.endswith('.in-progress'):
             retained_run_names.add(retained_run_name)
 
-        if (retained_run.output_facts is not None) and (retained_run.output_facts['outcome'] == 'success'):
-            run_scope = (
-                retained_run.request_facts['operation'],
-                retained_run.request_facts['engine'],
-                retained_run.request_facts['profile'],
-            )
-
+        if (run_scope := retained_run.successful_scope) is not None:
             latest_candidate = retained_run.completion_order
 
             if (run_scope not in latest_success_by_scope) or (latest_candidate > latest_success_by_scope[run_scope]):
@@ -658,15 +650,11 @@ def successful_requests(checkout_root: Path) -> list[dict[str, Any]]:
     with run_lock(checkout_root) as run_parent:
         (runs_by_name, _retained_run_names) = run_snapshot(run_parent)
 
+        suggested_operations = ('build', 'prepare', 'lock', 'acquire', 'check')
         successful_runs = [
             retained_run
             for retained_run in runs_by_name.values()
-            if
-            (
-                (retained_run.output_facts is not None) and
-                (retained_run.output_facts['outcome'] == 'success') and
-                (retained_run.request_facts['operation'] in ('build', 'prepare', 'lock', 'acquire', 'check'))
-            )
+            if (retained_run.successful_scope is not None) and (retained_run.request_facts['operation'] in suggested_operations)
         ]
 
         return [
@@ -697,6 +685,21 @@ def recent_wheelhouses(checkout_root: Path) -> list[str]:
     )[:5]
 
 
+def latest_success(
+    runs_by_name: dict[str, RetainedRun],
+    *,
+    operation_name: str,
+    engine_endpoint: str | None,
+    profile_name: str,
+) -> RetainedRun | None:
+    """Select within the caller's locked snapshot, including completion-time ties."""
+    scope = (operation_name, engine_endpoint, profile_name)
+
+    matches = (run for run in runs_by_name.values() if run.successful_scope == scope)
+
+    return max(matches, key=lambda run: run.completion_order, default=None)
+
+
 @contextmanager
 def selected_output(
     repository_root: Path,
@@ -709,23 +712,15 @@ def selected_output(
     with run_lock(repository_root) as run_parent:
         (runs_by_name, _retained_run_names) = run_snapshot(run_parent)
 
-        successful_runs = [
-            retained_run
-            for retained_run in runs_by_name.values()
-            if retained_run.successful_for(
-                operation_name=operation_name,
-                engine_endpoint=engine_endpoint,
-                profile_name=profile_name,
-            )
-        ]
-
-        if not successful_runs:
-            raise NoRetainedOutput(f'Cannot select {operation_name=} output for {profile_name=} on {engine_endpoint=}: no successful retained run exists')
-
-        selected_run = max(
-            successful_runs,
-            key=lambda retained_run: retained_run.completion_order,
+        selected_run = latest_success(
+            runs_by_name,
+            operation_name=operation_name,
+            engine_endpoint=engine_endpoint,
+            profile_name=profile_name,
         )
+
+        if selected_run is None:
+            raise NoRetainedOutput(f'Cannot select {operation_name=} output for {profile_name=} on {engine_endpoint=}: no successful retained run exists')
 
         yield (selected_run.run_directory / selected_run.request_facts['output'], selected_run.output_facts)
 

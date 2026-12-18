@@ -832,8 +832,8 @@ def begin_update(root: pathlib.Path, version: str, *, kind: Literal["hub", "tool
     return run
 
 
-def _publish_setup(*, store: pathlib.Path, run: pathlib.Path, pin: ReleasePin, stage: pathlib.Path | None) -> bool:
-    """Serialize the short installation commit and its actual result."""
+def publish_setup(*, store: pathlib.Path, run: pathlib.Path, pin: ReleasePin, stage: pathlib.Path | None = None) -> AcquisitionManifest | None:
+    """Return the manifest verified under the install lock, or None if an archive is needed."""
     source = store / "releases" / pin["archive_sha256"]
 
     with directory_lease(source.parent, exclusive=True, blocking=True):
@@ -841,21 +841,15 @@ def _publish_setup(*, store: pathlib.Path, run: pathlib.Path, pin: ReleasePin, s
 
         if not reused:
             if stage is None:
-                return False
+                return None
 
             publish_directory(stage, source)
 
-        verify(source, expected_manifest_sha256=pin["manifest_sha256"])
+        manifest = verify(source, expected_manifest_sha256=pin["manifest_sha256"])
+
         write_record(run / "result.json", {"hub": pin, "release": str(source), "reused": reused})
 
-    return True
-
-
-def reuse_setup(run: pathlib.Path) -> bool:
-    """An authenticated installed release needs no network connection."""
-    (store, run, pin) = _setup_run(run)
-
-    return _publish_setup(store=store, run=run, pin=pin, stage=None)
+    return manifest
 
 
 def install_setup(run: pathlib.Path) -> AcquisitionManifest:
@@ -894,7 +888,7 @@ def _install_release(*, store: pathlib.Path, run: pathlib.Path, pin: ReleasePin)
     )
 
     verify(stage, expected_manifest_sha256=pin["manifest_sha256"])
-    _publish_setup(store=store, run=run, pin=pin, stage=stage)
+    publish_setup(store=store, run=run, pin=pin, stage=stage)
 
     if stage.exists():
         shutil.rmtree(stage)

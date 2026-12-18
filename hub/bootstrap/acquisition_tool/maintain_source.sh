@@ -21,7 +21,8 @@ case "$operation" in
             --root "$1" -- /bin/bash --norc -eu -o pipefail -c "$2" ;;
     exec|verify|bootstrap-update|remove|clean|finish-setup|finish-update)
         exec "${python_command[@]}" acquisition_tool.source_update "$operation" "$@" ;;
-    setup|setup-import|update) ;;
+    setup|setup-import) maintenance_kind=setup ;;
+    update) maintenance_kind=update ;;
     *) printf 'Unknown maintenance operation: %s.\n' "$operation" >&2; exit 2 ;;
 esac
 
@@ -31,13 +32,10 @@ exec {source_directory_fd}<"$package_root"
 package_root=/proc/$BASHPID/fd/$source_directory_fd
 python_command[-1]=$package_root
 
-if [[ $operation == setup || $operation == update ]]; then
-    if [[ ${1-} == --help || ${1-} == -h ]]; then
-        if [[ $operation == update ]]; then
-            exec "${python_command[@]}" acquisition_tool.source_update begin-update "$@"
-        fi
-        exec "${python_command[@]}" acquisition_tool.source_update begin-setup "$@"
-    fi
+if [[ ${1-} == --help || ${1-} == -h ]]; then
+    exec "${python_command[@]}" acquisition_tool.source_update "begin-$maintenance_kind" "$@"
+fi
+if [[ $operation != setup-import ]]; then
     # Reusing this host's authenticated installation needs no network choice.
     network_device=
     if [[ $operation == setup ]] && "${python_command[@]}" acquisition_tool.source_update verify-if-installed "$@" >/dev/null; then :; else
@@ -57,10 +55,7 @@ maintenance_cancellation=0
 trap 'maintenance_cancellation=129' HUP
 trap 'maintenance_cancellation=130' INT
 trap 'maintenance_cancellation=143' TERM
-begin_operation=begin-setup
-finish_operation=finish-setup
-if [[ $operation == update ]]; then begin_operation=begin-update; finish_operation=finish-update; fi
-maintenance_run=$(trap '' HUP INT TERM; exec "${python_command[@]}" acquisition_tool.source_update "$begin_operation" "$@")
+maintenance_run=$(trap '' HUP INT TERM; exec "${python_command[@]}" acquisition_tool.source_update "begin-$maintenance_kind" "$@")
 inference_retirement_confirmed=true
 
 finish_maintenance() {
@@ -80,19 +75,19 @@ finish_maintenance() {
     fi
 
     if "$inference_retirement_confirmed"; then
-        if completed_run=$("${python_command[@]}" acquisition_tool.source_update "$finish_operation" \
+        if completed_run=$("${python_command[@]}" acquisition_tool.source_update "finish-$maintenance_kind" \
             --run "$maintenance_run" --status "$maintenance_status"); then
-            if [[ $operation == update ]]; then
-                printf 'Update record: %s\n' "$completed_run"
-            else
-                printf 'Setup record: %s\n' "$completed_run"
+            printf '%s record: %s\n' "${maintenance_kind^}" "$completed_run"
+            if [[ $maintenance_status != 0 && -s $completed_run/logs/setup.stderr ]]; then
+                printf '%s failed with exit status %s. See %s/logs/setup.stderr for details.\n' \
+                    "${maintenance_kind^}" "$maintenance_status" "$completed_run" >&2
             fi
         else
             publication_status=$?
             printf '%s\n' 'Host maintenance finalization failed; see the preceding diagnostic for the published record or retained inputs.' >&2
             if [[ -d $maintenance_run ]] && retry_source=$(readlink -f -- "$package_root"); then
                 printf 'Acquisition is retired. After correcting the error, resume finalization:\n  bash %q %s --run %q --status %s\n' \
-                    "$retry_source/acquisition_tool/maintain_source.sh" "$finish_operation" "$maintenance_run" "$maintenance_status" >&2
+                    "$retry_source/acquisition_tool/maintain_source.sh" "finish-$maintenance_kind" "$maintenance_run" "$maintenance_status" >&2
             fi
             if [[ $maintenance_status == 0 ]]; then maintenance_status=$publication_status; fi
         fi
@@ -109,15 +104,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 if [[ $maintenance_cancellation != 0 ]]; then exit "$maintenance_cancellation"; fi
 
-if [[ $operation == update ]]; then
-    maintenance_module=acquisition_tool.source_download
-    maintenance_arguments=(update --run "$maintenance_run" --interface "$network_device")
-elif [[ $operation == setup ]]; then
-    maintenance_module=acquisition_tool.source_download
-    maintenance_arguments=(setup --run "$maintenance_run" --interface "$network_device")
-else
+if [[ $operation == setup-import ]]; then
     maintenance_module=acquisition_tool.source_update
     maintenance_arguments=(install-setup --run "$maintenance_run")
+else
+    maintenance_module=acquisition_tool.source_download
+    maintenance_arguments=("$operation" --run "$maintenance_run" --interface "$network_device")
 fi
 maintenance_status=0
 inference_native "host maintenance $operation" untimed stdio "${python_command[@]}" \

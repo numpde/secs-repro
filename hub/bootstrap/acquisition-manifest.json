@@ -28,18 +28,18 @@
     },
     "acquisition_tool/maintain_source.sh": {
       "mode": 420,
-      "sha256": "382a71e72e3c7d2b77df3e4a46c7a103f0aca5f402d734c749d9cb91d51a1df0",
-      "size": 6106
+      "sha256": "5fc76f2075cb583fd1f888d06667535c6de14ca1546c96ef745ef40d12f62fa5",
+      "size": 5858
     },
     "acquisition_tool/source_download.py": {
       "mode": 420,
-      "sha256": "da3927e5565474d6f56b87262cb71259b2aeb575f33287085a23ce8521e3f40a",
-      "size": 16022
+      "sha256": "3b2010bb88447a4525bce47dfbd80d6314254be1a0722440f4e2c5b7dd142a0b",
+      "size": 15182
     },
     "acquisition_tool/source_update.py": {
       "mode": 420,
-      "sha256": "3b86543ba4fd1236c3dd7f445947a05d8b7a0ced9b93c26405b75b5577ec1221",
-      "size": 51373
+      "sha256": "43b17dd8f24a1dc6da643a66944425f2280b3eb7c7f6d32a99eb5bfbec84f17f",
+      "size": 51208
     },
     "hub/__init__.py": {
       "mode": 420,
@@ -48,8 +48,8 @@
     },
     "hub/work.py": {
       "mode": 420,
-      "sha256": "2b6629807c7707fe3c4269b5422d5ca0d337f2f052dd1caf21ef6950304a1b4d",
-      "size": 60446
+      "sha256": "b720b9162ba7d0dfb6f47b745561728b80d2540462bb1cb0f56e768c87dedc6d",
+      "size": 60426
     },
     "provider_core/__init__.py": {
       "mode": 420,
@@ -138,8 +138,8 @@
     },
     "tools/hub.mk": {
       "mode": 420,
-      "sha256": "67fc7035ac53bad7a972c2404fb33d0059bf81987b3829a7df5a07bb88165c60",
-      "size": 11619
+      "sha256": "0ae696f5fa015d13b97de172bba7c7c3cbc80fe3f2d3b9bde8b5ce3c8045a32b",
+      "size": 11722
     },
     "tools/inference_native.sh": {
       "mode": 420,
@@ -148,8 +148,8 @@
     },
     "tools/operator.sh": {
       "mode": 420,
-      "sha256": "5c1376b1b478f6642b250fe3c820f7df291e4a63a4caf2d84a3e5f8bb69906d2",
-      "size": 10058
+      "sha256": "0bb13e70feee99f7058fee305bfe3315dca63e6fbb5498047f7236665e1bcaf5",
+      "size": 6747
     },
     "type_requirements.py": {
       "mode": 420,
@@ -157,6 +157,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.17.56",
-  "source_revision": "4a276e49b9412fa650da65aeb5a3f9b1db68bc9a"
+  "release_version": "0.17.57",
+  "source_revision": "3feaf4ca5107ac24fd2ec2de64be11aea635405a"
 }

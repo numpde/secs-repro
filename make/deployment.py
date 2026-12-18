@@ -7,6 +7,7 @@ from typing import Any
 
 from hub.deployment import (
     compose_argv,
+    configuration_probe,
     capacity_native_request,
     capacity_probe,
     capacity_projection_request,
@@ -42,18 +43,7 @@ def config_probes(rendered_path: Path, image_facts_path: Path, probe_directory: 
 
     provider_service = deployment_configuration['services']['provider']
 
-    service_probe(
-        deployment_configuration,
-        'provider',
-        role_images['provider'],
-        probe_directory / 'provider',
-        [*provider_service['command'], '--check-config'],
-        [
-            mount
-            for mount in provider_service.get('volumes', [])
-            if mount['type'] == 'bind'
-        ],
-    )
+    configuration_probe(deployment_configuration, 'provider', role_images['provider'], probe_directory / 'provider')
 
     if 'worker' in role_images:
         worker_service = deployment_configuration['services']['worker']
@@ -90,7 +80,7 @@ def main() -> None:
     compose_phase.add_argument('deployment_name')
     compose_phase.add_argument('output_path', type=Path)
 
-    for phase_name in ('projection', 'native', 'images'):
+    for phase_name in ('projection', 'native'):
         phase_parser = phases.add_parser(phase_name)
 
         phase_parser.add_argument('rendered_path', type=Path)
@@ -131,7 +121,7 @@ def main() -> None:
                 ),
                 ['-c', APPLICATION_PROJECTION],
             )
-        elif phase_arguments.phase == 'native':
+        else:
             capacity_probe(
                 phase_arguments.output_path,
                 capacity_native_request(
@@ -139,14 +129,6 @@ def main() -> None:
                     json.loads(phase_arguments.projection_path.read_text()),
                 ),
                 ['-m', 'provider_core.deployment_capacity', 'secs_inference.provider.worker_model'],
-            )
-        else:
-            write_argv(
-                phase_arguments.output_path,
-                [
-                    deployment_configuration['services'][role]['image']
-                    for role in selected_roles(deployment_configuration)
-                ],
             )
 
 

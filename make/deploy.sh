@@ -9,11 +9,7 @@ deployment_compose_argv() {
 }
 
 deployment_admit() {
-    local root=$1 rendered=$2 run=$3 endpoint=$4 revision=$5
-    local -a images=()
-    deployment_plan python3 -B -m make.deployment images "$rendered" "$run/inputs/images.argv"
-    mapfile -d '' -t images < "$run/inputs/images.argv"
-    deployment_images "$run/inputs/image-facts.json" "${images[@]}"
+    local rendered=$2 run=$3
     # Preserve SECS's app-owned projection and native source-capacity checks.
     deployment_plan python3 -B -m make.deployment projection \
         "$rendered" "$run/inputs/projection"

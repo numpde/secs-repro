@@ -10,7 +10,6 @@ import pathlib
 import os
 import re
 import subprocess
-import sys
 import tarfile
 from urllib.parse import urlsplit
 
@@ -245,9 +244,9 @@ def acquire_images(*, network_interface: str, output_directory: pathlib.Path, im
 
 def setup(*, run: pathlib.Path, network_interface: str) -> None:
     """Download the frozen request, join the route, then admit and install it."""
-    (_store, run, pin) = source_update._setup_run(run)
+    (host_store, run, pin) = source_update._setup_run(run)
 
-    if source_update.reuse_setup(run):
+    if source_update.publish_setup(store=host_store, run=run, pin=pin) is not None:
         return
 
     if not network_interface:
@@ -324,7 +323,9 @@ def update(run: pathlib.Path, network_interface: str) -> None:
         write_record(run / "inputs/release.json", pin)
         pin = source_update.read_pin(run / "inputs/release.json")
 
-        if not source_update._publish_setup(store=store, run=run, pin=pin, stage=None):
+        manifest = source_update.publish_setup(store=store, run=run, pin=pin)
+
+        if manifest is None:
             download_asset(
                 "numpde/nmr-provider-tools",
                 f"v{version}",
@@ -336,11 +337,6 @@ def update(run: pathlib.Path, network_interface: str) -> None:
             )
 
             manifest = source_update._install_release(store=store, run=run, pin=pin)
-        else:
-            manifest = source_update.verify(
-                store / "releases" / pin["archive_sha256"],
-                expected_manifest_sha256=pin["manifest_sha256"]
-            )
 
         if not (manifest["release_version"] == version):
             raise ValueError(f"Cannot select hub {version}: the authenticated archive declares {manifest['release_version']}.")
@@ -351,62 +347,43 @@ def update(run: pathlib.Path, network_interface: str) -> None:
 def main() -> None:
     """Acquire declared public inputs through one explicitly selected interface."""
 
-    if sys.argv[1:2] == ['update']:
-        update_parser = argparse.ArgumentParser(description=update.__doc__)
+    download_parser = argparse.ArgumentParser(description=__doc__)
+    subcommands = download_parser.add_subparsers(dest='operation', required=True)
+    maintenance = {'setup': setup, 'update': update}
 
-        update_parser.add_argument('--run', type=pathlib.Path, required=True)
-        update_parser.add_argument('--interface', required=True)
-        update_arguments = update_parser.parse_args(sys.argv[2:])
+    for (operation_name, maintenance_command) in maintenance.items():
+        operation_parser = subcommands.add_parser(operation_name, description=maintenance_command.__doc__)
 
-        update(update_arguments.run, update_arguments.interface)
+        operation_parser.add_argument('--run', type=pathlib.Path, required=True)
+        operation_parser.add_argument('--interface', required=True)
 
-        return
+    image_parser = subcommands.add_parser('images', description=acquire_images.__doc__)
+    git_parser = subcommands.add_parser('git', description=acquire_git_source.__doc__)
 
-    if sys.argv[1:2] == ['setup']:
-        setup_parser = argparse.ArgumentParser(description=setup.__doc__)
+    for transfer_parser in (image_parser, git_parser):
+        transfer_parser.add_argument('--interface', required=True)
+        transfer_parser.add_argument('--destination', required=True, type=pathlib.Path)
 
-        setup_parser.add_argument('--run', type=pathlib.Path, required=True)
-        setup_parser.add_argument('--interface', required=True)
-        setup_arguments = setup_parser.parse_args(sys.argv[2:])
+    image_parser.add_argument('images', nargs='+')
+    git_parser.add_argument('--repository', required=True)
+    git_parser.add_argument('--revision', required=True)
+    download = download_parser.parse_args()
 
-        setup(run=setup_arguments.run, network_interface=setup_arguments.interface)
-    elif sys.argv[1:2] == ['images']:
-        image_parser = argparse.ArgumentParser(
-            description='Acquire pinned OCI content through one selected host interface'
-        )
-
-        image_parser.add_argument('--interface', required=True)
-        image_parser.add_argument('--destination', required=True, type=pathlib.Path)
-        image_parser.add_argument('images', nargs='+')
-        image_arguments = image_parser.parse_args(sys.argv[2:])
-
+    if download.operation in maintenance:
+        maintenance[download.operation](run=download.run, network_interface=download.interface)
+    elif download.operation == 'images':
         acquire_images(
-            network_interface=image_arguments.interface,
-            output_directory=image_arguments.destination,
-            image_references=image_arguments.images,
-        )
-    elif sys.argv[1:2] == ['git']:
-        git_parser = argparse.ArgumentParser(
-            description='Capture one public Git revision through the selected interface'
-        )
-
-        git_parser.add_argument('--interface', required=True)
-        git_parser.add_argument('--repository', required=True)
-        git_parser.add_argument('--revision', required=True)
-        git_parser.add_argument('--destination', required=True, type=pathlib.Path)
-        git_arguments = git_parser.parse_args(sys.argv[2:])
-
-        acquire_git_source(
-            network_interface=git_arguments.interface,
-            repository_url_text=git_arguments.repository,
-            source_revision=git_arguments.revision,
-            output_directory=git_arguments.destination,
+            network_interface=download.interface,
+            output_directory=download.destination,
+            image_references=download.images,
         )
     else:
-        arguments_parser = argparse.ArgumentParser(description=__doc__)
-
-        arguments_parser.add_argument("operation", choices=("setup", "images", "git"))
-        arguments_parser.parse_args()
+        acquire_git_source(
+            network_interface=download.interface,
+            repository_url_text=download.repository,
+            source_revision=download.revision,
+            output_directory=download.destination,
+        )
 
 
 if __name__ == "__main__":
