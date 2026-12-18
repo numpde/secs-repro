@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import warnings
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -744,7 +745,7 @@ def latest_output(
 def _release_run_inputs(retained_run: RetainedRun) -> None:
     """Publish the source-selection boundary before deleting captured inputs."""
 
-    if (retained_run.request_facts['operation'] == 'build') and (retained_run.output_facts is not None):
+    if (retained_run.request_facts['operation'] in ('build', 'lock')) and (retained_run.output_facts is not None):
         output_path = retained_run.run_directory / retained_run.request_facts['output']
         output_facts = retained_run.output_facts
 
@@ -903,17 +904,30 @@ def _build_selection_inputs(captured_inputs: Path) -> set[str] | None:
     return selector_names | {'os-packages.lock', 'image.id', 'image-tags.json'}
 
 
-def _release_selection_sources(retained_run: RetainedRun) -> None:
-    """Keep image decisions and targets. Only the comparison needed a source copy."""
+def _release_wheelhouse_copy(captured_inputs: Path) -> None:
+    """Keep unexpected bytes for diagnosis if the retained pin cannot identify them."""
+    executable = captured_inputs / 'wheelhouse.pyz'
+    release = captured_inputs / 'tool.json'
 
-    if not (
-        (retained_run.request_facts['operation'] in ('inspection', 'deployment')) and
-        (retained_run.request_facts['output'] == 'deployment.json') and
-        retained_run.request_facts.get('hub')
-    ):
+    if not executable.is_file() or executable.is_symlink():
         return
 
-    selection_directory = retained_run.run_directory / 'inputs/image-selection'
+    try:
+        release_record = read_record(release)
+    except (OSError, ValueError) as error:
+        warnings.warn(f"Keeping {executable}: cannot read its release record ({type(error).__name__}).", stacklevel=2)
+
+        return
+
+    with executable.open('rb') as captured_tool:
+        digest = hashlib.file_digest(captured_tool, 'sha256').hexdigest()
+
+    if isinstance(release_record, dict) and (release_record.get('sha256') == digest):
+        executable.unlink()
+
+
+def _release_selection_sources(selection_directory: Path) -> None:
+    """Keep image decisions and targets. Only the comparison needed a source copy."""
 
     if selection_directory.is_symlink() or not selection_directory.is_dir():
         return
@@ -942,16 +956,22 @@ def _compact_success_inputs(retained_run: RetainedRun, *, inputs_borrowed: bool)
 
     captured_inputs = run_directory / 'inputs'
 
-    _release_selection_sources(retained_run)
-
-    # These operations use the host bundle only during execution. Keep the
-    # pinned request, engine observations and logs intact for later diagnosis.
+    # After publication the recorded pin identifies the host tools. Applying
+    # a reviewed lock needs package.json and wheelhouse.lock, not the resolver.
     match retained_run.request_facts:
         case (
-            {'operation': 'inspection', 'output': 'deployment.json'} |
+            {'operation': 'inspection' | 'deployment', 'output': 'deployment.json'} |
+            {'operation': 'image-acquire', 'profile': 'declared-images', 'output': 'images.json'} |
             {'operation': 'retire', 'profile': 'images', 'output': 'retirement.json'} |
-            {'operation': 'cache-gc', 'profile': 'engine', 'output': 'result.json'}
+            {'operation': 'cache-gc', 'profile': 'engine', 'output': 'result.json'} |
+            {'operation': 'tool' | 'prepare' | 'lock' | 'lock-apply' | 'acquire' | 'check', 'output': 'result.json'}
         ) if retained_run.request_facts.get('hub'):
+            if operation_name in ('inspection', 'deployment'):
+                _release_selection_sources(captured_inputs / 'image-selection')
+
+            if operation_name in ('prepare', 'lock', 'acquire', 'check'):
+                _release_wheelhouse_copy(captured_inputs)
+
             captured_hub = captured_inputs / 'hub'
 
             if captured_hub.is_dir() and not captured_hub.is_symlink():
