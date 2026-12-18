@@ -11,18 +11,15 @@ selection, preparation and interpretation policy.
 The deployment workflow now follows Chef/Mol: checked-in Compose and explicit
 `make config`, `up`, `down`, `status` and `logs`, with `DEPLOYMENT=<name>` and
 `DOCKER_CONTEXT=<local-context>`. CPU execution uses `deployments/localhost/config/provider.toml`, including both mock selections.
-Hello-only uses `deployments/localhost-hello/config/provider.toml`. The CPU provider mounts
-the selected directory read-only at `/config`. The GPU deployment uses its own
+Hello-only uses `deployments/localhost-hello/config/provider.toml`. The GPU deployment uses
 `deployments/nmr-dapp32-com/config/provider.toml`. Static overlays declare the actual image,
 shared API sockets, egress and native grants. There is no deployment.env selector,
 service generator, secret copier, automatic ACL grant or saved-pin update.
 
-The same provider TOML requires canonical `[logging]` and `[diagnostics]` tables.
-For CPU deployments, atomically replacing `provider.toml` inside the mounted
-directory lets a new Session read the updated reporting settings. Each Session
-keeps its snapshot. Changes to startup settings take effect on provider
-recreation. The GPU deployment's individual file mount requires recreation
-after atomic replacement.
+The provider reads public settings from `/config/provider.toml`. Interpreter
+keys stay under `/run/config/provider/interpreter.d`. Atomically replace the
+selected host TOML to update reporting for new Sessions. Active Sessions
+keep their snapshot. Run `make up` to apply changes to startup settings.
 
 Runtime credentials come directly from
 `~/.local/share/nmr/credentials/<api-hostname>/<profile>/<provider>/` on the
