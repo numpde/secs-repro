@@ -1,4 +1,3 @@
-override FRONTEND_REFERENCE_LOCK := $(REPOSITORY_ROOT)/contracts/upstream/frontend_reference.json
 override FRONTEND_BRUKER_REFERENCE_INPUT := tests/fixtures/bruker/F3697/1
 override FRONTEND_BRUKER_REFERENCE_OUTPUT := tests/fixtures/frontend/F3697-1.json
 override FRONTEND_JCAMP_REFERENCE_INPUT := tests/fixtures/jcamp/4-chlorobenzylamine
@@ -9,7 +8,7 @@ override FRONTEND_REFERENCE_IMAGE_TAG := secs-repro/frontend-reference
 
 .PHONY: fixtures/frontend-reference/prepare fixtures/frontend-reference/write fixtures/input/write
 fixtures/frontend-reference/prepare:
-	@$(provider_inputs); route=$$(choose_network_interface "$$NETWORK_INTERFACE_INPUT" "$$NETWORK_INTERFACE_INPUT_ORIGIN"); \
+	@$(provider_inputs); route=$$(choose_network_interface "$$NETWORK_INTERFACE_INPUT" "$$NETWORK_INTERFACE_INPUT_ORIGIN" false); \
 	exec bash make/frontend-reference.sh "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$route"
 
 fixtures/frontend-reference/write fixtures/input/write:

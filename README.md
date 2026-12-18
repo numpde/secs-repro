@@ -162,9 +162,9 @@ derived inside its retained build context.
 ANTLR 4.9.3 uses ChefNMR2's pinned, published wheel instead of an image-time
 source build.
 
-Acquire declared immutable images with `make images/acquire` before offline
-package checks or builds. Frontend reference preparation uses
-`make fixtures/frontend-reference/prepare NETWORK_INTERFACE=<route>` to fetch
+Run `make images/acquire NETWORK_INTERFACE=YOUR_INTERFACE` before offline
+package checks or builds. Use the same named device with
+`make fixtures/frontend-reference/prepare NETWORK_INTERFACE=YOUR_INTERFACE` to fetch
 the exact public Git commit and install its npm lock in an owned worker.
 Then `make build PROFILE=frontend-reference` consumes that successful prepared
 source/npm output and its scientific producer identities. It does not read a
@@ -197,15 +197,11 @@ Hello-only and mock-runner modes receive no interpreter keys or model assets.
 The candidate builder remains `make candidates PROFILE=packages-cpu`; it does not overwrite
 an existing index or its evidence.
 
-Networked acquisition requires `NETWORK_INTERFACE=<device>` or
-`NETWORK_INTERFACE=system`, supplied on the make command line or in the
-environment. Without a selection, an interactive terminal offers a choice;
-noninteractive acquisition fails. The device choice routes cooperating HTTP(S)
-clients through the SDK proxy, which binds DNS and TCP to that device. This is
-not a firewall for clients that bypass the proxy. `system` uses normal routing.
-Offline operations do not ask. Source, tool, base-image and declared artifact
-acquisition use the selected route; provider API traffic retains its configured
-shared transport.
+Set `NETWORK_INTERFACE` on the Make command line or choose it at the prompt.
+Host tools, images and frontend Git acquisition require a named network device.
+Package downloads also accept `NETWORK_INTERFACE=system` for normal routing.
+The SDK proxy binds DNS and TCP to the selected device for clients that use it.
+Offline operations need no route. Provider API traffic uses its shared transport.
 
 `make down DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>` asks the original
 provider to retire before removing dependent services. Delivery can keep this
