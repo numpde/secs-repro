@@ -17,11 +17,12 @@ override export HUB_RELEASE_PIN := $(file <$(REPOSITORY_ROOT)/hub/release.json)
 override export HUB_ARCHIVE_INPUT := $(if $(filter command line,$(origin ARCHIVE)),$(value ARCHIVE))
 override export HUB_REMOVE_INPUT := $(if $(filter command line,$(origin RELEASE_SHA)),$(value RELEASE_SHA))
 override export HUB_VERSION_INPUT := $(if $(filter command line,$(origin VERSION)),$(value VERSION))
-override export REPRO_EXPLICIT_INPUTS := $(foreach name,PROFILE WHEELHOUSE DEPLOYMENT STAGE UPGRADE_PACKAGE TEST_SUITE,$(if $(filter command line,$(origin $(name))),$(name)))
+override export REPRO_EXPLICIT_INPUTS := $(foreach name,PROFILE WHEELHOUSE DEPLOYMENT STAGE UPGRADE_PACKAGE DEBIAN_SNAPSHOT TEST_SUITE,$(if $(filter command line,$(origin $(name))),$(name)))
 override export REPRO_PROFILE := $(value PROFILE)
 override export REPRO_WHEELHOUSE := $(if $(filter command line,$(origin WHEELHOUSE)),$(value WHEELHOUSE))
 override export REPRO_DEPLOYMENT := $(value DEPLOYMENT)
 override export REPRO_STAGE := $(value STAGE)
+override export REPRO_DEBIAN_SNAPSHOT := $(value DEBIAN_SNAPSHOT)
 override export REPRO_UPGRADE_PACKAGE := $(value UPGRADE_PACKAGE)
 override export REPRO_TEST_SUITE := $(value TEST_SUITE)
 override export REPRO_RECOVERY_RUN := $(if $(filter command line,$(origin RUN)),$(value RUN))
@@ -31,7 +32,7 @@ override export DOCKER_CONTEXT_INPUT := $(value DOCKER_CONTEXT)
 override export DOCKER_CONTEXT_INPUT_ORIGIN := $(origin DOCKER_CONTEXT)
 override export NETWORK_INTERFACE_INPUT := $(if $(filter command line,$(origin NETWORK_INTERFACE)),$(value NETWORK_INTERFACE))
 override export NETWORK_INTERFACE_INPUT_ORIGIN := $(origin NETWORK_INTERFACE)
-unexport PROFILE WHEELHOUSE DEPLOYMENT STAGE UPGRADE_PACKAGE TEST_SUITE TEST_PATTERN TEST_WORKERS DOCKER_CONTEXT NETWORK_INTERFACE NMR_SELECTED_DOCKER_ENDPOINT ARCHIVE RELEASE_SHA VERSION RUN
+unexport PROFILE WHEELHOUSE DEPLOYMENT STAGE UPGRADE_PACKAGE DEBIAN_SNAPSHOT TEST_SUITE TEST_PATTERN TEST_WORKERS DOCKER_CONTEXT NETWORK_INTERFACE NMR_SELECTED_DOCKER_ENDPOINT ARCHIVE RELEASE_SHA VERSION RUN
 
 # Cold commands use only the checked-in bootstrap. Every other recipe, including
 # Make's shell-based discovery, authenticates and leases its pinned host release.
@@ -69,26 +70,37 @@ override provider_profiles := $(provider_declaration) | $(provider_query) profil
 #   Run the shared test or retirement entrypoint directly.
 #   Send deployment inspection through the existing domain Compose callback.
 
-.PHONY: packages/tool packages/prepare packages/lock packages/stage packages/apply packages/acquire packages/check build
+.PHONY: packages/tool packages/prepare packages/lock packages/stage packages/apply packages/acquire packages/acquire-debian packages/check build
 packages/tool: ## Acquire the declared Wheelhouse release; select PROFILE, WHEELHOUSE, DOCKER_CONTEXT and NETWORK_INTERFACE.
 packages/prepare: ## Acquire exact declared source wheels before resolving an environment.
-packages/lock: ## Resolve and apply one complete environment; optionally select UPGRADE_PACKAGE.
+packages/lock: ## Lock Python wheels, or select DEBIAN_SNAPSHOT=YYYYMMDDThhmmssZ to lock OS packages.
 packages/stage: ## Resolve and retain a complete environment for review without replacing its lock.
 packages/apply: ## Apply a compatible reviewed stage; select STAGE only when needed. No wheel pool is required.
-packages/acquire: ## Acquire the complete locked wheel selection into WHEELHOUSE.
-packages/check: ## Verify the complete locked wheel selection offline.
-build: ## Build the declared target offline from committed source and its complete environment.
-packages/tool packages/prepare packages/lock packages/stage packages/apply packages/acquire packages/check build:
+packages/acquire: ## Acquire the locked wheels and Debian archives into WHEELHOUSE.
+packages/acquire-debian: ## Acquire only the locked Debian archives. Use an empty WHEELHOUSE to test recovery.
+packages/check: ## Verify the locked wheels and Debian archives offline.
+build: ## Build PROFILE or the missing images for DEPLOYMENT offline from committed inputs.
+packages/tool packages/prepare packages/lock packages/stage packages/apply packages/acquire packages/acquire-debian packages/check build:
 	@$(provider_inputs); \
+	package_action='$(@F)'; route=none; package_options=(); needs_pool=true; \
+	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' STAGE '* && $$package_action != apply ]]; then printf '%s\n' 'STAGE belongs only to packages/apply.' >&2; exit 2; fi; \
+	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' UPGRADE_PACKAGE '* && $$package_action != lock && $$package_action != stage ]]; then printf '%s\n' 'UPGRADE_PACKAGE belongs only to packages/lock or packages/stage.' >&2; exit 2; fi; \
+	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' DEBIAN_SNAPSHOT '* ]]; then \
+		case $$package_action in lock|stage|apply) ;; *) printf '%s\n' 'DEBIAN_SNAPSHOT selects packages/lock, packages/stage or packages/apply.' >&2; exit 2 ;; esac; \
+		package_options+=(--debian-snapshot "$$REPRO_DEBIAN_SNAPSHOT"); fi; \
+	if [[ $$package_action == build && " $$REPRO_EXPLICIT_INPUTS " == *' DEPLOYMENT '* ]]; then \
+		if [[ " $$REPRO_EXPLICIT_INPUTS " == *' PROFILE '* ]]; then printf '%s\n' 'Cannot build DEPLOYMENT with PROFILE. Select one.' >&2; exit 2; fi; \
+		[[ -f "$(REPOSITORY_ROOT)/make/deploy.sh" ]] || { printf '%s\n' 'This checkout has no deployment adapter. Build with PROFILE.' >&2; exit 2; }; \
+		deployment=$$(choose DEPLOYMENT); \
+		exec bash "$(REPOSITORY_ROOT)/make/deploy.sh" build "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$deployment"; \
+	fi; \
 	declaration=$$($(provider_declaration)); \
 	profiles=$$($(provider_query) profiles <<< "$$declaration"); \
 	profile=$$(choose PROFILE "$$profiles"); wheel_pool=-; \
-	package_action='$(@F)'; route=none; package_options=(); needs_pool=true; \
 	if [[ $$package_action == build ]]; then needs_pool=$$($(provider_query) package-required "$$profile" <<< "$$declaration"); fi; \
 	if [[ $$package_action != apply && $$needs_pool == true ]]; then wheel_pool=$$(choose WHEELHOUSE); fi; \
-	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' STAGE '* && $$package_action != apply ]]; then printf '%s\n' 'STAGE belongs only to packages/apply.' >&2; exit 2; fi; \
-	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' UPGRADE_PACKAGE '* && $$package_action != lock && $$package_action != stage ]]; then printf '%s\n' 'UPGRADE_PACKAGE belongs only to packages/lock or packages/stage.' >&2; exit 2; fi; \
-	case $$package_action in tool|prepare|lock|stage|acquire) route=$$(choose_network_interface "$$NETWORK_INTERFACE_INPUT" "$$NETWORK_INTERFACE_INPUT_ORIGIN");; esac; \
+	if [[ $$package_action == acquire && $$NETWORK_INTERFACE_INPUT_ORIGIN != 'command line' && ! -t 0 ]]; then route=none; \
+	else case $$package_action in tool|prepare|lock|stage|acquire|acquire-debian) route=$$(choose_network_interface "$$NETWORK_INTERFACE_INPUT" "$$NETWORK_INTERFACE_INPUT_ORIGIN");; esac; fi; \
 	if [[ $$package_action == apply && " $$REPRO_EXPLICIT_INPUTS " == *' STAGE '* ]]; then package_options+=(--stage "$$REPRO_STAGE"); fi; \
 	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' UPGRADE_PACKAGE '* ]]; then package_options+=(--upgrade-package "$$(choose UPGRADE_PACKAGE)"); fi; \
 	if [[ $$package_action == build ]]; then \

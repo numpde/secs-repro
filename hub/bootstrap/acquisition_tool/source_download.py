@@ -203,19 +203,20 @@ def acquire_images(*, network_interface: str, output_directory: pathlib.Path, im
 
             archive_path = output_directory / f'{image_number}.tar'
 
-            # Retain the pinned repository name in the OCI index. Temporary
-            # build aliases can then retire without deleting this acquired base.
+            # Podman can export a different manifest from Docker's registry
+            # pull. They must not replace each other's name on import. Keep
+            # the local name after temporary build aliases retire.
+            local_reference = 'localhost/nmr-provider-tools/input:' + configuration_identifier.removeprefix('sha256:')
             subprocess.run(
                 [
                     'podman',
                     '--remote=false',
-                    'save',
-                    '--format',
-                    'oci-archive',
-                    '--output',
-                    str(archive_path),
+                    'push',
+                    '--',
                     image_reference,
+                    f'oci-archive:{archive_path.name}:{local_reference}',
                 ],
+                cwd=output_directory,
                 env=command_environment,
                 check=True,
             )
@@ -227,6 +228,10 @@ def acquire_images(*, network_interface: str, output_directory: pathlib.Path, im
                 image_archive.extractfile('index.json') as index_stream,
             ):
                 (image_descriptor,) = json.load(index_stream)['manifests']
+
+            archive_reference = image_descriptor.get('annotations', {}).get('org.opencontainers.image.ref.name')
+            if not (archive_reference == local_reference):
+                raise ValueError(f'Cannot import {image_reference}: {archive_reference=} should match {local_reference=}')
 
             image_selection.append(
                 {
@@ -300,12 +305,13 @@ def update(run: pathlib.Path, network_interface: str) -> None:
 
         store = source_update.host_directory(create=True)
         archive_name = f"acquisition-owner-{version}.tar.gz"
+        record_name = f"provider_core-{version}-release.json"
         metadata_path = run / "inputs/published-release.json"
 
         download_asset(
             "numpde/nmr-provider-tools",
             f"v{version}",
-            f"provider_core-{version}-release.json",
+            record_name,
             metadata_path,
             timeout_seconds=policy_default("acquisition", "release_timeout_seconds"),
             proxy_port=proxy_port,
@@ -314,11 +320,16 @@ def update(run: pathlib.Path, network_interface: str) -> None:
 
         release_record = read_record(metadata_path)
 
-        pin = {
-            "version": version,
-            "archive_sha256": release_record["files"][archive_name],
-            "manifest_sha256": release_record["acquisition_source_files"]["acquisition-manifest.json"]["sha256"],
-        }
+        try:
+            archive_sha256 = release_record["files"][archive_name]
+            manifest_sha256 = release_record["acquisition_source_files"]["acquisition-manifest.json"]["sha256"]
+        except (KeyError, TypeError) as error:
+            raise ValueError(
+                f"Cannot select hub v{version}. Expected {record_name} to supply SHA-256 digests for "
+                f"{archive_name} and acquisition-manifest.json. Inspect inputs/{metadata_path.name} in the update record."
+            ) from error
+
+        pin = {"version": version, "archive_sha256": archive_sha256, "manifest_sha256": manifest_sha256}
 
         write_record(run / "inputs/release.json", pin)
         pin = source_update.read_pin(run / "inputs/release.json")

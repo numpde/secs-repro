@@ -33,8 +33,8 @@
     },
     "acquisition_tool/source_download.py": {
       "mode": 420,
-      "sha256": "3b2010bb88447a4525bce47dfbd80d6314254be1a0722440f4e2c5b7dd142a0b",
-      "size": 15182
+      "sha256": "ab584ac57fff716bf996a418facdb00d3181eeb524f796aff04c1e28067a58f2",
+      "size": 16078
     },
     "acquisition_tool/source_update.py": {
       "mode": 420,
@@ -48,8 +48,8 @@
     },
     "hub/work.py": {
       "mode": 420,
-      "sha256": "b720b9162ba7d0dfb6f47b745561728b80d2540462bb1cb0f56e768c87dedc6d",
-      "size": 60426
+      "sha256": "95d55662ce3d46941d26a09a929a917275c2e27dbd568cb6c57776a1c8a0fad6",
+      "size": 60475
     },
     "provider_core/__init__.py": {
       "mode": 420,
@@ -138,8 +138,8 @@
     },
     "tools/hub.mk": {
       "mode": 420,
-      "sha256": "0ae696f5fa015d13b97de172bba7c7c3cbc80fe3f2d3b9bde8b5ce3c8045a32b",
-      "size": 11722
+      "sha256": "cf7020c86c6582c914983a8d547e0bcb593d7edad18eb3f86076fc1f582e4eaf",
+      "size": 12975
     },
     "tools/inference_native.sh": {
       "mode": 420,
@@ -157,6 +157,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.17.57",
-  "source_revision": "3feaf4ca5107ac24fd2ec2de64be11aea635405a"
+  "release_version": "0.17.66",
+  "source_revision": "42e694a8387f8d0031a699bae135b2b38adc2e85"
 }
