@@ -495,10 +495,12 @@ def abandon_run(
             request_facts['profile'].endswith('/qualify')
         )
 
+        package_check = (request_facts['operation'] == 'check') and (request_facts['output'] == 'result.json')
+
         if not (
             run_directory.name.endswith('.in-progress') and
             (run_directory != recovery_run) and
-            (qualification or (request_facts['operation'] in ('build', 'test', 'deployment', 'cache-gc'))) and
+            (qualification or package_check or (request_facts['operation'] in ('build', 'test', 'deployment', 'cache-gc'))) and
             (request_facts['engine'] == engine_endpoint) and
             (
                 (recovery_request['operation'] == 'reconcile') or
@@ -507,7 +509,10 @@ def abandon_run(
             (recovery_request['engine'] == engine_endpoint) and
             recovery_run.name.endswith('.in-progress')
         ):
-            raise ValueError('Cannot reconcile this run: select an unfinished build, test, deployment, qualification or cache collection on the recovery operation\'s exact engine')
+            raise ValueError(
+                f'Cannot reconcile {run_directory.name} on {engine_endpoint!r}. Select an unfinished build, test, deployment, '
+                f'qualification, offline package check or cache collection on the exact engine recorded for this run ({request_facts["engine"]!r}).'
+            )
 
         if run_directory.name in referenced_run_names:
             raise RuntimeError(f'Cannot reconcile {run_directory}: another retained run still depends on it')
