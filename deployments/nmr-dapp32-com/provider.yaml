@@ -1,5 +1,8 @@
 services:
+  worker:
+    restart: unless-stopped
   provider:
+    restart: unless-stopped
     environment: {SECS_MOCK_INDEX: '0', SECS_MOCK_RUNNER: '0'}
     volumes:
     - type: bind

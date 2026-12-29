@@ -6,7 +6,6 @@ services:
     image: secs-repro/packages-cpu:local
     pull_policy: never
     platform: linux/amd64
-    restart: unless-stopped
     init: true
     user: '1000:1000'
     network_mode: none

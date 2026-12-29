@@ -8,7 +8,6 @@ services:
     image: secs-repro/provider:local
     pull_policy: never
     platform: linux/amd64
-    restart: unless-stopped
     init: true
     user: '1000:1000'
     read_only: true
