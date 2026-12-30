@@ -45,22 +45,16 @@ class GpuEnvironmentTests(unittest.TestCase):
 
                     expected_worker_grants = ['--gpus', '"device=GPU-secs-probe"', *expected_worker_grants]
 
-                rendered_path = probe_directory / 'rendered.json'
-
-                rendered_path.write_text(
-                    json.dumps(
-                        {
-                            'services': {
-                                'provider': {
-                                    'image': 'secs-provider-image',
-                                    'command': ['--check-config'],
-                                    'depends_on': {'worker': {}} if select_worker else {},
-                                },
-                                'worker': worker_service,
-                            },
-                        }
-                    )
-                )
+                rendered_deployment = {
+                    'services': {
+                        'provider': {
+                            'image': 'secs-provider-image',
+                            'command': ['--check-config'],
+                            'depends_on': {'worker': {}} if select_worker else {},
+                        },
+                        'worker': worker_service,
+                    },
+                }
 
                 image_facts_path = probe_directory / 'image-facts.json'
 
@@ -73,7 +67,9 @@ class GpuEnvironmentTests(unittest.TestCase):
                     )
                 )
 
-                config_probes(rendered_path, image_facts_path, probe_directory)
+                config_probes(rendered_deployment, probe_directory)
+
+                self.assertEqual(not select_worker, (probe_directory / 'worker.skip').is_file())
 
                 if select_worker:
                     self.assertEqual(

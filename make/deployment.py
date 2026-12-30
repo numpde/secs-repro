@@ -1,16 +1,16 @@
 """Select SECS index modes, scientific grants and installed capacity hooks."""
 
-import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 from hub.deployment import (
-    compose_argv,
-    configuration_probe,
     capacity_native_request,
     capacity_probe,
     capacity_projection_request,
+    compose_argv,
+    configuration_probe,
     observed_service_images,
     service_probe,
     write_argv,
@@ -31,14 +31,13 @@ def selected_roles(deployment_configuration: dict[str, Any]) -> tuple[str, ...]:
     return ('provider', *deployment_configuration['services']['provider'].get('depends_on', {}))
 
 
-def config_probes(rendered_path: Path, image_facts_path: Path, probe_directory: Path) -> None:
+def config_probes(deployment_configuration: dict[str, Any], probe_directory: Path) -> None:
     """Admit actual provider and native configuration without lifetime/socket grants."""
-    deployment_configuration = json.loads(rendered_path.read_text())
 
     role_images = observed_service_images(
         deployment_configuration,
         selected_roles(deployment_configuration),
-        image_facts_path=image_facts_path,
+        image_facts_path=probe_directory / 'image-facts.json',
     )
 
     provider_service = deployment_configuration['services']['provider']
@@ -68,68 +67,51 @@ def config_probes(rendered_path: Path, image_facts_path: Path, probe_directory: 
                 if mode_marker in provider_environment
             },
         )
+    else:
+        (probe_directory / 'worker.skip').touch(mode=0o600, exist_ok=False)
 
 
 def main() -> None:
-    """Project domain facts for the shared deployment owner's fixed preflight order."""
-    argument_parser = argparse.ArgumentParser(description=__doc__)
-    phases = argument_parser.add_subparsers(dest='phase', required=True)
-    compose_phase = phases.add_parser('compose-argv')
+    """Match the exact positional calls made by make/deploy.sh."""
 
-    compose_phase.add_argument('repository_root', type=Path)
-    compose_phase.add_argument('deployment_name')
-    compose_phase.add_argument('output_path', type=Path)
+    match sys.argv[1:]:
+        case ['compose-argv', repository_root, deployment, argv_path]:
+            write_argv(argv_path, compose_argv(repository_root, deployment, inference=False, provider=True))
+        case ['prepare', rendered_path, inputs_path]:
+            probe_directory = Path(inputs_path)
+            rendered_deployment = json.loads(Path(rendered_path).read_text())
 
-    for phase_name in ('projection', 'native'):
-        phase_parser = phases.add_parser(phase_name)
+            config_probes(rendered_deployment, probe_directory)
 
-        phase_parser.add_argument('rendered_path', type=Path)
-        phase_parser.add_argument('output_path', type=Path)
-
-        if phase_name == 'native':
-            phase_parser.add_argument('projection_path', type=Path)
-
-    configuration_phase = phases.add_parser('config-probe')
-
-    configuration_phase.add_argument('rendered_path', type=Path)
-    configuration_phase.add_argument('image_facts_path', type=Path)
-    configuration_phase.add_argument('output_path', type=Path)
-    capacity_phase = phases.add_parser('require-capacity')
-
-    capacity_phase.add_argument('result_path', type=Path)
-    phase_arguments = argument_parser.parse_args()
-
-    if phase_arguments.phase == 'compose-argv':
-        write_argv(
-            phase_arguments.output_path,
-            compose_argv(phase_arguments.repository_root, phase_arguments.deployment_name, inference=False, provider=True)
-        )
-    elif phase_arguments.phase == 'require-capacity':
-        if json.loads(phase_arguments.result_path.read_text()) is not True:
-            raise ValueError('SECS native source capacity probe did not confirm admission')
-    elif phase_arguments.phase == 'config-probe':
-        config_probes(phase_arguments.rendered_path, phase_arguments.image_facts_path, phase_arguments.output_path)
-    else:
-        deployment_configuration = json.loads(phase_arguments.rendered_path.read_text())
-
-        if phase_arguments.phase == 'projection':
             capacity_probe(
-                phase_arguments.output_path,
+                probe_directory / 'projection',
                 capacity_projection_request(
-                    deployment_configuration,
+                    rendered_deployment,
                     environment_names=('SECS_MOCK_INDEX', 'SECS_MOCK_RUNNER'),
                 ),
                 ['-c', APPLICATION_PROJECTION],
             )
-        else:
+        case ['native', rendered_path, native_prefix, projection_path]:
+            rendered_deployment = json.loads(Path(rendered_path).read_text())
+            capacity_projection = json.loads(Path(projection_path).read_text())
+            native_request = capacity_native_request(rendered_deployment, capacity_projection)
+
+            # A missing image plan is a failure. Only an explicit null permits a skip.
+            if native_request is None:
+                Path(native_prefix).with_suffix('.skip').touch(mode=0o600, exist_ok=False)
+
+                return
+
             capacity_probe(
-                phase_arguments.output_path,
-                capacity_native_request(
-                    deployment_configuration,
-                    json.loads(phase_arguments.projection_path.read_text()),
-                ),
+                native_prefix,
+                native_request,
                 ['-m', 'provider_core.deployment_capacity', 'secs_inference.provider.worker_model'],
             )
+        case ['require-capacity', result_path]:
+            if not (json.loads(Path(result_path).read_text()) is True):
+                raise ValueError('SECS native source capacity probe did not confirm admission. Inspect logs/native.stdout.')
+        case _:
+            raise SystemExit('Invalid deployment planner arguments. Check the call in make/deploy.sh.')
 
 
 if __name__ == '__main__':

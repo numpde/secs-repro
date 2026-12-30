@@ -109,6 +109,12 @@ against the actual scratch mount and worker memory limit before changing grants,
 image pins or services. Failures retain operator diagnostics privately. This
 checks declared storage needs, not model memory peaks or available host RAM.
 
+For adapter changes, update `make/deploy.sh` and `make/deployment.py` together.
+The internal `prepare` step plans configuration and capacity from one Compose
+render. A Hello-only deployment omits the worker check via `inputs/worker.skip`.
+Only an explicit `null` capacity projection produces `inputs/native.skip`.
+Any other missing probe plan blocks admission.
+
 Source copies have a fixed deadline of `execution.work_seconds` (1800 seconds by
 default), set once for each acknowledged Attempt before acquisition. Reads and
 membership refreshes never extend it. The SDK begins graceful retirement early,
