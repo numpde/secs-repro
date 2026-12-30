@@ -79,15 +79,12 @@ class SecsCapacityTests(unittest.TestCase):
 
             self.assertEqual(b'selected-native-image\0', output.with_suffix('.image').read_bytes())
 
+            # The host supplies the request path after the installed reader.
+            probe_arguments = output.with_suffix('.application').read_text().removesuffix('\0').split('\0')
+
             self.assertEqual(
-                [
-                    '-B',
-                    '-m',
-                    'provider_core.deployment_capacity',
-                    'secs_inference.provider.worker_model',
-                    '/request.json',
-                ],
-                output.with_suffix('.application').read_text().removesuffix('\0').split('\0'),
+                ['-B', '-m', 'provider_core.deployment_capacity', 'secs_inference.provider.worker_model'],
+                probe_arguments[:-1],
             )
 
             self.assertEqual(
